@@ -126,6 +126,7 @@ static String maskedConfig() {
   if (copy["notify"]["whatsapp"]["apikey"].is<const char*>()) copy["notify"]["whatsapp"]["apikey"] = "***";
   if (copy["forecast"]["solcastKey"].is<const char*>()) copy["forecast"]["solcastKey"] = "***";
   if (copy["cloud"]["appToken"].is<const char*>()) copy["cloud"]["appToken"] = "***";
+  if (copy["update"]["token"].is<const char*>()) copy["update"]["token"] = "***";
   String out;
   serializeJson(copy, out);
   return out;
@@ -971,6 +972,7 @@ static void h_config() {
     // Secrets "***" nicht zurückschreiben: alte Werte übernehmen
     if (String(cfgIn["ui"]["password"] | "") == "***") cfgIn["ui"]["password"] = g_cfg["ui"]["password"] | "";
     if (String(cfgIn["broker"]["password"] | "") == "***") cfgIn["broker"]["password"] = g_cfg["broker"]["password"] | "";
+    if (String(cfgIn["update"]["token"] | "") == "***") cfgIn["update"]["token"] = g_cfg["update"]["token"] | "";
     File f = LittleFS.open("/config.json", "w");
     if (!f) {
       sendJson(500, "{\"ok\":false,\"error\":\"LittleFS Schreibfehler\"}");
@@ -1203,21 +1205,6 @@ static void h_cloud() {
   sendJson(200, "{\"ok\":false,\"error\":\"Cloud-Import auf dem ESP nicht verfügbar\"}");
 }
 
-static void h_update() {
-  addCors();
-  JsonDocument d;
-  d["ok"] = true;
-  JsonObject loc = d["local"].to<JsonObject>();
-  loc["version"] = ZO_VERSION;
-  loc["commit"] = nullptr;
-  loc["date"] = nullptr;
-  d["remote"] = nullptr;
-  d["updateAvailable"] = false;
-  d["repo"] = "https://github.com/3IUN/zendure-one";
-  String out;
-  serializeJson(d, out);
-  sendJson(200, out);
-}
 
 // ---------------------------------------------------------------- statische Dateien (LittleFS)
 static String mimeFor(const String& path) {
@@ -1714,6 +1701,18 @@ static void applyOutputs(const int targets[]) {
       st.smartMode = p.smartMode;
       logLine(line + " [DRYRUN - wird nicht geschrieben]");
       logLine(String("  ") + c.label + ": [DRYRUN] wuerde schreiben: " + String(signedPow) + " W " + (signedPow >= 0 ? "(Export)" : "(Laden vom Netz)"));
+      continue;
+    }
+    if (c.transport == "mqtt") {
+      if (mqttWriteDevice(i, p)) {
+        st.realDirection = p.acMode;
+        st.acMode = p.acMode;
+        st.outputLimit = signedPow;
+        st.smartMode = p.smartMode;
+        logLine(line + " -> gesetzt (MQTT)");
+      } else {
+        logLine(line + " -> MQTT-Write fehlgeschlagen");
+      }
       continue;
     }
     logLine(String("  ") + c.label + ": [DRYRUN-FORCE] Schreiben unterbunden (ESP bleibt Dry-Run)");
@@ -2654,6 +2653,216 @@ static void mqttTick() {
   g_mqConn = true;
   g_mqLastPing = millis();
   logLine("MQTT verbunden (" + host + ":" + String(port) + ")");
+}
+
+// ---------------------------------------------------------------- MQTT-Befehlsübersetzung (Schreiben)
+static uint32_t g_mqMsgId = 0;
+static uint32_t g_aceLastAt[MAX_RDEV];
+static int g_aceLastTarget[MAX_RDEV];
+static bool g_aceHave[MAX_RDEV];
+
+static String mqKind(int idx) {
+  String k = g_rd[idx].kind; k.toLowerCase();
+  if (k.length()) return k;
+  String p = g_rd[idx].prodkey; p.toLowerCase();
+  if (p == "gda3tb" || p == "b3dxda" || p == "ja72u0") return "hyper";
+  if (p == "73bktv" || p == "a8yh63") return "hub";
+  if (p == "ywf7hv") return "aio";
+  if (p == "8bm93h") return "ace";
+  return "solarflow";
+}
+
+static void mqPublishCmdDoc(int idx, const char* tail, JsonDocument& cmd) {
+  cmd["messageId"] = ++g_mqMsgId;
+  cmd["timestamp"] = (long long)time(nullptr);
+  cmd["deviceId"] = g_rd[idx].deviceId;
+  String out;
+  serializeJson(cmd, out);
+  mqttPublish0(mqTopic(g_rd[idx], tail), out);
+}
+
+static void mqAutoOff(int idx) {
+  JsonDocument d;
+  d["function"] = "deviceAutomation";
+  d["deviceKey"] = g_rd[idx].deviceId;
+  JsonArray a = d["arguments"].to<JsonArray>();
+  JsonObject o = a.add<JsonObject>();
+  o["autoModelProgram"] = 0;
+  JsonObject v = o["autoModelValue"].to<JsonObject>();
+  v["chargingType"] = 0; v["chargingPower"] = 0; v["freq"] = 0; v["outPower"] = 0;
+  o["msgType"] = 1;
+  o["autoModel"] = 0;
+  mqPublishCmdDoc(idx, "function/invoke", d);
+}
+
+static void mqDeviceAutomationObj(int idx, int prog, int chargingType, int chargingPower, int outPower, bool withPrices) {
+  JsonDocument d;
+  d["function"] = "deviceAutomation";
+  d["deviceKey"] = g_rd[idx].deviceId;
+  JsonArray a = d["arguments"].to<JsonArray>();
+  JsonObject o = a.add<JsonObject>();
+  o["autoModelProgram"] = prog;
+  JsonObject v = o["autoModelValue"].to<JsonObject>();
+  v["chargingType"] = chargingType;
+  if (withPrices) v["price"] = 2;
+  v["chargingPower"] = chargingPower;
+  if (withPrices) {
+    JsonArray pr = v["prices"].to<JsonArray>();
+    for (int i = 0; i < 24; i++) pr.add(1);
+  }
+  v["freq"] = 0;
+  v["outPower"] = outPower;
+  o["msgType"] = 1;
+  o["autoModel"] = 8;
+  mqPublishCmdDoc(idx, "function/invoke", d);
+}
+
+static void mqDeviceAutomationNum(int idx, int prog, int outPower) {
+  JsonDocument d;
+  d["function"] = "deviceAutomation";
+  d["deviceKey"] = g_rd[idx].deviceId;
+  JsonArray a = d["arguments"].to<JsonArray>();
+  JsonObject o = a.add<JsonObject>();
+  o["autoModelProgram"] = prog;
+  o["autoModelValue"] = outPower;
+  o["msgType"] = 1;
+  o["autoModel"] = 8;
+  mqPublishCmdDoc(idx, "function/invoke", d);
+}
+
+static void mqWriteProps(int idx, const Plan& p) {
+  JsonDocument d;
+  JsonObject pr = d["properties"].to<JsonObject>();
+  if (mqKind(idx) == "solarflow") {
+    pr["acMode"] = p.acMode; pr["outputLimit"] = p.outputLimit; pr["inputLimit"] = p.inputLimit; pr["smartMode"] = p.smartMode;
+  } else {
+    pr["acMode"] = p.acMode; pr["outputLimit"] = p.outputLimit; pr["inputLimit"] = p.inputLimit; pr["smartMode"] = p.smartMode;
+  }
+  mqPublishCmdDoc(idx, "properties/write", d);
+}
+
+/** Setzpunkt (W, + entladen / − laden) als gerätespezifischen MQTT-Befehl senden. */
+static bool mqttWriteDevice(int idx, const Plan& p) {
+  if (!g_mqConn) return false;
+  int w = (p.acMode == 2) ? p.outputLimit : -p.inputLimit;
+  String kind = mqKind(idx);
+  const char* lb = g_rd[idx].label.c_str();
+  if (kind == "hyper") {
+    if (w < 0) mqDeviceAutomationObj(idx, 1, 1, -w, 0, true);
+    else if (w > 0) mqDeviceAutomationObj(idx, 2, 0, 0, w, false);
+    else mqAutoOff(idx);
+    return true;
+  }
+  if (kind == "aio") {
+    if (w <= 0) { logLine(String(lb) + ": AIO - AC-Laden nicht unterstuetzt -> Standby"); mqAutoOff(idx); }
+    else mqDeviceAutomationObj(idx, 2, 0, 0, w, false);
+    return true;
+  }
+  if (kind == "ace") {
+    int target = (w < 0) ? ((-w) / 50) * 50 : 0;
+    uint32_t nowMs = millis();
+    if (g_aceHave[idx] && (nowMs - g_aceLastAt[idx] < 30000)) {
+      if (g_aceLastTarget[idx] == target) return true;
+      logLine(String(lb) + ": ACE inputLimit " + String(target) + " W vorgemerkt (30 s Throttle)");
+      return true;
+    }
+    mqAutoOff(idx);
+    JsonDocument d;
+    d["properties"]["inputLimit"] = target;
+    mqPublishCmdDoc(idx, "properties/write", d);
+    g_aceHave[idx] = true; g_aceLastAt[idx] = nowMs; g_aceLastTarget[idx] = target;
+    return true;
+  }
+  if (kind == "hub") {
+    if (w <= 0) mqAutoOff(idx);
+    else mqDeviceAutomationNum(idx, 2, w);
+    return true;
+  }
+  if (kind == "legacy") {
+    if (w == 0) mqAutoOff(idx);
+    else mqDeviceAutomationObj(idx, 2, w < 0 ? 1 : 0, w < 0 ? -w : 0, w > 0 ? w : 0, false);
+    return true;
+  }
+  // SolarFlow / Fallback: zenSDK-Props durchreichen
+  mqWriteProps(idx, p);
+  return true;
+}
+
+// ---------------------------------------------------------------- Update-Check (GitHub)
+static uint32_t buildEpoch() {
+  static const char* mons[] = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+  char mon[4] = {0};
+  int d = 1, y = 2026, h = 0, mi = 0, s = 0;
+  sscanf(__DATE__, "%3s %d %d", mon, &d, &y);
+  sscanf(__TIME__, "%d:%d:%d", &h, &mi, &s);
+  int m = 0;
+  for (int i = 0; i < 12; i++) if (strncmp(mon, mons[i], 3) == 0) m = i;
+  struct tm t = {0};
+  t.tm_year = y - 1900; t.tm_mon = m; t.tm_mday = d; t.tm_hour = h; t.tm_min = mi; t.tm_sec = s; t.tm_isdst = -1;
+  return (uint32_t)mktime(&t);
+}
+
+static bool httpsGetHdrs(const String& url, const String& auth, String& out) {
+  HTTPClient http;
+  WiFiClientSecure sc;
+  sc.setInsecure();
+  if (!http.begin(sc, url)) return false;
+  http.setTimeout(6000);
+  http.addHeader("User-Agent", "zendure-one-esp");
+  http.addHeader("Accept", "application/vnd.github+json");
+  if (auth.length()) http.addHeader("Authorization", "Bearer " + auth);
+  int code = http.GET();
+  bool ok = (code == 200);
+  if (ok) out = http.getString();
+  http.end();
+  return ok;
+}
+
+static void h_update() {
+  addCors();
+  JsonDocument d;
+  d["ok"] = true;
+  JsonObject loc = d["local"].to<JsonObject>();
+  loc["version"] = ZO_VERSION;
+  loc["commit"] = nullptr;
+  {
+    char b[24];
+    time_t be = (time_t)buildEpoch();
+    struct tm tmv;
+    localtime_r(&be, &tmv);
+    strftime(b, sizeof(b), "%Y-%m-%dT%H:%M:%S", &tmv);
+    loc["date"] = b;
+  }
+  d["repo"] = "https://github.com/3IUN/zendure-one";
+  String tok = g_cfg["update"]["token"] | "";
+  if (tok.length() == 0) {
+    d["remote"] = nullptr;
+    d["updateAvailable"] = false;
+    d["note"] = "Token in Einstellungen (Update) eintragen";
+  } else {
+    String body;
+    if (httpsGetHdrs("https://api.github.com/repos/3IUN/zendure-one/commits/main", tok, body)) {
+      JsonDocument r;
+      if (!deserializeJson(r, body)) {
+        String sha = r["sha"] | "";
+        String date = r["commit"]["committer"]["date"] | "";
+        JsonObject rem = d["remote"].to<JsonObject>();
+        rem["version"] = "";
+        rem["commit"] = sha.length() > 7 ? sha.substring(0, 7) : sha;
+        rem["date"] = date;
+        // ISO "2026-12-20T17:00:00Z" → epoch (grob, UTC)
+        int Y = 0, M = 1, D = 1, hh = 0, mm = 0, ss = 0;
+        if (date.length() >= 19) sscanf(date.c_str(), "%d-%d-%dT%d:%d:%d", &Y, &M, &D, &hh, &mm, &ss);
+        struct tm t = {0};
+        t.tm_year = Y - 1900; t.tm_mon = M - 1; t.tm_mday = D; t.tm_hour = hh; t.tm_min = mm; t.tm_sec = ss; t.tm_isdst = 0;
+        time_t re = mktime(&t);
+        d["updateAvailable"] = (long)re > (long)buildEpoch() + 60;
+      } else { d["remote"] = nullptr; d["updateAvailable"] = false; d["note"] = "GitHub-Antwort unlesbar"; }
+    } else { d["remote"] = nullptr; d["updateAvailable"] = false; d["note"] = "GitHub nicht erreichbar / Token?"; }
+  }
+  String out;
+  serializeJson(d, out);
+  sendJson(200, out);
 }
 
 // ---------------------------------------------------------------- Setup

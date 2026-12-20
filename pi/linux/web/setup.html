@@ -290,6 +290,15 @@
     <div class="msg" style="margin-top:6px">Im Kälteschutz (Gerät meldet Fehler und kühlstes Pack unter 10 °C) wird das Gerät kurz aus dem Netz geladen, damit Heizung und PV wieder anlaufen — höchstens 2×/Tag, 30 min Pause, Start zwischen Sonnenaufgang+Versatz und Sonnenuntergang. Braucht Standort (lat/lon) für die Sonnenzeiten.</div>
   </section>
 
+  <!-- Update (nur Einstellungen) -->
+  <section class="card fsec settings-only" id="sec-upd">
+    <h2>Update</h2>
+    <div class="grid2">
+      <label>GitHub-Token (optional, privates Repo) <input type="password" id="upd-token" autocomplete="off"></label>
+    </div>
+    <div class="msg">Mit Token prüft der ESP den neuesten Stand auf GitHub; Firmware-Update per ArduinoOTA (espota).</div>
+  </section>
+
   <!-- 9 PV-Prognose (nur Einstellungen) -->
   <section class="card fsec settings-only" id="sec9">
     <h2>PV-Prognose</h2>
@@ -488,6 +497,7 @@ function renderAll(){
   $('cal-sun').checked = cb.sun === true;
   $('cal-serial').checked = cb.serial === true;
   renderCalibList();
+  $('upd-token').value = (CFG.update && CFG.update.token) || '';
   const ck = CFG.coldKick || {};
   $('ck-enabled').checked = ck.enabled === true;
   $('ck-power').value = ck.inputLimit ?? 50;
@@ -701,6 +711,7 @@ function collectForm(){
       days: num(row.querySelector('[data-cl="days"]').value, 14),
     })),
   };
+  c.update = { token: $('upd-token').value.trim() };
   c.coldKick = {
     enabled: $('ck-enabled').checked,
     inputLimit: num($('ck-power').value, 50),
