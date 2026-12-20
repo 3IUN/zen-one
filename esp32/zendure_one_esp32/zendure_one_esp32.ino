@@ -44,6 +44,8 @@ static const char* HOSTNAME = "zendure-one-esp32";
 // Vorwärtsdeklarationen für automatisch erzeugte Funktionsprototypen
 struct StatBucket;
 struct DayStat;
+struct Plan;
+struct ModeState;
 
 // ---------------------------------------------------------------- Log-Ring
 static const int LOG_LINES = 80;
@@ -145,6 +147,15 @@ struct DevLive {
   bool heatState = false;
   float zenPower = 0;
   String serial;
+  // Regelzustand (überlebt Polls)
+  bool dischargeLocked = false;
+  bool maxSocLogged = false;
+  int realDirection = -1;
+  int reversalHoldCount = 0;
+  int standbyHoldCount = 0;
+  int outputLimit = -1;
+  int smartMode = -1;
+  int target = 0;
 };
 static DevLive g_live[MAX_DEV];
 
@@ -155,6 +166,144 @@ static unsigned long g_lastCycleAt = 0;
 static unsigned long g_lastRun = 0;
 static unsigned long g_restartAt = 0;
 static String g_stateJson = "{}";
+
+// ---------------------------------------------------------------- Regelkern: Zustand/Config
+static const bool ESP_FORCE_DRYRUN = true;   // immer Dry-Run: schreibt nie ans Gerät
+#define MAX_RDEV 8
+struct RegDev {
+  String label, ip;
+  int minSoc = 10, maxSoc = 100, maxOutput = 2400, maxInputPower = 2400;
+  int inputLimit = 0, gridOffMode = 0;
+  bool dischargeAllowed = true, reverse = true;
+};
+static RegDev g_rd[MAX_RDEV];
+static int g_ndev = 0;
+struct Plan { int acMode; int outputLimit; int inputLimit; int smartMode; };
+struct ModeState { bool spread; int active; int holdCycles; int triggerCycles; };
+static ModeState g_modeDis = {false, -1, 0, 0};
+static ModeState g_modeChg = {false, -1, 0, 0};
+
+static int g_setpoint = 40, g_hysteresis = 12, g_dischargeResetMargin = 20, g_chargeResetMargin = 10;
+static float g_dampingFactor = 0.65f, g_jumpFactor = 0.9f;
+static int g_disBelow = 780, g_disAbove = 1200, g_chgBelow = 1000, g_chgAbove = 2400;
+static int g_socMargin = 10, g_reverseStartupPower = 35, g_reverseStopPower = 15;
+static int g_dischargeStartupPower = 35, g_dischargeStopPower = 15, g_directionChangeHoldCycles = 4;
+static bool g_standbySmartModeZero = false;
+static int g_dischargeFixed = 0;
+static int g_intervalCfg = 4500;
+static bool g_idleSkipEnabled = false;
+static int g_idleUnchangedNeed = 4, g_idleSkipSeconds = 44;
+static bool g_gridRevDynamic = true;
+static int JUMP_THRESHOLD = 36, CONCENTRATE_HOLD_CYCLES = 27, IDLE_SKIP_CYCLES = 10;
+static const int STANDBY_HOLD_CYCLES = 15;
+
+static float g_smOut = 0, g_smCh = 0;
+static bool g_smOutInit = false, g_smChInit = false;
+static int g_idleUnchangedCount = 0, g_idleSkipRemaining = 0;
+static bool g_idleSkipActiveThisCycle = false, g_allMaxedLogged = false;
+
+static int nDev() { return g_ndev; }
+
+static int cfgInt(JsonVariant v, int def) {
+  if (v.is<int>()) return v.as<int>();
+  if (v.is<float>()) return (int)lroundf(v.as<float>());
+  return def;
+}
+static float cfgFloat(JsonVariant v, float def) {
+  if (v.is<float>() || v.is<int>()) return v.as<float>();
+  return def;
+}
+
+static void loadRegConfig() {
+  JsonObject r = g_cfg["regulation"].as<JsonObject>();
+  g_intervalCfg = cfgInt(r["intervalMs"], 4500);
+  if (g_intervalCfg < 1000) g_intervalCfg = 1000;
+  g_setpoint = cfgInt(r["setpoint"], 40);
+  g_hysteresis = cfgInt(r["hysteresis"], 12);
+  g_dampingFactor = cfgFloat(r["dampingFactor"], 0.65f);
+  g_dischargeResetMargin = cfgInt(r["dischargeResetMargin"], 20);
+  g_chargeResetMargin = cfgInt(r["chargeResetMargin"], 10);
+  g_reverseStartupPower = cfgInt(r["reverseStartupPower"], 35);
+  g_reverseStopPower = cfgInt(r["reverseStopPower"], 15);
+  g_dischargeStartupPower = cfgInt(r["dischargeStartupPower"], 35);
+  g_dischargeStopPower = cfgInt(r["dischargeStopPower"], 15);
+  g_directionChangeHoldCycles = cfgInt(r["directionChangeHoldCycles"], 4);
+  g_standbySmartModeZero = r["standbySmartModeZero"] | false;
+  g_dischargeFixed = cfgInt(r["dischargeFixed"], 0);
+  JsonObject db = r["discharge"].as<JsonObject>();
+  if (db) { g_disBelow = cfgInt(db["concentrateBelow"], 780); g_disAbove = cfgInt(db["spreadAbove"], 1200); }
+  JsonObject cb = r["charge"].as<JsonObject>();
+  if (cb) { g_chgBelow = cfgInt(cb["concentrateBelow"], 1000); g_chgAbove = cfgInt(cb["spreadAbove"], 2400); }
+  JsonObject rb = r["rebalance"].as<JsonObject>();
+  if (rb) g_socMargin = cfgInt(rb["socMargin"], 10);
+  JsonObject is = r["idleSkip"].as<JsonObject>();
+  if (is) {
+    g_idleSkipEnabled = is["enabled"] | false;
+    g_idleUnchangedNeed = cfgInt(is["cyclesUnchanged"], 4);
+    g_idleSkipSeconds = cfgInt(is["maxSkipSeconds"], 44);
+  }
+  const char* grm = r["gridReverseMode"] | "dynamic";
+  g_gridRevDynamic = (strcmp(grm, "dynamic") == 0);
+
+  // Grenzen/abgeleitete Werte (wie Node prepare())
+  if (g_setpoint < -40) g_setpoint = -40;
+  if (g_setpoint > 40) g_setpoint = 40;
+  if (g_hysteresis < 5) g_hysteresis = 5;
+  if (g_hysteresis > 40) g_hysteresis = 40;
+  if (g_dampingFactor < 0.4f) g_dampingFactor = 0.4f;
+  if (g_dampingFactor > 0.8f) g_dampingFactor = 0.8f;
+  if (g_socMargin < 5) g_socMargin = 5;
+  if (g_socMargin > 25) g_socMargin = 25;
+  if (g_reverseStopPower >= g_reverseStartupPower) g_reverseStartupPower = g_reverseStopPower + 15;
+  if (g_dischargeStopPower < 0) g_dischargeStopPower = 15;
+  if (g_dischargeStopPower >= g_dischargeStartupPower) g_dischargeStartupPower = g_dischargeStopPower + 15;
+  if (g_directionChangeHoldCycles < 4) g_directionChangeHoldCycles = 4;
+  if (g_directionChangeHoldCycles > 20) g_directionChangeHoldCycles = 20;
+  if (g_disBelow < 35) g_disBelow = 35;
+  if (g_disAbove < 50) g_disAbove = 50;
+  if (g_disBelow >= g_disAbove) g_disAbove = g_disBelow + 15;
+  if (g_chgBelow < 35) g_chgBelow = 35;
+  if (g_chgAbove < 50) g_chgAbove = 50;
+  if (g_chgBelow >= g_chgAbove) g_chgAbove = g_chgBelow + 15;
+  JUMP_THRESHOLD = 3 * g_hysteresis > 50 ? 50 : 3 * g_hysteresis;
+  g_jumpFactor = cfgFloat(r["jumpFactor"], 0.9f);
+  if (g_jumpFactor < 0.4f) g_jumpFactor = 0.4f;
+  if (g_jumpFactor > 0.9f) g_jumpFactor = 0.9f;
+  float chm = cfgFloat(r["concentrateHoldMinutes"], 3);
+  CONCENTRATE_HOLD_CYCLES = (int)lroundf(chm * 60000.0f / g_intervalCfg);
+  if (CONCENTRATE_HOLD_CYCLES < 5) CONCENTRATE_HOLD_CYCLES = 5;
+  if (g_idleSkipSeconds < g_intervalCfg / 1000) g_idleSkipSeconds = g_intervalCfg / 1000;
+  IDLE_SKIP_CYCLES = (int)lroundf((float)g_idleSkipSeconds * 1000.0f / g_intervalCfg);
+  if (IDLE_SKIP_CYCLES < 3) IDLE_SKIP_CYCLES = 3;
+
+  // Geräte
+  JsonArray da = g_cfg["devices"].as<JsonArray>();
+  g_ndev = (int)da.size();
+  if (g_ndev > MAX_RDEV) g_ndev = MAX_RDEV;
+  int i = 0;
+  for (JsonObject d : da) {
+    if (i >= MAX_RDEV) break;
+    RegDev& rd = g_rd[i];
+    rd = RegDev();
+    rd.label = d["label"] | "";
+    rd.ip = d["ip"] | "";
+    rd.minSoc = cfgInt(d["minSoc"], 10);
+    rd.maxSoc = cfgInt(d["maxSoc"], 100);
+    if (rd.minSoc < 10) rd.minSoc = 10;
+    if (rd.minSoc > 95) rd.minSoc = 95;
+    if (rd.maxSoc < rd.minSoc + 5) rd.maxSoc = rd.minSoc + 5;
+    if (rd.maxSoc > 100) rd.maxSoc = 100;
+    rd.maxOutput = cfgInt(d["maxOutput"], 2400);
+    rd.maxInputPower = cfgInt(d["maxInputPower"], 2400);
+    rd.inputLimit = cfgInt(d["inputLimit"], 0);
+    if (rd.inputLimit < 0) rd.inputLimit = 0;
+    if (rd.inputLimit > rd.maxInputPower) rd.inputLimit = rd.maxInputPower;
+    rd.dischargeAllowed = d["dischargeAllowed"] | true;
+    rd.reverse = d["reverse"] | true;
+    rd.gridOffMode = cfgInt(d["gridOffMode"], 0);
+    i++;
+  }
+}
 
 // ---------------------------------------------------------------- Statistik (RAM + LittleFS)
 static const int STAT_BUCKETS = 96;   // 24 h à 15 min
@@ -404,7 +553,6 @@ static void readDevices() {
   for (JsonObject d : devs) {
     if (idx >= MAX_DEV) break;
     DevLive& s = g_live[idx];
-    s = DevLive();
     String ip = d["ip"] | "";
     String body;
     bool ok = false;
@@ -444,7 +592,7 @@ static void readDevices() {
     s.available = true;
     idx++;
   }
-  for (int i = idx; i < MAX_DEV; i++) g_live[i] = DevLive();
+  for (int i = idx; i < MAX_DEV; i++) g_live[i].available = false;
 }
 
 // ---------------------------------------------------------------- Snapshot (/api/state)
@@ -475,10 +623,10 @@ static void buildSnapshot() {
   sched["windowId"] = nullptr;
   sched["mode"] = "zero";
   JsonObject reg = s["regulation"].to<JsonObject>();
-  reg["smoothedOutput"] = nullptr;
-  reg["smoothedCharge"] = nullptr;
-  reg["dischargeMode"] = "single";
-  reg["chargeMode"] = "single";
+  if (g_smOutInit) reg["smoothedOutput"] = g_smOut; else reg["smoothedOutput"] = nullptr;
+  if (g_smChInit) reg["smoothedCharge"] = g_smCh; else reg["smoothedCharge"] = nullptr;
+  reg["dischargeMode"] = g_modeDis.spread ? "spread" : "single";
+  reg["chargeMode"] = g_modeChg.spread ? "spread" : "single";
   reg["allMaxedLogged"] = false;
   reg["idleSkipRemaining"] = 0;
 
@@ -507,10 +655,10 @@ static void buildSnapshot() {
     o["socStatus"] = lv.socStatus;
     o["serial"] = lv.serial;
     o["zenPower"] = lv.zenPower;
-    o["target"] = 0;
+    o["target"] = lv.target;
     o["acMode"] = lv.acMode;
-    o["outputLimit"] = nullptr;
-    o["smartMode"] = nullptr;
+    if (lv.outputLimit >= 0) o["outputLimit"] = lv.outputLimit; else o["outputLimit"] = nullptr;
+    if (lv.smartMode >= 0) o["smartMode"] = lv.smartMode; else o["smartMode"] = nullptr;
     o["gridReverse"] = lv.gridReverse;
     o["solarPower"] = lv.solarPower;
     o["outputHomePower"] = lv.outputHomePower;
@@ -570,8 +718,19 @@ static void runCycle() {
   g_cycleId++;
   time_t nowT = time(nullptr);
   g_lastCycleAt = (unsigned long)nowT * 1000UL + (millis() % 1000);
+  if (g_idleSkipEnabled && g_idleSkipRemaining > 0) {
+    g_idleSkipRemaining--;
+    g_idleSkipActiveThisCycle = true;
+  } else {
+    g_idleSkipActiveThisCycle = false;
+    readDevices();
+  }
   readGrid();
-  readDevices();
+  if (nDev() > 0) {
+    calculate();
+  } else {
+    logLine("Netzsaldo: " + String(g_gridPower) + " W | Ist-Summe: 0 W | Regelsignal: 0 W | Ladekorrektur: 0 W");
+  }
   buildSnapshot();
   {
     float dt = (g_lastSampleMs == 0) ? 4.5f : (float)(millis() - g_lastSampleMs) / 1000.0f;
@@ -580,8 +739,6 @@ static void runCycle() {
     if (dt > 60.0f) dt = 60.0f;
     recordSample(time(nullptr), g_lastPv, g_lastDis, g_lastChg, g_gridPower, g_lastSocAvg, dt);
   }
-  String line = "Netzsaldo: " + String(g_gridPower) + " W | Ist-Summe: " + String(g_lastDis) + " W | Regelsignal: 0 W | Ladekorrektur: 0 W";
-  logLine(line);
 }
 
 // ---------------------------------------------------------------- Web
@@ -914,6 +1071,392 @@ static void h_notFound() {
   f.close();
 }
 
+// ---------------------------------------------------------------- Regelkern-Funktionen (Port, DRY-RUN)
+static int dischargeResetMarginFor(int idx) {
+  int m = g_dischargeResetMargin;
+  int hi = g_rd[idx].maxSoc - g_rd[idx].minSoc - 11;
+  if (m > hi) m = hi;
+  if (m < 3) m = 3;
+  return m;
+}
+
+static void computeDischargeWeights(int weight[], bool active[], const bool bypass[]) {
+  for (int i = 0; i < nDev(); i++) {
+    DevLive& st = g_live[i];
+    RegDev& c = g_rd[i];
+    if (st.available) {
+      if (st.socLimit == 2 || st.soc <= c.minSoc) st.dischargeLocked = true;
+      else if (st.soc >= c.minSoc + dischargeResetMarginFor(i)) st.dischargeLocked = false;
+    }
+    if (!st.available || !c.dischargeAllowed || st.socLimit == 2 || st.dischargeLocked ||
+        st.socStatus == 1 || (bypass && bypass[i])) {
+      weight[i] = 0;
+      active[i] = false;
+      continue;
+    }
+    int a = st.soc - c.minSoc;
+    if (a < 0) a = 0;
+    weight[i] = a;
+    active[i] = (a > 0);
+  }
+}
+
+static void evaluateChargeCapacity(int weight[], bool active[]) {
+  for (int i = 0; i < nDev(); i++) {
+    DevLive& st = g_live[i];
+    RegDev& c = g_rd[i];
+    if (st.socLimit == 1 || st.socStatus == 1) { weight[i] = 0; active[i] = false; continue; }
+    if (!st.available || !c.reverse) { weight[i] = 0; active[i] = false; continue; }
+    int s = c.maxSoc - st.soc;
+    if (s < 0) s = 0;
+    weight[i] = s;
+    active[i] = (s > 0);
+    if (s == 0) {
+      if (!st.maxSocLogged) { logLine(c.label + ": maxSoc erreicht (" + String(st.soc) + "/" + String(c.maxSoc) + "%)"); st.maxSocLogged = true; }
+    } else if (st.maxSocLogged) {
+      logLine(c.label + ": unter maxSoc (" + String(st.soc) + "/" + String(c.maxSoc) + "%)");
+      st.maxSocLogged = false;
+    }
+  }
+}
+
+static bool updateMode(ModeState& m, int power, int concBelow, int spreadAbove, bool spreadFlag) {
+  if (!m.spread) {
+    if (power > spreadAbove || spreadFlag) {
+      m.triggerCycles++;
+      if (m.triggerCycles > 1) { m.triggerCycles = 0; m.holdCycles = 0; return true; }
+      return false;
+    }
+    m.triggerCycles = 0;
+    return false;
+  }
+  if (power > spreadAbove) { m.holdCycles = 0; return true; }
+  if (power < concBelow) {
+    m.holdCycles++;
+    if (m.holdCycles >= CONCENTRATE_HOLD_CYCLES) { m.holdCycles = 0; return false; }
+    return true;
+  }
+  return true;
+}
+
+static int pickStickyDevice(int weight[], bool active[], ModeState& m) {
+  if (m.active != -1 && (m.active >= nDev() || !active[m.active] || weight[m.active] <= 0)) m.active = -1;
+  int best = -1, bestW = -1;
+  for (int i = 0; i < nDev(); i++) if (active[i] && weight[i] > bestW) { bestW = weight[i]; best = i; }
+  if (m.active == -1) { m.active = best; return m.active; }
+  if (best == -1 || best == m.active) return m.active;
+  int diff = weight[best] - weight[m.active];
+  if (diff >= g_socMargin) {
+    logLine("Ausgleich -> " + g_rd[best].label + " (+" + String(diff) + "%)");
+    m.active = best;
+  }
+  return m.active;
+}
+
+static void waterFillDischarge(int total, int weight[], bool active[], int out[]) {
+  for (int i = 0; i < nDev(); i++) out[i] = 0;
+  int remain = total, loops = 0;
+  while (remain > 0 && loops <= nDev()) {
+    loops++;
+    int sum = 0;
+    for (int i = 0; i < nDev(); i++) if (active[i]) sum += weight[i];
+    if (sum <= 0) break;
+    bool capped = false;
+    for (int i = 0; i < nDev(); i++) {
+      if (!active[i]) continue;
+      int r = remain * weight[i] / sum;
+      if (r >= g_rd[i].maxOutput) { out[i] = g_rd[i].maxOutput; remain -= g_rd[i].maxOutput; active[i] = false; capped = true; }
+    }
+    if (!capped) {
+      for (int i = 0; i < nDev(); i++) if (active[i]) out[i] = remain * weight[i] / sum;
+      remain = 0;
+    }
+  }
+  for (int i = 0; i < nDev(); i++) {
+    int t = out[i];
+    if (t < g_dischargeStopPower) t = 0;
+    out[i] = t;
+  }
+}
+
+static void waterFillCharge(int total, int weight[], bool active[], int out[]) {
+  int need = -total;
+  for (int i = 0; i < nDev(); i++) out[i] = 0;
+  int remain = need, loops = 0;
+  while (remain > 0 && loops <= nDev()) {
+    loops++;
+    int sum = 0;
+    for (int i = 0; i < nDev(); i++) if (active[i]) sum += weight[i];
+    if (sum <= 0) break;
+    bool capped = false;
+    for (int i = 0; i < nDev(); i++) {
+      if (!active[i]) continue;
+      int r = remain * weight[i] / sum;
+      if (r >= g_rd[i].maxInputPower) { out[i] = g_rd[i].maxInputPower; remain -= g_rd[i].maxInputPower; active[i] = false; capped = true; }
+    }
+    if (!capped) {
+      for (int i = 0; i < nDev(); i++) if (active[i]) out[i] = remain * weight[i] / sum;
+      remain = 0;
+    }
+  }
+  for (int i = 0; i < nDev(); i++) {
+    int t = out[i];
+    if (t < g_reverseStopPower) t = 0;
+    out[i] = (t > 0) ? -t : 0;
+  }
+}
+
+static void distributeDischarge(int power, const bool bypass[], int out[]) {
+  int weight[MAX_RDEV];
+  bool active[MAX_RDEV];
+  for (int i = 0; i < MAX_RDEV; i++) { weight[i] = 0; active[i] = false; }
+  computeDischargeWeights(weight, active, bypass);
+  int prev = g_modeDis.active;
+  bool spreadFlag = (prev >= 0 && prev < nDev() && power > g_rd[prev].maxOutput);
+  g_modeDis.spread = updateMode(g_modeDis, power, g_disBelow, g_disAbove, spreadFlag);
+  if (!g_modeDis.spread) {
+    int idx = pickStickyDevice(weight, active, g_modeDis);
+    for (int i = 0; i < nDev(); i++) out[i] = 0;
+    if (idx == -1) return;
+    int a = power;
+    if (a > g_rd[idx].maxOutput) a = g_rd[idx].maxOutput;
+    if (a < g_dischargeStopPower) a = 0;
+    out[idx] = a;
+    return;
+  }
+  waterFillDischarge(power, weight, active, out);
+}
+
+static void distributeCharge(int power, int out[]) {
+  int weight[MAX_RDEV];
+  bool active[MAX_RDEV];
+  for (int i = 0; i < MAX_RDEV; i++) { weight[i] = 0; active[i] = false; }
+  evaluateChargeCapacity(weight, active);
+  int need = -power;
+  int prev = g_modeChg.active;
+  bool spreadFlag = (prev >= 0 && prev < nDev() && need > g_rd[prev].maxInputPower);
+  g_modeChg.spread = updateMode(g_modeChg, need, g_chgBelow, g_chgAbove, spreadFlag);
+  if (!g_modeChg.spread) {
+    int idx = pickStickyDevice(weight, active, g_modeChg);
+    for (int i = 0; i < nDev(); i++) out[i] = 0;
+    if (idx == -1) return;
+    int a = need;
+    if (a > g_rd[idx].maxInputPower) a = g_rd[idx].maxInputPower;
+    if (a < g_reverseStopPower) a = 0;
+    out[idx] = (a > 0) ? -a : 0;
+    return;
+  }
+  waterFillCharge(power, weight, active, out);
+}
+
+static void applyBypassExcessCorrection(int h[]) {
+  int excess = 0;
+  for (int i = 0; i < nDev(); i++) {
+    DevLive& st = g_live[i];
+    if (st.available && st.socLimit == 1) {
+      int n = (int)lroundf(st.zenPower) - h[i];
+      if (n > 0) excess += n;
+    }
+  }
+  if (excess <= 0) return;
+  int sum = 0;
+  for (int i = 0; i < nDev(); i++) if (g_live[i].available && g_live[i].socLimit != 1 && h[i] > 0) sum += h[i];
+  if (sum <= 0) return;
+  for (int i = 0; i < nDev(); i++) {
+    if (!g_live[i].available || g_live[i].socLimit == 1 || h[i] <= 0) continue;
+    int a = (int)lroundf((float)excess * ((float)h[i] / (float)sum));
+    h[i] -= a;
+    if (h[i] < g_dischargeStopPower) h[i] = 0;
+  }
+  logLine("Bypass-Korrektur: " + String(excess) + " W umverteilt");
+}
+
+static void planWrite(int e, Plan& p) {
+  if (e == 0) { p.acMode = 1; p.outputLimit = 0; p.inputLimit = 0; p.smartMode = 1; }
+  else if (e > 0) { p.acMode = 2; p.outputLimit = e; p.inputLimit = 0; p.smartMode = 1; }
+  else { p.acMode = 1; p.outputLimit = 0; p.inputLimit = -e; p.smartMode = 1; }
+}
+static int planSignedPower(const Plan& p) { return (p.acMode == 2) ? p.outputLimit : -p.inputLimit; }
+
+static void enforceDirectionCooldown(Plan& p, int idx) {
+  if (g_directionChangeHoldCycles <= 0) return;
+  DevLive& st = g_live[idx];
+  if (p.outputLimit == 0 && p.inputLimit == 0) { st.reversalHoldCount = 0; return; }
+  if (st.realDirection == -1 || st.realDirection == p.acMode) { st.reversalHoldCount = 0; return; }
+  st.reversalHoldCount++;
+  if (st.reversalHoldCount > g_directionChangeHoldCycles) return;
+  p.acMode = 1; p.outputLimit = 0; p.inputLimit = 0; p.smartMode = 1;
+}
+
+static void resolveStandbySmartMode(Plan& p, int idx) {
+  DevLive& st = g_live[idx];
+  bool isIdle = (p.outputLimit == 0 && p.inputLimit == 0);
+  if (!isIdle || !g_standbySmartModeZero) { st.standbyHoldCount = 0; return; }
+  st.standbyHoldCount++;
+  if (st.standbyHoldCount >= STANDBY_HOLD_CYCLES) p.smartMode = 0;
+}
+
+static void applyOutputs(const int targets[]) {
+  bool dry = ESP_FORCE_DRYRUN || (g_cfg["dryRun"] | true);
+  for (int i = 0; i < nDev(); i++) {
+    RegDev& c = g_rd[i];
+    DevLive& st = g_live[i];
+    st.target = targets[i];
+    if (!c.dischargeAllowed && !c.reverse && c.inputLimit > 0) {
+      logLine(String("  ") + c.label + ": manuelles Laden aktiv (" + String(c.inputLimit) + " W) - Regelung pausiert");
+      continue;
+    }
+    Plan p;
+    planWrite(targets[i], p);
+    enforceDirectionCooldown(p, i);
+    resolveStandbySmartMode(p, i);
+    int signedPow = planSignedPower(p);
+    String line = String("  ") + c.label
+      + ": SOC " + (st.available ? (String(st.soc) + "%") : String("n/a"))
+      + " | socL " + String(st.socLimit) + " | gridR " + (st.gridReverse < 0 ? String("n/a") : String(st.gridReverse))
+      + " | Ist " + String((int)lroundf(st.zenPower)) + " W | Soll " + String(targets[i]) + " W"
+      + " | acMode " + String(p.acMode) + " (" + (p.acMode == 2 ? "Export" : "Import/Idle") + ")"
+      + (p.outputLimit == 0 && p.inputLimit == 0 ? " [Cooldown haelt Standby]" : "");
+    if (!st.available) { logLine(line); continue; }
+    bool needWrite = !(st.outputLimit != -1 && abs(signedPow - st.outputLimit) < g_hysteresis && st.acMode == p.acMode && st.smartMode == p.smartMode);
+    if (!needWrite) { logLine(line); continue; }
+    if (dry) {
+      st.realDirection = p.acMode;
+      st.acMode = p.acMode;
+      st.outputLimit = signedPow;
+      st.smartMode = p.smartMode;
+      logLine(line + " [DRYRUN - wird nicht geschrieben]");
+      logLine(String("  ") + c.label + ": [DRYRUN] wuerde schreiben: " + String(signedPow) + " W " + (signedPow >= 0 ? "(Export)" : "(Laden vom Netz)"));
+      continue;
+    }
+    logLine(String("  ") + c.label + ": [DRYRUN-FORCE] Schreiben unterbunden (ESP bleibt Dry-Run)");
+  }
+}
+
+static bool allDevicesAtChargeLimit() {
+  bool any = false;
+  for (int i = 0; i < nDev(); i++) {
+    DevLive& st = g_live[i];
+    if (!st.available) return false;
+    any = true;
+    if (st.socLimit != 1) return false;
+  }
+  return any;
+}
+
+static bool anyDeviceClearlyBelowMax() {
+  for (int i = 0; i < nDev(); i++) {
+    DevLive& st = g_live[i];
+    if (st.available && st.soc < g_rd[i].maxSoc - g_chargeResetMargin) return true;
+  }
+  return false;
+}
+
+static void setGridReverseDevice(int i, int val) {
+  DevLive& st = g_live[i];
+  if (st.gridReverse == val) return;
+  logLine(String("  ") + g_rd[i].label + ": [DRYRUN] wuerde gridReverse=" + String(val) + " schreiben");
+}
+
+static void setGridReverseAll(int val) {
+  for (int i = 0; i < nDev(); i++) setGridReverseDevice(i, val);
+}
+
+static void updateGridReverseLock() {
+  if (!g_gridRevDynamic) return;
+  if (!g_allMaxedLogged) {
+    if (allDevicesAtChargeLimit()) { g_allMaxedLogged = true; setGridReverseAll(2); }
+  } else {
+    if (anyDeviceClearlyBelowMax()) { g_allMaxedLogged = false; setGridReverseAll(1); }
+  }
+}
+
+static void calculate() {
+  int sumZen = 0, sumRev = 0, availCount = 0;
+  bool anyDischargingNow = false;
+  for (int i = 0; i < nDev(); i++) {
+    DevLive& st = g_live[i];
+    RegDev& c = g_rd[i];
+    if (!st.available) continue;
+    bool dup = false;
+    for (int j = 0; j < i; j++) if (g_rd[j].ip == c.ip && g_live[j].available) dup = true;
+    if (!dup) {
+      sumZen += (int)lroundf(st.zenPower);
+      if (c.reverse && st.socLimit != 1) sumRev += (int)lroundf(st.zenPower);
+      if (st.socLimit != 1 && st.zenPower > g_dischargeStopPower) anyDischargingNow = true;
+    }
+    availCount++;
+  }
+  if (availCount == 0) {
+    logLine("Kein Geraet erreichbar - Zyklus uebersprungen");
+    return;
+  }
+
+  updateGridReverseLock();
+
+  int l = (int)lroundf((float)(g_gridPower - g_setpoint + sumZen));
+  if (!g_smOutInit) { g_smOut = l; g_smOutInit = true; }
+  else {
+    float f = (l < g_smOut - JUMP_THRESHOLD) ? g_jumpFactor : g_dampingFactor;
+    g_smOut += f * (l - g_smOut);
+  }
+  if (g_smOut < 0) g_smOut = 0;
+  int o = (int)lroundf(g_smOut);
+  bool fixed = (g_dischargeFixed > 0);
+  if (fixed) o = g_dischargeFixed;
+
+  int u = (int)lroundf((float)(g_gridPower - g_setpoint + sumRev));
+  if (!g_smChInit) { g_smCh = u; g_smChInit = true; }
+  else {
+    float f = (u < g_smCh - JUMP_THRESHOLD) ? g_jumpFactor : g_dampingFactor;
+    g_smCh += f * (u - g_smCh);
+  }
+  int d = (int)lroundf(g_smCh);
+
+  bool anyReverse = false;
+  for (int i = 0; i < nDev(); i++) if (g_rd[i].reverse) anyReverse = true;
+
+  int g[MAX_RDEV], h[MAX_RDEV], C[MAX_RDEV];
+  bool bypass[MAX_RDEV];
+  for (int i = 0; i < MAX_RDEV; i++) { g[i] = 0; h[i] = 0; C[i] = 0; bypass[i] = false; }
+  if (anyReverse) {
+    bool e = (sumRev < 0);
+    if (d < 0 && (e || ((!anyDischargingNow || fixed) && d <= -g_reverseStartupPower))) {
+      distributeCharge(d, g);
+      for (int i = 0; i < nDev(); i++) if (g[i] != 0) bypass[i] = true;
+    }
+  }
+  bool m = (sumZen > 0);
+  if (o >= 0 && (m || o >= g_dischargeStartupPower)) distributeDischarge(o, bypass, h);
+  else for (int i = 0; i < MAX_RDEV; i++) h[i] = 0;
+  applyBypassExcessCorrection(h);
+  for (int i = 0; i < nDev(); i++) C[i] = (g[i] != 0) ? g[i] : h[i];
+
+  logLine("Netzsaldo: " + String(g_gridPower) + " W | Ist-Summe: " + String(sumZen) + " W | Regelsignal: " + String(o)
+          + (fixed ? " W [FIX]" : " W") + " | Ladekorrektur: " + String(d - o) + " W");
+
+  if (g_idleSkipEnabled) {
+    bool within = true;
+    for (int i = 0; i < nDev(); i++) {
+      DevLive& st = g_live[i];
+      if (!st.available) continue;
+      if (st.outputLimit == -1 || st.acMode == -1) { within = false; break; }
+      int want = (C[i] > 0) ? 2 : 1;
+      if (want != st.acMode) { within = false; break; }
+      if (abs(C[i] - st.outputLimit) >= g_hysteresis) { within = false; break; }
+    }
+    if (g_idleSkipActiveThisCycle) {
+      if (!within) { g_idleSkipRemaining = 0; g_idleUnchangedCount = 0; }
+    } else {
+      if (within) {
+        g_idleUnchangedCount++;
+        if (g_idleUnchangedCount >= g_idleUnchangedNeed) { g_idleSkipRemaining = IDLE_SKIP_CYCLES; g_idleUnchangedCount = 0; logLine("Sparmodus an: " + String(IDLE_SKIP_CYCLES) + " Zyklen ohne Geraete-Poll"); }
+      } else g_idleUnchangedCount = 0;
+    }
+  }
+  applyOutputs(C);
+}
+
 // ---------------------------------------------------------------- Setup
 static void startWifi() {
   WiFi.mode(WIFI_STA);
@@ -949,6 +1492,7 @@ void setup() {
   setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
   tzset();
   loadConfig();
+  loadRegConfig();
   loadStats();
   g_cfgMasked = maskedConfig();
   logLine("Config geladen, Geräte: " + String(g_cfg["devices"].as<JsonArray>().size()));

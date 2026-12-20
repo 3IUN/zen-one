@@ -16,6 +16,7 @@ arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRA
 
 - [x] Grundgerüst: WLAN, LittleFS-Config, WebServer, `/api/health`, `/api/state`, `/api/config`, `/api/log`, OTA
 - [x] 3EM-/http_json-Netzmessung, Geräte-Report-Polling
-- [ ] Regelkern (Sollwert, Verteilung, Hysterese, Cooldown …)
-- [ ] Dashboard aus LittleFS (gzip), Bericht/Statistik, Zeitplan, Watchdog, Benachrichtigungen
+- [x] Regelkern (Sollwert, Verteilung, Hysterese, Cooldown, Bypass, idle-Skip) — strikt DRY-RUN, schreibt nie ans Gerät
+- [x] Dashboard + Konfigurator aus LittleFS (unkomprimiert), Statistik/Bericht (15-min-Buckets, Tagestotals)
+- [ ] Zeitplan-Engine, Watchdog/Benachrichtigungen, manuelle Steuerung/ColdKick, gzip
 - [ ] Testvektoren wie Node
