@@ -75,14 +75,13 @@
   .rbtn:hover { transform:scale(1.08); box-shadow:0 0 0 1px rgba(88,166,255,.6), 0 0 12px rgba(88,166,255,.45); }
   button.rbtn { border:0; cursor:pointer; padding:0; font-family:inherit; }
   /* Kompakter Header auf dem Echo Show / schmalen Displays */
-  @media (min-width: 700px) and (max-width: 1100px){
-    h1 { font-size: 13px; }
-    header { margin-bottom: 4px; }
-    header .sub { font-size: 10px; gap: 4px !important; }
-    .badge { font-size: 9px; padding: 2px 6px; }
-    .badges { gap: 4px; margin: 4px 0 6px; }
-    .rbtn { width: 16px; height: 16px; font-size: 9px; }
-  }
+  /* Kompakter Header nur im Echo-Show-Browser (Silk), nicht auf Handys */
+  html.silk h1 { font-size: 13px; }
+  html.silk header { margin-bottom: 4px; }
+  html.silk header .sub { font-size: 10px; gap: 4px !important; }
+  html.silk .badge { font-size: 9px; padding: 2px 6px; }
+  html.silk .badges { gap: 4px; margin: 4px 0 6px; }
+  html.silk .rbtn { width: 16px; height: 16px; font-size: 9px; }
 </style>
 </head>
 <body>
@@ -334,6 +333,7 @@ function isSilkBrowser(){
   const ua = navigator.userAgent || '';
   return /Silk|AFT[A-Z]|AmazonWebView|Kindle/i.test(ua);
 }
+try { if (isSilkBrowser()) document.documentElement.classList.add('silk'); } catch (e) {}
 async function wakeEnable(){
   if (document.hidden) return;
   if (navigator.wakeLock && typeof navigator.wakeLock.request === 'function') {
