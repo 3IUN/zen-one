@@ -1371,10 +1371,10 @@ export class Regulator {
         `📈 seit Abendbericht: Haus ${this.fmtKwh(d.home_kwh)} kWh · 🔋 geladen ${this.fmtKwh(d.charge_kwh)} · entladen ${this.fmtKwh(d.discharge_kwh)} kWh · ⚡ Netz ${this.fmtKwh(d.grid_import_kwh)} kWh Bezug`,
       );
     }
-    // Tageswerte von gestern (ohne Solar)
+    // Tageswerte von gestern
     const e = this.stats?.energy(from, to);
     if (e) {
-      lines.push(`📊 ${dateLabel}: Haus ${this.fmtKwh(e.home_kwh)} kWh`);
+      lines.push(`📊 ${dateLabel}: Solar ${this.fmtKwh(e.pv_kwh)} kWh · Haus ${this.fmtKwh(e.home_kwh)} kWh`);
       lines.push(`🔋 geladen ${this.fmtKwh(e.charge_kwh)} kWh · entladen ${this.fmtKwh(e.discharge_kwh)} kWh`);
       lines.push(`⚡ Netz: Bezug ${this.fmtKwh(e.grid_import_kwh)} kWh · Einspeisung ${this.fmtKwh(e.grid_export_kwh)} kWh`);
     }

@@ -106,8 +106,9 @@ test("Morgenbericht: SOC/Temp/Spannung, Entladung seit Sonnenuntergang, PV-Progn
   assert.match(txt, /Spannung 3,40–3,50 V/);
   assert.match(txt, /entladen seit Sonnenuntergang: 1,50 kWh/);
   assert.match(txt, /PV-Prognose heute: 2,40 kWh/);
-  assert.ok(!/Solar 1,23/.test(txt), "Solar soll nicht im Morgenbericht stehen");
-  assert.match(txt, /📊 20\.12\.: Haus 4,20 kWh/);
+  assert.match(txt, /📊 20\.12\.: Solar 1,23 kWh · Haus 4,20 kWh/);
+  // Solar steht nur in der Vortagszeile, nicht in der Abendbericht-Differenz
+  assert.ok(!/seit Abendbericht:.*Solar/.test(txt));
   assert.match(txt, /Netz: Bezug 2,34 kWh · Einspeisung 0,12 kWh/);
   assert.ok(!/seit Abendbericht/.test(txt), "ohne letzten Abendbericht keine Differenz");
 
