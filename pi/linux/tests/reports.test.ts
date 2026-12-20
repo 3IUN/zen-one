@@ -106,8 +106,21 @@ test("Morgenbericht: SOC/Temp/Spannung, Entladung seit Sonnenuntergang, PV-Progn
   assert.match(txt, /Spannung 3,40–3,50 V/);
   assert.match(txt, /entladen seit Sonnenuntergang: 1,50 kWh/);
   assert.match(txt, /PV-Prognose heute: 2,40 kWh/);
-  assert.match(txt, /Solar 1,23 kWh/);
+  assert.ok(!/Solar 1,23/.test(txt), "Solar soll nicht im Morgenbericht stehen");
+  assert.match(txt, /📊 20\.12\.: Haus 4,20 kWh/);
   assert.match(txt, /Netz: Bezug 2,34 kWh · Einspeisung 0,12 kWh/);
+  assert.ok(!/seit Abendbericht/.test(txt), "ohne letzten Abendbericht keine Differenz");
+
+  // mit letztem Abendbericht: Differenz-Zeile
+  const dir1 = mkdtempSync(join(tmpdir(), "zo-rep1-"));
+  const state1 = new StateStore(join(dir1, "state.json"));
+  state1.data.lastEveningAt = Math.floor(new Date(2026, 11, 20, 19, 0, 0).getTime() / 1000);
+  (reg as unknown as { stateStore: unknown }).stateStore = state1;
+  calls.length = 0;
+  const txt2 = (reg as unknown as { buildMorningReport(d: Date): string }).buildMorningReport(now);
+  assert.match(txt2, /📈 seit Abendbericht: Haus 4,20 kWh/);
+  // calls[0] = Sonnenuntergang->jetzt, calls[1] = Abendbericht(gestern 19:00)->jetzt
+  assert.equal(calls[1][0], state1.data.lastEveningAt);
 
   // erster energy-Aufruf = Sonnenuntergang gestern bis jetzt
   const y = new Date(2026, 11, 20, 0, 0, 0);
@@ -150,7 +163,22 @@ test("Abendbericht: nach 30 min PV 0, einmal je Tag, mit SOC/Spannung/Temp", () 
   assert.match(fake.sent[0], /Solar 5,50 kWh/);
   assert.match(fake.sent[0], /Haus 10,00 kWh/);
   assert.equal(state.data.lastEveningDate, "2026-12-20");
+  assert.equal(state.data.lastEveningAt, Math.floor((t0.getTime() + 61 * 60000) / 1000));
+  assert.ok(!/seit Morgenbericht/.test(fake.sent[0]), "ohne Morgenbericht keine Differenz");
 
   fn(new Date(t0.getTime() + 120 * 60000));
   assert.equal(fake.sent.length, 1); // kein zweiter Bericht am selben Tag
+
+  // zweiter Tag mit Morgenbericht-Zeitpunkt: Differenz-Zeile im Abendbericht
+  state.data.lastMorningAt = Math.floor(new Date(2026, 11, 20, 8, 0, 0).getTime() / 1000);
+  state.data.lastEveningDate = "2026-12-20";
+  (reg as unknown as { pvZeroSince: number }).pvZeroSince = 0;
+  fake.sent.length = 0;
+  const t1 = new Date(2026, 11, 21, 15, 0, 0);
+  fn(t1);
+  assert.equal(fake.sent.length, 0); // Zähler startet erst
+  fn(new Date(t1.getTime() + 31 * 60000));
+  assert.equal(fake.sent.length, 1);
+  assert.match(fake.sent[0], /📈 seit Morgenbericht: Solar 5,50 kWh/);
+  assert.equal(state.data.lastEveningDate, "2026-12-21");
 });
