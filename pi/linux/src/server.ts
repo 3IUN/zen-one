@@ -8,6 +8,7 @@ import type { AppConfig } from "./core/types.ts";
 import { cloudDeviceList } from "./io/cloud.ts";
 import { readDeviceReport } from "./io/device_http.ts";
 import { readGrid } from "./io/grid.ts";
+import { scanLanDevices } from "./io/lan_scan.ts";
 import type { Regulator } from "./regulator.ts";
 import { checkUpdate, runUpdate } from "./update.ts";
 import { APP_NAME, VERSION } from "./version.ts";
@@ -342,6 +343,13 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       } catch (e) {
         return sendJson(res, 200, { ok: false, error: e instanceof Error ? e.message : String(e) });
       }
+    }
+
+    if (pathname === "/api/devices/scan") {
+      if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
+      if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });
+      const devices = await scanLanDevices();
+      return sendJson(res, 200, { ok: true, devices });
     }
 
     if (pathname === "/api/cloud/devices") {
