@@ -584,6 +584,22 @@ class ZoFlow extends HTMLElement {
 
   // ---- Wetter-Hintergrund (dezent) ------------------------------------------
   _applyWeather(wx) {
+    // Demo-Schleife (?wxloop=1): alle 20 s der nächste Wetter-Effekt
+    if (!this._wxLoop && typeof location !== 'undefined') {
+      try { this._wxLoop = new URLSearchParams(location.search).has('wxloop'); } catch (e) { this._wxLoop = false; }
+      this._wxIdx = 0;
+    }
+    if (this._wxLoop) {
+      const LOOP = ['clear', 'partly', 'cloudy', 'fog', 'rain', 'snow', 'storm'];
+      if (!this._wxTimer) {
+        this._wxTimer = setInterval(() => {
+          this._wxIdx = (this._wxIdx + 1) % LOOP.length;
+          this._wxKey = null;
+          this._applyWeather(this._st && this._st.weather);
+        }, 20000);
+      }
+      wx = Object.assign({}, wx || {}, { effect: LOOP[this._wxIdx % LOOP.length] });
+    }
     const eff = wx && wx.effect ? wx.effect : 'clear';
     const cloud = wx ? Math.max(0, Math.min(100, Number(wx.cloudCover) || 0)) : 0;
     const key = eff;
