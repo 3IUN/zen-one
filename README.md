@@ -37,4 +37,4 @@ LICENSE          MIT
 
 MIT — siehe [LICENSE](LICENSE).
 
-_Release 0.2.0: Pi/Linux + ESP32-S3 — Bericht mit Kalender, lokaler MQTT-Broker auf dem ESP, Update-Knopf oben rechts im Header, Versionszeile kompakt._
+_Release 0.2.0: Pi/Linux + ESP32-S3 — Bericht mit Kalender, lokaler MQTT-Broker auf dem ESP, Update-Knopf oben rechts im Header, Versionszeile kompakt, Build-Zeile ohne Dopplung._
