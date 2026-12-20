@@ -19,6 +19,7 @@
 #include <HTTPClient.h>
 #include <ArduinoOTA.h>
 #include <WiFiClientSecure.h>
+#include <Update.h>
 #include <math.h>
 #include <time.h>
 
@@ -2869,6 +2870,46 @@ static void h_update() {
   sendJson(200, out);
 }
 
+// ---------------------------------------------------------------- Firmware-Update (/api/app/update)
+static void h_app_update() {
+  addCors();
+  if (g_server->method() == HTTP_OPTIONS) { g_server->send(204); return; }
+  if (g_server->method() != HTTP_POST) { sendJson(405, "{\"ok\":false,\"error\":\"method not allowed\"}"); return; }
+  String url = g_cfg["update"]["firmwareUrl"] | "https://raw.githubusercontent.com/3IUN/zendure-one/main/esp/firmware/zendure_one_esp32.bin";
+  String tok = g_cfg["update"]["token"] | "";
+  sendJson(200, "{\"ok\":true,\"message\":\"Update startet\"}");
+  logLine("Firmware-Update: " + url);
+  HTTPClient http;
+  WiFiClientSecure sc;
+  sc.setInsecure();
+  if (!http.begin(sc, url)) { logLine("Update: Verbindung fehlgeschlagen"); return; }
+  http.setTimeout(8000);
+  http.addHeader("User-Agent", "zendure-one-esp");
+  if (tok.length()) http.addHeader("Authorization", "Bearer " + tok);
+  int code = http.GET();
+  if (code != 200) { logLine("Update: HTTP " + String(code)); http.end(); return; }
+  int len = http.getSize();
+  if (!Update.begin(len > 0 ? (size_t)len : UPDATE_SIZE_UNKNOWN)) { logLine("Update: Update.begin fehlgeschlagen"); http.end(); return; }
+  WiFiClient* stream = http.getStreamPtr();
+  uint8_t buf[1460];
+  size_t total = 0;
+  uint32_t last = millis();
+  while (http.connected() && (len < 0 || total < (size_t)len)) {
+    size_t avail = stream->available();
+    if (avail) {
+      int n = stream->readBytes(buf, avail > sizeof(buf) ? sizeof(buf) : avail);
+      if (n > 0) { Update.write(buf, (size_t)n); total += (size_t)n; last = millis(); }
+    } else {
+      delay(2);
+      if (millis() - last > 15000) break;
+    }
+  }
+  http.end();
+  bool ok = (total > 0) && Update.end(true);
+  logLine(String("Firmware-Update ") + (ok ? "erfolgreich" : "fehlgeschlagen") + " (" + String((unsigned long)total) + " B)");
+  if (ok) { delay(500); ESP.restart(); }
+}
+
 // ---------------------------------------------------------------- Setup
 static void startWifi() {
   WiFi.mode(WIFI_STA);
@@ -2925,6 +2966,7 @@ void setup() {
   g_server->on("/api/test/device", h_testdevice);
   g_server->on("/api/actions/dryrun", h_dryrun);
   g_server->on("/api/app/restart", h_app_restart);
+  g_server->on("/api/app/update", h_app_update);
   g_server->on("/api/cloud/devices", h_cloud);
   g_server->on("/api/devices/scan", h_scan);
   g_server->on("/api/update", h_update);
