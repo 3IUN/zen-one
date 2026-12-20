@@ -2853,10 +2853,14 @@ static void h_update() {
         // ISO "2026-12-20T17:00:00Z" → epoch (grob, UTC)
         int Y = 0, M = 1, D = 1, hh = 0, mm = 0, ss = 0;
         if (date.length() >= 19) sscanf(date.c_str(), "%d-%d-%dT%d:%d:%d", &Y, &M, &D, &hh, &mm, &ss);
-        struct tm t = {0};
-        t.tm_year = Y - 1900; t.tm_mon = M - 1; t.tm_mday = D; t.tm_hour = hh; t.tm_min = mm; t.tm_sec = ss; t.tm_isdst = 0;
-        time_t re = mktime(&t);
-        d["updateAvailable"] = (long)re > (long)buildEpoch() + 60;
+        int yy = Y - (M <= 2 ? 1 : 0);
+        int era = (yy >= 0 ? yy : yy - 399) / 400;
+        unsigned yoe = (unsigned)(yy - era * 400);
+        unsigned doy = (153u * (unsigned)(M + (M > 2 ? -3 : 9)) + 2u) / 5u + (unsigned)D - 1u;
+        unsigned doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
+        long long days = (long long)era * 146097LL + (long long)doe - 719468LL;
+        long long re = days * 86400LL + hh * 3600LL + mm * 60LL + ss;
+        d["updateAvailable"] = (long long)re > (long long)buildEpoch() + 60;
       } else { d["remote"] = nullptr; d["updateAvailable"] = false; d["note"] = "GitHub-Antwort unlesbar"; }
     } else { d["remote"] = nullptr; d["updateAvailable"] = false; d["note"] = "GitHub nicht erreichbar / Token?"; }
   }
