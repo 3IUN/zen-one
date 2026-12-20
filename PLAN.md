@@ -1,6 +1,6 @@
 # Zendure One — Plan
 
-_Stand: 2026-12-20 · Status: M0 (Gerüst) · Arbeitstitel: zendure-one_
+_Stand: 2026-12-20 · Release 0.2.0 (Pi + ESP32-S3) · Arbeitstitel: zendure-one_
 
 ## 1. Ziel
 
