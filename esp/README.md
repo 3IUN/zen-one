@@ -24,5 +24,6 @@ arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRA
 - [x] Kalibrierung + Kälte-Weckruf (dryRun), gzip der Webdateien
 - [x] Netzwerkscan im Konfigurator (/api/devices/scan; findet HTTP-Geräte im LAN)
 - [x] Wetter (Open-Meteo) + PV-Prognose (Forecast.Solar) im State
-- [ ] MQTT, Update-Check (Cloud-Import entfällt auf dem ESP)
+- [x] MQTT-Client (CONNECT/SUBSCRIBE, Berichte/energy → State, register/time-sync-Antworten, TLS, Reconnect)
+- [ ] MQTT-Befehlsübersetzung (Hyper/AIO/Ace) für den scharfen Betrieb, Update-Check (Cloud-Import entfällt)
 - [ ] Testvektoren wie Node

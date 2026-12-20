@@ -49,6 +49,7 @@ struct Plan;
 struct ModeState;
 
 struct SchedResolved { bool active = false; String mode = "zero"; int windowIdx = -1; };
+struct RegDev;
 static bool sSunTimes(time_t now, int& rise, int& set);
 
 
@@ -187,6 +188,7 @@ static const bool ESP_FORCE_DRYRUN = true;   // immer Dry-Run: schreibt nie ans 
 #define MAX_RDEV 8
 struct RegDev {
   String id, label, ip;
+  String transport = "http", prodkey, deviceId, kind;
   int minSoc = 10, maxSoc = 100, maxOutput = 2400, maxInputPower = 2400;
   int inputLimit = 0, gridOffMode = 0;
   bool dischargeAllowed = true, reverse = true;
@@ -207,6 +209,15 @@ static float g_fcToday = -1, g_fcTom = -1, g_fcNow = -1;
 static uint32_t g_fcAt = 0;
 static String g_fcErr = "";
 static uint32_t g_wxTryAt = 0;
+
+static WiFiClient g_mqCli;
+static WiFiClientSecure g_mqTls;
+static bool g_mqUseTls = false;
+static bool g_mqConn = false;
+static uint32_t g_mqLastTry = 0, g_mqLastPing = 0;
+static uint16_t g_mqPid = 1;
+static uint32_t g_mqAt[MAX_RDEV];
+static bool g_mqHasDevices = false;
 
 // Notify / Watchdog / Kälte-Weckruf / Kalibrierung
 static String g_notifyQ[8];
@@ -323,6 +334,7 @@ static void loadRegConfig() {
   IDLE_SKIP_CYCLES = (int)lroundf((float)g_idleSkipSeconds * 1000.0f / g_intervalCfg);
   if (IDLE_SKIP_CYCLES < 3) IDLE_SKIP_CYCLES = 3;
 
+  g_mqHasDevices = mqttHasDevices();
   for (int k = 0; k < MAX_RDEV; k++) g_chargeLimit[k] = 0;
   g_lastSchedKey = "";
   // Geräte
@@ -351,6 +363,10 @@ static void loadRegConfig() {
     rd.dischargeAllowed = d["dischargeAllowed"] | true;
     rd.reverse = d["reverse"] | true;
     rd.gridOffMode = cfgInt(d["gridOffMode"], 0);
+    rd.transport = d["transport"] | "http";
+    rd.prodkey = d["prodkey"] | "";
+    rd.deviceId = d["deviceId"] | "";
+    rd.kind = d["kind"] | "";
     i++;
   }
 }
@@ -603,6 +619,11 @@ static void readDevices() {
   for (JsonObject d : devs) {
     if (idx >= MAX_DEV) break;
     DevLive& s = g_live[idx];
+    if (String(d["transport"] | "http") == "mqtt") {
+      if (g_mqAt[idx] == 0 || millis() - g_mqAt[idx] > 90000) s.available = false;
+      idx++;
+      continue;
+    }
     String ip = d["ip"] | "";
     String body;
     bool ok = false;
@@ -2382,6 +2403,259 @@ static void fetchForecastIfDue(time_t now) {
   g_fcErr = "";
 }
 
+// ---------------------------------------------------------------- MQTT-Client (Berichte, register/time-sync)
+
+static bool mqttHasDevices() {
+  for (int i = 0; i < nDev(); i++) if (g_rd[i].transport == "mqtt") return true;
+  return false;
+}
+
+static int mqttFindDev(const String& prod, const String& dev) {
+  String p = prod; p.toLowerCase();
+  for (int i = 0; i < nDev(); i++) {
+    if (g_rd[i].transport != "mqtt") continue;
+    String dp = g_rd[i].prodkey; dp.toLowerCase();
+    if (g_rd[i].deviceId == dev && dp == p) return i;
+  }
+  return -1;
+}
+
+static String mqTopic(const RegDev& rd, const String& tail) {
+  return "iot/" + rd.prodkey + "/" + rd.deviceId + "/" + tail;
+}
+
+static bool mqttWritePacket(const uint8_t* data, size_t len) {
+  if (g_mqUseTls) return g_mqTls.write(data, len) == len;
+  return g_mqCli.write(data, len) == len;
+}
+
+static void mqttPublish0(const String& topic, const String& payload) {
+  if (!g_mqConn) return;
+  String pkt;
+  pkt.reserve(4 + topic.length() + payload.length());
+  pkt += (char)0x30;
+  size_t rem = 2 + topic.length() + payload.length();
+  do {
+    uint8_t b = rem % 128;
+    rem /= 128;
+    if (rem > 0) b |= 0x80;
+    pkt += (char)b;
+  } while (rem > 0);
+  pkt += (char)((topic.length() >> 8) & 0xFF);
+  pkt += (char)(topic.length() & 0xFF);
+  pkt += topic;
+  pkt += payload;
+  mqttWritePacket((const uint8_t*)pkt.c_str(), pkt.length());
+}
+
+static String jsonEsc(const String& s) {
+  return jsonEscapeSimple(s);
+}
+
+static void mqttApplyReport(int idx, JsonDocument& doc) {
+  DevLive& s = g_live[idx];
+  JsonObject p = doc["properties"].is<JsonObject>() ? doc["properties"].as<JsonObject>() : doc.as<JsonObject>();
+  if (!p) return;
+  if (p["electricLevel"].is<int>() || p["electricLevel"].is<float>()) s.soc = jnum(p["electricLevel"], s.soc);
+  if (p["socLimit"].is<int>()) s.socLimit = jnum(p["socLimit"], s.socLimit);
+  if (p["socStatus"].is<int>()) s.socStatus = jnum(p["socStatus"], s.socStatus);
+  if (p["gridReverse"].is<int>()) s.gridReverse = jnum(p["gridReverse"], s.gridReverse);
+  if (p["acMode"].is<int>()) s.acMode = jnum(p["acMode"], s.acMode);
+  if (p["outputHomePower"].is<int>()) s.outputHomePower = jnum(p["outputHomePower"], 0);
+  if (p["gridInputPower"].is<int>()) s.gridInputPower = jnum(p["gridInputPower"], 0);
+  if (p["solarInputPower"].is<int>()) s.solarPower = jnum(p["solarInputPower"], 0);
+  if (p["outputPackPower"].is<int>()) s.outputPackPower = jnum(p["outputPackPower"], 0);
+  if (p["packInputPower"].is<int>()) s.packInputPower = jnum(p["packInputPower"], 0);
+  if (p["socSet"].is<int>()) s.socSet = jnum(p["socSet"], s.socSet);
+  if (p["packNum"].is<int>()) s.packNum = jnum(p["packNum"], s.packNum);
+  if (p["gridOffMode"].is<int>()) s.gridOffMode = jnum(p["gridOffMode"], s.gridOffMode);
+  if (p["gridOffPower"].is<int>()) s.gridOffPower = jnum(p["gridOffPower"], 0);
+  if (p["is_error"].is<int>()) s.isError = jnum(p["is_error"], 0) == 1;
+  if (p["heatState"].is<int>()) s.heatState = jnum(p["heatState"], 0) == 1;
+  if (doc["sn"].is<const char*>()) s.serial = doc["sn"].as<const char*>();
+  else if (p["sn"].is<const char*>()) s.serial = p["sn"].as<const char*>();
+  s.zenPower = (s.acMode == 2) ? (float)s.outputHomePower : (s.acMode == 1 ? (float)-s.gridInputPower : 0.0f);
+  // Packs (falls vorhanden)
+  JsonArray pa = doc["packData"].as<JsonArray>();
+  if (!pa) pa = p["packData"].as<JsonArray>();
+  if (pa) {
+    s.packCount = 0;
+    s.packTempLow = NAN;
+    s.packMinVolt = -1;
+    for (JsonObject pk : pa) {
+      if (s.packCount >= MAX_PACKS) break;
+      PackLite& pl = s.packs[s.packCount++];
+      pl = PackLite();
+      pl.sn = pk["sn"] | "";
+      pl.soc = jnum(pk["socLevel"], -1);
+      float mv = cfgFloat(pk["minVol"], 0), xv = cfgFloat(pk["maxVol"], 0), tp = cfgFloat(pk["maxTemp"], 0);
+      pl.minVolt = mv > 0 ? mv / 100.0f : -1;
+      pl.maxVolt = xv > 0 ? xv / 100.0f : -1;
+      pl.temp = tp > 0 ? (tp - 2731.0f) / 10.0f : NAN;
+      if (!isnan(pl.temp) && (isnan(s.packTempLow) || pl.temp < s.packTempLow)) s.packTempLow = pl.temp;
+      if (pl.minVolt > 0 && (s.packMinVolt < 0 || pl.minVolt < s.packMinVolt)) s.packMinVolt = pl.minVolt;
+    }
+  }
+  s.available = true;
+  g_mqAt[idx] = millis();
+}
+
+static String mqZoneOffset() {
+  time_t now = time(nullptr);
+  struct tm lt, gt;
+  localtime_r(&now, &lt);
+  gmtime_r(&now, &gt);
+  int off = (lt.tm_hour * 60 + lt.tm_min) - (gt.tm_hour * 60 + gt.tm_min);
+  if (off < -720) off += 1440;
+  if (off > 840) off -= 1440;
+  char b[10];
+  int a = off < 0 ? -off : off;
+  snprintf(b, sizeof(b), "%c%02d:%02d", off < 0 ? '-' : '+', a / 60, a % 60);
+  return String(b);
+}
+
+static void mqttHandleMessage(const String& topic, const String& payload) {
+  String t = topic;
+  if (t.startsWith("iot/")) return; // eigene Kommandos / Antworten
+  while (t.startsWith("/")) t.remove(0, 1);
+  int p1 = t.indexOf('/');
+  if (p1 < 0) return;
+  int p2 = t.indexOf('/', p1 + 1);
+  if (p2 < 0) return;
+  String prod = t.substring(0, p1);
+  String dev = t.substring(p1 + 1, p2);
+  String sub = t.substring(p2 + 1);
+  int idx = mqttFindDev(prod, dev);
+  JsonDocument doc;
+  if (deserializeJson(doc, payload)) return;
+
+  if (sub == "register") {
+    if (idx < 0) return;
+    String tok = doc["params"]["token"] | "";
+    uint32_t uid = g_cfg["broker"]["userId"] | 38555;
+    String body = "{\"token\":\"" + jsonEsc(tok) + "\",\"result\":0,\"params\":{\"result\":0,\"token\":\"" + jsonEsc(tok) + "\",\"userId\":" + String(uid) + "}}";
+    mqttPublish0(mqTopic(g_rd[idx], "register/replay"), body);
+    logLine(g_rd[idx].label + ": register beantwortet");
+    return;
+  }
+  if (sub == "time-sync") {
+    if (idx < 0) return;
+    uint32_t uid = g_cfg["broker"]["userId"] | 38555;
+    String mid = doc["messageId"].is<const char*>() ? String(doc["messageId"].as<const char*>()) : String(doc["messageId"] | "none");
+    String body = "{\"zoneOffset\":\"" + mqZoneOffset() + "\",\"timestamp\":" + String((long long)time(nullptr)) + ",\"userId\":" + String(uid) + ",\"messageId\":\"" + jsonEsc(mid) + "\"}";
+    mqttPublish0(mqTopic(g_rd[idx], "time-sync/reply"), body);
+    return;
+  }
+  if (idx < 0) return;
+  if (sub == "properties/report") mqttApplyReport(idx, doc);
+  else if (sub == "properties/energy") {
+    JsonObject pe = doc["properties"].as<JsonObject>();
+    if (pe) {
+      DevLive& s = g_live[idx];
+      if (pe["chargePower"].is<int>()) s.gridInputPower = jnum(pe["chargePower"], 0);
+      if (pe["outputPower"].is<int>()) s.outputHomePower = jnum(pe["outputPower"], 0);
+      g_mqAt[idx] = millis();
+    }
+  }
+}
+
+static void mqttTick() {
+  if (!g_mqHasDevices) return;
+  JsonObject br = g_cfg["broker"].as<JsonObject>();
+  String host = br ? (br["host"] | "") : "";
+  if (host.length() == 0) return;
+  int port = br ? cfgInt(br["port"], 1883) : 1883;
+  bool useTls = br && (br["tls"] | false) ? true : (port == 8883);
+
+  if (g_mqConn) {
+    if (g_mqUseTls ? !g_mqTls.connected() : !g_mqCli.connected()) {
+      g_mqConn = false;
+      logLine("MQTT getrennt - Reconnect ...");
+    } else {
+      // eingehende Pakete lesen
+      for (int guard = 0; guard < 8; guard++) {
+        int avail = g_mqUseTls ? g_mqTls.available() : g_mqCli.available();
+        if (avail < 2) break;
+        uint8_t hdr = (uint8_t)(g_mqUseTls ? g_mqTls.read() : g_mqCli.read());
+        int type = (hdr >> 4) & 0x0F;
+        int mul = 1; size_t rem = 0; uint8_t b;
+        do { b = (uint8_t)(g_mqUseTls ? g_mqTls.read() : g_mqCli.read()); rem += (size_t)(b & 127) * mul; mul *= 128; } while (b & 128);
+        if (rem > 12288) { g_mqConn = false; break; }
+        String body; body.reserve(rem);
+        for (size_t i = 0; i < rem; i++) {
+          while ((g_mqUseTls ? g_mqTls.available() : g_mqCli.available()) == 0) delay(1);
+          body += (char)(g_mqUseTls ? g_mqTls.read() : g_mqCli.read());
+        }
+        if (type == 3 && rem >= 2) {
+          int tl = ((uint8_t)body[0] << 8) | (uint8_t)body[1];
+          if (tl + 2 <= (int)rem) {
+            String topic = body.substring(2, 2 + tl);
+            int qos = (hdr >> 1) & 3;
+            int off = 2 + tl + (qos > 0 ? 2 : 0);
+            String payload = body.substring(off);
+            mqttHandleMessage(topic, payload);
+          }
+        }
+      }
+      if (millis() - g_mqLastPing > 30000) {
+        g_mqLastPing = millis();
+        uint8_t ping[2] = {0xC0, 0x00};
+        mqttWritePacket(ping, 2);
+      }
+      return;
+    }
+  }
+  if (millis() - g_mqLastTry < 5000) return;
+  g_mqLastTry = millis();
+  bool ok = false;
+  if (useTls) {
+    g_mqUseTls = true;
+    g_mqTls.setInsecure();
+    ok = g_mqTls.connect(host.c_str(), port, 3000);
+  } else {
+    g_mqUseTls = false;
+    ok = g_mqCli.connect(host.c_str(), port, 3000);
+  }
+  if (!ok) return;
+
+  // CONNECT (MQTT 3.1.1)
+  String cid = "zendure-one-" + String((uint32_t)ESP.getEfuseMac(), HEX);
+  String user = br["user"] | "", pass = br["password"] | "";
+  bool hasUser = user.length() > 0;
+  String vh;
+  vh += (char)0x00; vh += (char)0x04; vh += "MQTT"; vh += (char)0x04;
+  uint8_t flags = 0x02; // clean session
+  if (hasUser) { flags |= 0x80; if (pass.length()) flags |= 0x40; }
+  vh += (char)flags; vh += (char)0; vh += (char)60;
+  vh += (char)((cid.length() >> 8) & 0xFF); vh += (char)(cid.length() & 0xFF); vh += cid;
+  if (hasUser) {
+    vh += (char)((user.length() >> 8) & 0xFF); vh += (char)(user.length() & 0xFF); vh += user;
+    if (pass.length()) { vh += (char)((pass.length() >> 8) & 0xFF); vh += (char)(pass.length() & 0xFF); vh += pass; }
+  }
+  String pkt; pkt += (char)0x10;
+  size_t rem = vh.length();
+  do { uint8_t bb = rem % 128; rem /= 128; if (rem > 0) bb |= 0x80; pkt += (char)bb; } while (rem > 0);
+  pkt += vh;
+  mqttWritePacket((const uint8_t*)pkt.c_str(), pkt.length());
+  uint32_t t0 = millis();
+  while ((g_mqUseTls ? g_mqTls.available() : g_mqCli.available()) < 4 && millis() - t0 < 2000) delay(2);
+  uint8_t ack[4];
+  for (int i = 0; i < 4; i++) ack[i] = (uint8_t)(g_mqUseTls ? g_mqTls.read() : g_mqCli.read());
+  if (ack[0] != 0x20 || ack[3] != 0x00) {
+    logLine("MQTT CONNACK abgelehnt (" + String((int)ack[3]) + ")");
+    if (g_mqUseTls) g_mqTls.stop(); else g_mqCli.stop();
+    return;
+  }
+  // SUBSCRIBE "#"
+  uint16_t pid = g_mqPid++;
+  String sp; sp += (char)0x82; sp += (char)(2 + 2 + 1 + 1); sp += (char)((pid >> 8) & 0xFF); sp += (char)(pid & 0xFF);
+  sp += (char)0; sp += (char)1; sp += "#"; sp += (char)0;
+  mqttWritePacket((const uint8_t*)sp.c_str(), sp.length());
+  g_mqConn = true;
+  g_mqLastPing = millis();
+  logLine("MQTT verbunden (" + host + ":" + String(port) + ")");
+}
+
 // ---------------------------------------------------------------- Setup
 static void startWifi() {
   WiFi.mode(WIFI_STA);
@@ -2416,6 +2690,7 @@ void setup() {
   }
   loadConfig();
   loadRegConfig();
+  g_mqHasDevices = mqttHasDevices();
   loadStateJson();
   loadStats();
   g_cfgMasked = maskedConfig();
@@ -2459,6 +2734,7 @@ void loop() {
   if (g_server) g_server->handleClient();
   ArduinoOTA.handle();
   notifyPump();
+  mqttTick();
   if (g_restartAt && millis() >= g_restartAt) {
     logLine("Neustart nach Config-Änderung");
     delay(100);
