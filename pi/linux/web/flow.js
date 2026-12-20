@@ -70,6 +70,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .avail b{color:#8fe3a8;font-weight:700;font-variant-numeric:tabular-nums;margin-left:auto}
 .hub-wrap{grid-area:hub;display:flex;flex-direction:column;align-items:center}
 .hub{position:relative;width:100%;max-width:250px}
+:host(.silk) .hub{max-width:320px}
+:host(.silk) .layout{grid-template-columns:1fr minmax(220px,1.35fr) 1fr}
 .hub:before{content:'';display:block;padding-top:100%}
 .hub svg.ring{position:absolute;top:0;left:0;width:100%;height:100%;transform:rotate(-90deg);overflow:visible}
 .ring-bg{fill:none;stroke:rgba(var(--ov),.06);stroke-width:6}
@@ -190,6 +192,7 @@ class ZoFlow extends HTMLElement {
   _$$(s) { return [...this.shadowRoot.querySelectorAll(s)]; }
 
   _build() {
+    try { if (document.documentElement.classList.contains('silk')) this.classList.add('silk'); } catch (e) {}
     this._anim = {};
     this._wxKey = null;
     this._cloudKey = null;
