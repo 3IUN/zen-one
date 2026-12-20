@@ -219,6 +219,7 @@ static bool g_mqConn = false;
 static uint32_t g_mqLastTry = 0, g_mqLastPing = 0;
 static uint16_t g_mqPid = 1;
 static uint32_t g_mqAt[MAX_RDEV];
+static uint32_t g_updSeen = 0;
 static bool g_mqHasDevices = false;
 
 // Notify / Watchdog / Kälte-Weckruf / Kalibrierung
@@ -2861,7 +2862,7 @@ static void h_update() {
         unsigned doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
         long long days = (long long)era * 146097LL + (long long)doe - 719468LL;
         long long re = days * 86400LL + hh * 3600LL + mm * 60LL + ss;
-        d["updateAvailable"] = (long long)re > (long long)buildEpoch() + 60;
+        d["updateAvailable"] = ((long long)re > (long long)buildEpoch() + 60) && ((long long)re > (long long)g_updSeen);
       } else { d["remote"] = nullptr; d["updateAvailable"] = false; d["note"] = "GitHub-Antwort unlesbar"; }
     } else { d["remote"] = nullptr; d["updateAvailable"] = false; d["note"] = "GitHub nicht erreichbar / Token?"; }
   }
@@ -2907,7 +2908,13 @@ static void h_app_update() {
   http.end();
   bool ok = (total > 0) && Update.end(true);
   logLine(String("Firmware-Update ") + (ok ? "erfolgreich" : "fehlgeschlagen") + " (" + String((unsigned long)total) + " B)");
-  if (ok) { delay(500); ESP.restart(); }
+  if (ok) {
+    g_updSeen = (uint32_t)time(nullptr) + 30;
+    File f = LittleFS.open("/upd_seen.txt", "w");
+    if (f) { f.print(g_updSeen); f.close(); }
+    delay(500);
+    ESP.restart();
+  }
 }
 
 // ---------------------------------------------------------------- Setup
@@ -2946,6 +2953,10 @@ void setup() {
   loadRegConfig();
   g_mqHasDevices = mqttHasDevices();
   loadStateJson();
+  {
+    File f = LittleFS.open("/upd_seen.txt", "r");
+    if (f) { g_updSeen = (uint32_t)f.readString().toInt(); f.close(); }
+  }
   loadStats();
   g_cfgMasked = maskedConfig();
   logLine("Config geladen, Geräte: " + String(g_cfg["devices"].as<JsonArray>().size()));
