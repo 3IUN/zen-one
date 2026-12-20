@@ -6,7 +6,7 @@
 //
 // - Vorhandene zendure-one-Tage werden NICHT überschrieben (INSERT OR IGNORE).
 // - Der heutige Tag wird standardmäßig übersprungen (z-one schreibt ihn selbst).
-// - Surfer-Logs enthalten keine PV-Erzeugung -> pv_kwh = 0; home = Bezug + Entladung - Einspeisung - Laden.
+// - Surfer-Logs enthalten keine PV-Erzeugung -> pv_kwh = Entladung (Akku ins Haus = Ertrag); home = Bezug + Entladung - Einspeisung - Laden.
 // - Geräte-Zuordnung: sf2400_schuppen(+ _2, umbenannt) -> schuppen, sf2400_carport -> carport, sf800pro2 -> pro2
 
 import { DatabaseSync } from "node:sqlite";
@@ -115,7 +115,7 @@ for (const r of rows) {
 
   const info = insDay.run(
     date,
-    r2(0), // pv_kwh: in Surfer-Logs nicht enthalten
+    r2(dis), // pv_kwh: Surfer-Logs haben keine PV-Messung -> Ertrag = Akku ins Haus (Entladung)
     r2(gi),
     r2(ge),
     r2(chg),
