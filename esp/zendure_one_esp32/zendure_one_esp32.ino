@@ -901,7 +901,7 @@ static void buildSnapshot() {
   tot["pv"] = pv;
   tot["discharge"] = dis;
   tot["charge"] = chg;
-  float socAvg = avail ? (float)socSum / avail : 0.0f;
+  float socAvg = avail ? roundf(((float)socSum / avail) * 10.0f) / 10.0f : 0.0f;   // 1 Nachkommastelle wie beim Pi
   if (avail) tot["socAvg"] = socAvg;
   else tot["socAvg"] = nullptr;
   tot["available"] = avail;
