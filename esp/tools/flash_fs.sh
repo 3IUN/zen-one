@@ -2,9 +2,7 @@
 # Packt das ESP-LittleFS-Image und flasht es (Port: /dev/ttyACM0).
 #
 # Inhalt:
-#   - Web-Dateien aus pi/linux/web (unverändert; Pi-Web bleibt wie es ist)
-#   - index.html bekommt nur im ESP-Image den Zusatz <script src="/esp-extra.js">
-#   - esp/web/esp-extra.js (ESP-eigene Berichts-Erweiterungen: 5/10 Jahre, Kalender)
+#   - Web-Dateien aus pi/linux/web (gemeinsam mit dem Pi; Kalender kommt aus index.html)
 #   - Gerätezustand (config/stats/daily/state) wird vorher per HTTP gesichert und
 #     wieder ins Image gelegt, damit Historie und Einstellungen erhalten bleiben
 #
@@ -26,21 +24,9 @@ OUTREAL="$OUT"
 # 1. statische Web-Dateien
 cp "$ROOT"/pi/linux/web/favicon-* "$ROOT"/pi/linux/web/wakelock.mp4 "$STAGE/"
 
-# 2. index.html + ESP-Zusatz
-python3 - "$ROOT/pi/linux/web/index.html" "$STAGE/index.html" <<'PY'
-import sys
-src, dst = sys.argv[1], sys.argv[2]
-s = open(src, encoding='utf-8').read()
-assert '</body>' in s, 'index.html: </body> fehlt'
-s = s.replace('</body>', '<script src="/esp-extra.js"></script>\n</body>', 1)
-open(dst, 'w', encoding='utf-8').write(s)
-PY
-
-# 3. gzip (setup.html/flow.js/index.html wie bisher, esp-extra.js dazu)
-for f in index.html setup.html flow.js esp-extra.js; do
-  src="$ROOT/pi/linux/web/$f"
-  [ "$f" = "esp-extra.js" ] && src="$ROOT/esp/web/$f"
-  gzip -9 -n -c "$src" > "$STAGE/$f.gz"
+# 2. gzip
+for f in index.html setup.html flow.js; do
+  gzip -9 -n -c "$ROOT/pi/linux/web/$f" > "$STAGE/$f.gz"
 done
 
 # 4. Gerätezustand sichern (nur was es gibt)

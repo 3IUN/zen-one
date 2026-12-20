@@ -396,6 +396,30 @@ export class Stats {
     }));
   }
 
+  /** Verfügbares Tagesarchiv: erster/letzter Tag mit Daten (Archiv + Rohdaten). */
+  archiveInfo(): { first: string; last: string; count: number } {
+    const key = (ts: number): string => {
+      const d = new Date(ts * 1000);
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    };
+    const ds = this.db
+      .prepare("SELECT MIN(date) AS mn, MAX(date) AS mx, COUNT(*) AS n FROM daily_summary")
+      .get() as { mn: string | null; mx: string | null; n: number };
+    const sm = this.db.prepare("SELECT MIN(ts) AS mn, MAX(ts) AS mx FROM samples").get() as {
+      mn: number | null;
+      mx: number | null;
+    };
+    const today = key(Math.floor(Date.now() / 1000));
+    const firsts = [ds?.mn ?? null, sm?.mn ? key(sm.mn) : null].filter((x): x is string => !!x);
+    const lasts = [ds?.mx ?? null, sm?.mx ? key(sm.mx) : null, today].filter((x): x is string => !!x);
+    const first = firsts.length ? firsts.slice().sort()[0] : today;
+    const last = lasts.slice().sort()[lasts.length - 1];
+    const a = new Date(first + "T00:00:00").getTime();
+    const b = new Date(last + "T00:00:00").getTime();
+    const count = Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 86400000) + 1 : Number(ds?.n ?? 0);
+    return { first, last, count };
+  }
+
   /**
    * Aufräumen: abgeschlossene Tage ins Tagesarchiv schreiben und Rohdaten
    * (4,5-s-Samples) nach `retentionDays` löschen. Das Archiv bleibt dauerhaft.

@@ -1343,8 +1343,9 @@ export class Regulator {
     return { buckets: this.stats.query(fromSec, toSec, bucketSec), energy: this.stats.energy(fromSec, toSec) };
   }
 
-  /** Bericht: Tageswerte + Tagesprofil über die letzten `days` Tage (inkl. heute). */
-  report(days: number): {
+  /** Bericht: Tageswerte + Tagesprofil über die letzten `days` Tage (inkl. heute)
+   *  oder über einen freien Zeitraum `fromSec..toSec` (Kalender). */
+  report(days: number, fromSec?: number, toSec?: number): {
     days: DaySummary[];
     hourly: HourProfile[];
     totals: {
@@ -1358,14 +1359,22 @@ export class Regulator {
     };
     devices: Array<{ id: string; label: string }>;
     intervalMs: number;
+    archive: { first: string; last: string; count: number };
   } | null {
     if (!this.stats) return null;
-    const n = Math.max(1, Math.min(366, Math.round(days)));
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    start.setDate(start.getDate() - (n - 1));
-    const from = Math.floor(start.getTime() / 1000);
-    const to = Math.floor(Date.now() / 1000);
+    let from: number;
+    let to: number;
+    if (fromSec !== undefined && toSec !== undefined && Number.isFinite(fromSec) && Number.isFinite(toSec)) {
+      from = Math.floor(Math.min(fromSec, toSec));
+      to = Math.floor(Math.max(fromSec, toSec));
+    } else {
+      const n = Math.max(1, Math.min(366, Math.round(days)));
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      start.setDate(start.getDate() - (n - 1));
+      from = Math.floor(start.getTime() / 1000);
+      to = Math.floor(Date.now() / 1000);
+    }
     const dd = this.stats.daily(from, to);
     const hourly = this.stats.hourly(from, to);
     const rg = new Map(this.stats.regelguete(from, to).map((r) => [r.date, r]));
@@ -1405,6 +1414,7 @@ export class Regulator {
       totals: { ...totals, autarky_pct: autarky },
       devices: this.cfg.devices.map((d) => ({ id: d.id, label: d.label })),
       intervalMs: this.cfg.regulation.intervalMs,
+      archive: this.stats.archiveInfo(),
     };
   }
 

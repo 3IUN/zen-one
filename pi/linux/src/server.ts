@@ -186,7 +186,18 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
     if (pathname === "/api/report") {
       if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
       const days = Number(url.searchParams.get("days") ?? "") || 30;
-      const r = regulator.report(days);
+      const fromP = url.searchParams.get("from") ?? "";
+      const toP = url.searchParams.get("to") ?? "";
+      const mf = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fromP);
+      const mt = /^(\d{4})-(\d{2})-(\d{2})$/.exec(toP);
+      let r;
+      if (mf && mt) {
+        const f = Math.floor(new Date(Number(mf[1]), Number(mf[2]) - 1, Number(mf[3]), 0, 0, 0).getTime() / 1000);
+        const t = Math.floor(new Date(Number(mt[1]), Number(mt[2]) - 1, Number(mt[3]), 23, 59, 59).getTime() / 1000);
+        r = regulator.report(1, f, t);
+      } else {
+        r = regulator.report(days);
+      }
       return sendJson(res, 200, {
         ok: true,
         days: r?.days ?? [],
@@ -194,6 +205,7 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
         totals: r?.totals ?? null,
         devices: r?.devices ?? [],
         intervalMs: r?.intervalMs ?? null,
+        archive: r?.archive ?? null,
       });
     }
 

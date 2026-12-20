@@ -35,10 +35,9 @@ esp/tools/flash_fs.sh            # baut + flasht (USB, /dev/ttyACM0)
 esp/tools/flash_fs.sh --build    # baut nur -> ./littlefs.bin
 ```
 
-- Web kommt unverändert aus `pi/linux/web`; nur im ESP-Image wird in `index.html`
-  `<script src="/esp-extra.js">` vor `</body>` eingefügt.
-- `esp/web/esp-extra.js` erweitert den Bericht (nur ESP): 5/10 Jahre, Kalender von–bis,
-  Tabelle auf die neuesten 250 Tage gekürzt. Erkannt über `archive` in `/api/report`.
+- Web kommt unverändert aus `pi/linux/web` (gleiches index.html wie der Pi).
+- Kalender (von–bis) im Bericht kommt aus dem gemeinsamen Web; beide Backends
+  liefern `archive {first,last,count}` in `/api/report` und können `from`/`to`.
 - Vor dem Flashen werden `config.json`, `stats.json`, `daily.json`, `state.json`
   per HTTP gesichert und ins Image übernommen (Historie/Einstellungen bleiben).
 

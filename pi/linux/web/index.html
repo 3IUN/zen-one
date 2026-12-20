@@ -141,7 +141,12 @@
           <option value="30" selected>30 Tage</option>
           <option value="90">90 Tage</option>
           <option value="365">1 Jahr</option>
+          <option value="custom">Kalender (von–bis)</option>
         </select>
+        <span id="rngWrap" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;margin-left:6px">
+          <input id="rngFrom" class="sel" type="date"> <span>bis</span> <input id="rngTo" class="sel" type="date">
+          <button id="rngApply" class="sel" type="button" style="cursor:pointer">Anzeigen</button>
+        </span>
       </label>
     </div>
 <div id="reportBody">
@@ -535,17 +540,59 @@ async function doUpdate() {
 }
 
 let LAST = null;
+let REPORT_ARCHIVE = null;   // { first, last, count } vom Gerät (Tagesarchiv)
 async function loadReport() {
-  const days = Number(document.getElementById('range').value) || 30;
+  const sel = document.getElementById('range');
+  const value = sel.value;
+  const days = Number(value) || 30;
+  const wrap = document.getElementById('rngWrap');
+  if (wrap) wrap.style.display = value === 'custom' ? 'inline-flex' : 'none';
   try {
-    const r = await fetch('/api/report?days=' + days);
+    let url;
+    if (value === 'custom') {
+      const f = (document.getElementById('rngFrom') || {}).value;
+      const t = (document.getElementById('rngTo') || {}).value;
+      if (!f || !t) return;
+      url = '/api/report?from=' + encodeURIComponent(f) + '&to=' + encodeURIComponent(t);
+    } else {
+      url = '/api/report?days=' + days;
+    }
+    const r = await fetch(url);
     const j = await r.json();
     LAST = j;
+    if (j && j.archive && j.archive.first) {
+      REPORT_ARCHIVE = j.archive;
+      const fi = document.getElementById('rngFrom');
+      const ti = document.getElementById('rngTo');
+      if (fi && ti) {
+        fi.min = ti.min = j.archive.first;
+        fi.max = ti.max = j.archive.last;
+        if (!fi.value) fi.value = j.archive.first;
+        if (!ti.value) ti.value = j.archive.last;
+      }
+    }
     renderReport(j);
   } catch (e) {
     console.error(e);
   }
 }
+(function () {
+  const sel = document.getElementById('range');
+  const btn = document.getElementById('rngApply');
+  if (btn) btn.addEventListener('click', () => loadReport());
+  if (!sel) return;
+  sel.addEventListener('change', () => {
+    if (sel.value !== 'custom') return;
+    const fi = document.getElementById('rngFrom');
+    const ti = document.getElementById('rngTo');
+    let filled = false;
+    if (fi && ti && REPORT_ARCHIVE) {
+      if (!fi.value) { fi.value = REPORT_ARCHIVE.first; filled = true; }
+      if (!ti.value) { ti.value = REPORT_ARCHIVE.last; filled = true; }
+    }
+    if (filled) loadReport();
+  });
+})()
 
 function renderReport(j) {
   const t = j.totals || {};
@@ -757,13 +804,31 @@ function drawRegel(days) {
 
 function drawTable(days) {
   const tb = document.querySelector('#dayTable tbody');
+  const note = document.getElementById('zoTableNote');
   if (!days.length) {
     tb.innerHTML = '';
     document.getElementById('emptyMsg').style.display = 'block';
+    if (note) note.remove();
     return;
   }
   document.getElementById('emptyMsg').style.display = 'none';
-  tb.innerHTML = days.slice().reverse().map(d => `
+  let shown = days;
+  if (days.length > 250) {
+    shown = days.slice(-250);
+    let n = note;
+    if (!n) {
+      n = document.createElement('div');
+      n.id = 'zoTableNote';
+      n.className = 'msg muted';
+      n.style.cssText = 'margin-top:8px';
+      const tbl = document.getElementById('dayTable');
+      if (tbl) tbl.insertAdjacentElement('afterend', n);
+    }
+    n.textContent = 'Tabelle: neueste 250 von ' + days.length + ' Tagen – die Diagramme zeigen den ganzen Zeitraum.';
+  } else if (note) {
+    note.remove();
+  }
+  tb.innerHTML = shown.slice().reverse().map(d => `
     <tr>
       <td>${esc(d.date.slice(8, 10) + '.' + d.date.slice(5, 7) + '.')}</td>
       <td>${fmtR(d.pv_kwh, 2)}</td>
