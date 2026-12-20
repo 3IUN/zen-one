@@ -1258,14 +1258,15 @@ export class Regulator {
         this.vollSent.delete(dc.id);
       }
 
-      // Heizung (Statusmeldung wie Referenz-Watchdog)
+      // Heizung: meldet Ein- UND Ausschalten (Flankenerkennung)
       if (ds.heatState === 1) {
         if (!this.heatSent.has(dc.id)) {
           this.heatSent.add(dc.id);
           this.notifier.send(`♨️ ${dc.label}: Heizung an`);
         }
-      } else if (ds.heatState === 0) {
+      } else if (ds.heatState === 0 && this.heatSent.has(dc.id)) {
         this.heatSent.delete(dc.id);
+        this.notifier.send(`♨️ ${dc.label}: Heizung aus`);
       }
 
       // lastFull (Vollladung 100 %)

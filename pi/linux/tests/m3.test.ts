@@ -294,7 +294,7 @@ test("Watchdog: schwaches Pack, Temperatur, voll-Latch und Heizung", () => {
   wd(new Date(t0 + 488_000));
   assert.equal(fake.sent.filter((m) => m.includes("voll (")).length, 2);
 
-  // Heizung an (einmal)
+  // Heizung: meldet Ein und Aus (je Flanke einmal)
   ds.heatState = 1;
   wd(new Date(t0 + 549_000));
   assert.equal(fake.sent.filter((m) => m.includes("Heizung an")).length, 1);
@@ -302,8 +302,11 @@ test("Watchdog: schwaches Pack, Temperatur, voll-Latch und Heizung", () => {
   assert.equal(fake.sent.filter((m) => m.includes("Heizung an")).length, 1);
   ds.heatState = 0;
   wd(new Date(t0 + 671_000));
+  assert.equal(fake.sent.filter((m) => m.includes("Heizung aus")).length, 1);
+  wd(new Date(t0 + 732_000)); // bleibt aus -> kein Spam
+  assert.equal(fake.sent.filter((m) => m.includes("Heizung aus")).length, 1);
   ds.heatState = 1;
-  wd(new Date(t0 + 732_000));
+  wd(new Date(t0 + 793_000));
   assert.equal(fake.sent.filter((m) => m.includes("Heizung an")).length, 2);
 });
 
