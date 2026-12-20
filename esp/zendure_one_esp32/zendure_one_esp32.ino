@@ -1119,6 +1119,10 @@ static void h_report() {
   int n = g_server->hasArg("days") ? g_server->arg("days").toInt() : 30;
   if (n < 1) n = 1;
   if (n > MAX_DAYS) n = MAX_DAYS;
+  String argFrom = g_server->hasArg("from") ? g_server->arg("from") : "";
+  String argTo = g_server->hasArg("to") ? g_server->arg("to") : "";
+  bool useRange = (argFrom.length() == 10 && argTo.length() == 10);
+  if (useRange && argFrom > argTo) { String t = argFrom; argFrom = argTo; argTo = t; }
   JsonDocument d;
   d["ok"] = true;
   JsonArray devs = d["devices"].to<JsonArray>();
@@ -1128,12 +1132,22 @@ static void h_report() {
     o["label"] = dv["label"] | "";
   }
   d["intervalMs"] = g_cfg["regulation"]["intervalMs"] | 4500;
+  {
+    JsonObject ar = d["archive"].to<JsonObject>();
+    ar["first"] = (g_days && g_dayCount > 0) ? g_days[0].date : "";
+    ar["last"] = (g_days && g_dayCount > 0) ? g_days[g_dayCount - 1].date : "";
+    ar["count"] = g_dayCount;
+    ar["maxDays"] = MAX_DAYS;
+  }
   JsonArray days = d["days"].to<JsonArray>();
   double tpv = 0, tgi = 0, tge = 0, tch = 0, tdi = 0, tho = 0;
   int start = g_dayCount - n;
   if (start < 0) start = 0;
-  for (int i = start; g_days && i < g_dayCount; i++) {
+  for (int i = 0; g_days && i < g_dayCount; i++) {
     DayStat& x = g_days[i];
+    if (useRange) {
+      if (strcmp(x.date, argFrom.c_str()) < 0 || strcmp(x.date, argTo.c_str()) > 0) continue;
+    } else if (i < start) continue;
     if (x.secs < 1) continue;
     double pv = x.sumPv / 3600000.0, gi = x.sumGi / 3600000.0, ge = x.sumGe / 3600000.0;
     double ch = x.sumChg / 3600000.0, di = x.sumDis / 3600000.0, ho = x.sumHome / 3600000.0;

@@ -27,3 +27,23 @@ arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRA
 - [x] MQTT-Client (CONNECT/SUBSCRIBE, Berichte/energy → State, register/time-sync-Antworten, TLS, Reconnect)
 - [ ] MQTT-Befehlsübersetzung (Hyper/AIO/Ace) für den scharfen Betrieb, Update-Check (Cloud-Import entfällt)
 - [ ] Testvektoren wie Node
+
+## LittleFS flashen (Web + ESP-Zusätze)
+
+```bash
+esp/tools/flash_fs.sh            # baut + flasht (USB, /dev/ttyACM0)
+esp/tools/flash_fs.sh --build    # baut nur -> ./littlefs.bin
+```
+
+- Web kommt unverändert aus `pi/linux/web`; nur im ESP-Image wird in `index.html`
+  `<script src="/esp-extra.js">` vor `</body>` eingefügt.
+- `esp/web/esp-extra.js` erweitert den Bericht (nur ESP): 5/10 Jahre, Kalender von–bis,
+  Tabelle auf die neuesten 250 Tage gekürzt. Erkannt über `archive` in `/api/report`.
+- Vor dem Flashen werden `config.json`, `stats.json`, `daily.json`, `state.json`
+  per HTTP gesichert und ins Image übernommen (Historie/Einstellungen bleiben).
+
+## Tagesarchiv
+
+- 3650 Tage (10 Jahre) im PSRAM (~160 KB), `/daily.json` ~90–100 B/Tag (~0,35 MB nach 10 Jahren)
+- `/daily.json` wird bei Tageswechsel sofort und sonst höchstens alle 30 min geschrieben
+- `GET /api/report?days=N` (bis 3650) oder `?from=YYYY-MM-DD&to=YYYY-MM-DD`; Antwort enthält `archive` (first/last/count/maxDays)
