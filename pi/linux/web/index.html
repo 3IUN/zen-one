@@ -286,7 +286,7 @@ function ago(ts){ if (!ts) return '–'; const s = Math.max(0, Math.round((Date.
 function acLabel(m){ return m === 2 ? 'Export' : m === 1 ? 'Import/Idle' : '–'; }
 
 function render(st){
-  document.getElementById('verline').textContent = `${st.version} · ${st.name} · seit ${st.uptime_s} s · alle ${st.intervalMs/1000} s`;
+  document.getElementById('verline').textContent = `seit ${st.uptime_s} s · alle ${st.intervalMs/1000} s`;
   const bm = document.getElementById('bMode');
   if (st.dryRun) { bm.textContent = 'DRYRUN — schreibt nichts'; bm.className = 'badge dry'; }
   else { bm.textContent = 'SCHARF'; bm.className = 'badge live'; }
