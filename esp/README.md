@@ -20,5 +20,7 @@ arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRA
 - [x] Dashboard + Konfigurator aus LittleFS (unkomprimiert), Statistik/Bericht (15-min-Buckets, Tagestotals)
 - [x] Manuelle Steuerung (/api/device/control, /api/device/manual)
 - [x] Zeitplan-Engine (zero/fixed/charge/locked, Sonnenzeiten, minSoc-Monat) + Timeline
-- [ ] Watchdog/Benachrichtigungen, Kalibrierung/Kälte-Weckruf, MQTT, Cloud-Import, gzip
+- [x] Watchdog (offline, Pack-Spannung, lastFull, Tagesübersicht) + Benachrichtigungen (Signal/WhatsApp/Webhook, Queue)
+- [x] Kalibrierung + Kälte-Weckruf (dryRun), gzip der Webdateien
+- [ ] MQTT, Cloud-Import, PV-Prognose/Wetter, Update-Check
 - [ ] Testvektoren wie Node

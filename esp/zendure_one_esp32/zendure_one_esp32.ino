@@ -18,6 +18,7 @@
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <ArduinoOTA.h>
+#include <WiFiClientSecure.h>
 #include <math.h>
 #include <time.h>
 
@@ -48,6 +49,8 @@ struct Plan;
 struct ModeState;
 
 struct SchedResolved { bool active = false; String mode = "zero"; int windowIdx = -1; };
+static bool sSunTimes(time_t now, int& rise, int& set);
+
 
 // ---------------------------------------------------------------- Log-Ring
 static const int LOG_LINES = 80;
@@ -129,6 +132,12 @@ static String maskedConfig() {
 
 // ---------------------------------------------------------------- Geräte-Live
 #define MAX_DEV 8
+#define MAX_PACKS 8
+struct PackLite {
+  String sn;
+  int soc = -1;
+  float minVolt = -1, maxVolt = -1, temp = NAN;
+};
 struct DevLive {
   bool available = false;
   int soc = 0;
@@ -158,6 +167,10 @@ struct DevLive {
   int outputLimit = -1;
   int smartMode = -1;
   int target = 0;
+  PackLite packs[MAX_PACKS];
+  int packCount = 0;
+  float packTempLow = NAN;
+  float packMinVolt = -1;
 };
 static DevLive g_live[MAX_DEV];
 
@@ -185,6 +198,24 @@ static int g_fixedCurrent = 0;
 static int g_chargeLimit[MAX_RDEV];
 static String g_lastSchedKey = "";
 static int g_ndev = 0;
+
+// Notify / Watchdog / Kälte-Weckruf / Kalibrierung
+static String g_notifyQ[8];
+static int g_notifyN = 0;
+static int g_wdFail[MAX_RDEV];
+static bool g_wdSent[MAX_RDEV];
+static bool g_packLow[MAX_RDEV];
+static String g_lastFull[MAX_RDEV];
+static String g_dailyDate = "";
+struct ColdRun { bool active = false; uint32_t since = 0; int limit = 0; uint32_t clearSince = 0; };
+static ColdRun g_cold[MAX_RDEV];
+static String g_coldDay[MAX_RDEV];
+static int g_coldN[MAX_RDEV];
+static uint32_t g_coldEnd[MAX_RDEV];
+static bool g_coldBlock[MAX_RDEV];
+struct CalibRun { bool active = false; uint32_t since = 0; int limit = 0; };
+static CalibRun g_calib[MAX_RDEV];
+static String g_calibTried[MAX_RDEV];
 struct Plan { int acMode; int outputLimit; int inputLimit; int smartMode; };
 struct ModeState { bool spread; int active; int holdCycles; int triggerCycles; };
 static ModeState g_modeDis = {false, -1, 0, 0};
@@ -598,6 +629,30 @@ static void readDevices() {
     s.gridOffPower = jnum(p["gridOffPower"], 0);
     s.isError = jnum(p["is_error"], 0) == 1;
     s.heatState = jnum(p["heatState"], 0) == 1;
+    {
+      JsonArray pa = doc["packData"].as<JsonArray>();
+      if (!pa) pa = p["packData"].as<JsonArray>();
+      s.packCount = 0;
+      s.packTempLow = NAN;
+      s.packMinVolt = -1;
+      if (pa) {
+        for (JsonObject pk : pa) {
+          if (s.packCount >= MAX_PACKS) break;
+          PackLite& pl = s.packs[s.packCount++];
+          pl = PackLite();
+          pl.sn = pk["sn"] | "";
+          pl.soc = jnum(pk["socLevel"], -1);
+          float mv = cfgFloat(pk["minVol"], 0);
+          float xv = cfgFloat(pk["maxVol"], 0);
+          pl.minVolt = mv > 0 ? mv / 100.0f : -1;
+          pl.maxVolt = xv > 0 ? xv / 100.0f : -1;
+          float tp = cfgFloat(pk["maxTemp"], 0);
+          pl.temp = tp > 0 ? (tp - 2731.0f) / 10.0f : NAN;
+          if (!isnan(pl.temp) && (isnan(s.packTempLow) || pl.temp < s.packTempLow)) s.packTempLow = pl.temp;
+          if (pl.minVolt > 0 && (s.packMinVolt < 0 || pl.minVolt < s.packMinVolt)) s.packMinVolt = pl.minVolt;
+        }
+      }
+    }
     s.zenPower = (s.acMode == 2) ? (float)s.outputHomePower : (s.acMode == 1 ? (float)-s.gridInputPower : 0.0f);
     s.available = true;
     idx++;
@@ -627,7 +682,14 @@ static void buildSnapshot() {
   s["forecast"] = nullptr;
   s["forecastError"] = nullptr;
   s["weather"] = nullptr;
-  s["sun"] = nullptr;
+  {
+    int rise = 0, set = 0;
+    if (sSunTimes(time(nullptr), rise, set)) {
+      JsonObject su = s["sun"].to<JsonObject>();
+      su["sunrise"] = rise;
+      su["sunset"] = set;
+    } else s["sun"] = nullptr;
+  }
   JsonObject sched = s["schedule"].to<JsonObject>();
   JsonObject schedCfg = g_cfg["schedule"].as<JsonObject>();
   bool schedEnabled = schedCfg && (schedCfg["enabled"] | false);
@@ -704,7 +766,14 @@ static void buildSnapshot() {
     o["gridOffMode"] = lv.gridOffMode;
     o["gridOffPower"] = lv.gridOffPower;
     JsonArray packs = o["packs"].to<JsonArray>();
-    (void)packs;
+    for (int pk = 0; pk < lv.packCount; pk++) {
+      JsonObject po = packs.add<JsonObject>();
+      po["sn"] = lv.packs[pk].sn;
+      if (lv.packs[pk].soc >= 0) po["soc"] = lv.packs[pk].soc; else po["soc"] = nullptr;
+      if (lv.packs[pk].minVolt > 0) po["minVolt"] = lv.packs[pk].minVolt; else po["minVolt"] = nullptr;
+      if (lv.packs[pk].maxVolt > 0) po["maxVolt"] = lv.packs[pk].maxVolt; else po["maxVolt"] = nullptr;
+      if (!isnan(lv.packs[pk].temp)) po["temp"] = lv.packs[pk].temp; else po["temp"] = nullptr;
+    }
     idx++;
   }
   JsonObject tot = s["totals"].to<JsonObject>();
@@ -748,7 +817,11 @@ static void runCycle() {
     readDevices();
   }
   readGrid();
-  applySchedulePlan(time(nullptr));
+  time_t nowT2 = time(nullptr);
+  watchdogCheck(nowT2);
+  tickCold(nowT2);
+  tickCalib(nowT2);
+  applySchedulePlan(nowT2);
   if (nDev() > 0) {
     calculate();
   } else {
@@ -778,18 +851,27 @@ static void sendJson(int code, const String& body) {
   g_server->send(code, "application/json; charset=utf-8", body);
 }
 
+static bool streamFsFile(const String& path) {
+  String usePath = path;
+  bool gz = false;
+  if (!LittleFS.exists(usePath)) {
+    String gp = path + ".gz";
+    if (LittleFS.exists(gp)) { usePath = gp; gz = true; }
+    else return false;
+  }
+  File f = LittleFS.open(usePath, "r");
+  if (!f) return false;
+  (void)gz;
+  g_server->sendHeader("Cache-Control", "no-store");
+  g_server->streamFile(f, mimeFor(path));
+  f.close();
+  return true;
+}
+
 static void h_root() {
   if (g_server->method() == HTTP_OPTIONS) { addCors(); g_server->send(204); return; }
   addCors();
-  if (g_server->method() == HTTP_GET && LittleFS.exists("/index.html")) {
-    File f = LittleFS.open("/index.html", "r");
-    if (f) {
-      g_server->sendHeader("Cache-Control", "no-store");
-      g_server->streamFile(f, "text/html; charset=utf-8");
-      f.close();
-      return;
-    }
-  }
+  if (g_server->method() == HTTP_GET && streamFsFile("/index.html")) return;
   g_server->send(200, "text/html; charset=utf-8",
     "<!doctype html><html lang='de'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
     "<title>Zendure One ESP32</title><style>body{font:15px system-ui;background:#0e1116;color:#e6edf3;padding:18px}a{color:#58a6ff}"
@@ -1108,18 +1190,10 @@ static void h_notFound() {
     return;
   }
   if (path == "/") path = "/index.html";
-  if (path.indexOf("..") >= 0 || !LittleFS.exists(path)) {
+  if (path.indexOf("..") >= 0 || !streamFsFile(path)) {
     g_server->send(404, "text/plain", "not found");
     return;
   }
-  File f = LittleFS.open(path, "r");
-  if (!f) {
-    g_server->send(404, "text/plain", "not found");
-    return;
-  }
-  g_server->sendHeader("Cache-Control", "no-store");
-  g_server->streamFile(f, mimeFor(path));
-  f.close();
 }
 
 // ---------------------------------------------------------------- Zeitplan (Fenster, Sonnenzeiten, Timeline)
@@ -1314,6 +1388,17 @@ static void applySchedulePlan(time_t now) {
       }
     } else if (m == "fixed" && sr.windowIdx >= 0) {
       if (w["power"].is<int>()) g_fixedCurrent = w["power"].as<int>();
+    }
+
+    // Kalibrierung / Kälte-Weckruf: Gerät lädt manuell mit fester Leistung
+    if (g_calib[i].active) {
+      g_eff[i].dischargeAllowed = false;
+      g_eff[i].reverse = false;
+      g_eff[i].inputLimit = g_calib[i].limit;
+    } else if (g_cold[i].active) {
+      g_eff[i].dischargeAllowed = false;
+      g_eff[i].reverse = false;
+      g_eff[i].inputLimit = g_cold[i].limit;
     }
   }
 }
@@ -1782,6 +1867,308 @@ static void h_device_manual() {
   sendControlResult(idx);
 }
 
+// ---------------------------------------------------------------- Benachrichtigungen
+static String jsonEscapeSimple(const String& in) {
+  String out;
+  for (size_t i = 0; i < in.length(); i++) {
+    char c = in[i];
+    if (c == '"' || c == '\\') { out += '\\'; out += c; }
+    else if (c == '\n') out += "\\n";
+    else if (c == '\r') out += "\\r";
+    else if (c == '\t') out += "\\t";
+    else out += c;
+  }
+  return out;
+}
+
+static String urlEncodeAll(const String& in) {
+  static const char* hex = "0123456789ABCDEF";
+  String out;
+  for (size_t i = 0; i < in.length(); i++) {
+    uint8_t c = (uint8_t)in[i];
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~') out += (char)c;
+    else { out += '%'; out += hex[c >> 4]; out += hex[c & 15]; }
+  }
+  return out;
+}
+
+static bool httpCall(const String& url, const char* method, const String& body, int& code) {
+  HTTPClient http;
+  bool https = url.startsWith("https://");
+  WiFiClientSecure sc;
+  WiFiClient pc;
+  bool begun = false;
+  if (https) { sc.setInsecure(); begun = http.begin(sc, url); }
+  else begun = http.begin(pc, url);
+  code = -1;
+  if (!begun) return false;
+  http.setTimeout(6000);
+  http.addHeader("Content-Type", "application/json");
+  code = (strcmp(method, "POST") == 0) ? http.POST(body) : http.GET();
+  http.end();
+  return code > 0 && code < 400;
+}
+
+static bool notifyConfigured() {
+  JsonObject n = g_cfg["notify"].as<JsonObject>();
+  if (!n) return false;
+  String sp = n["signal"]["phone"] | "", sa = n["signal"]["apikey"] | "";
+  String wp = n["whatsapp"]["phone"] | "", wa = n["whatsapp"]["apikey"] | "";
+  String wh = n["webhook"]["url"] | "";
+  return (sp.length() && sa.length()) || (wp.length() && wa.length()) || wh.length();
+}
+
+static void notifyMsg(const String& m) {
+  logLine("Meldung: " + m);
+  if (!notifyConfigured()) return;
+  if (g_notifyN >= 8) {
+    for (int i = 1; i < 8; i++) g_notifyQ[i - 1] = g_notifyQ[i];
+    g_notifyN = 7;
+  }
+  g_notifyQ[g_notifyN++] = m;
+}
+
+static void notifyPump() {
+  if (g_notifyN == 0 || !notifyConfigured()) return;
+  unsigned long since = millis() - g_lastRun;
+  if (since < 300 || since + 2500 >= (unsigned long)g_intervalCfg) return;
+  String m = g_notifyQ[0];
+  for (int i = 1; i < g_notifyN; i++) g_notifyQ[i - 1] = g_notifyQ[i];
+  g_notifyN--;
+  JsonObject n = g_cfg["notify"].as<JsonObject>();
+  String enc = urlEncodeAll(m);
+  int code = 0;
+  String sp = n["signal"]["phone"] | "", sa = n["signal"]["apikey"] | "";
+  if (sp.length() && sa.length()) {
+    String url = "https://api.callmebot.com/signal/send.php?phone=" + urlEncodeAll(sp) + "&apikey=" + urlEncodeAll(sa) + "&text=" + enc;
+    if (!httpCall(url, "GET", "", code)) logLine("Notify Signal: HTTP " + String(code));
+  }
+  String wp = n["whatsapp"]["phone"] | "", wa = n["whatsapp"]["apikey"] | "";
+  if (wp.length() && wa.length()) {
+    String url = "https://api.callmebot.com/whatsapp.php?phone=" + urlEncodeAll(wp) + "&text=" + enc + "&apikey=" + urlEncodeAll(wa);
+    if (!httpCall(url, "GET", "", code)) logLine("Notify WhatsApp: HTTP " + String(code));
+  }
+  String wh = n["webhook"]["url"] | "";
+  if (wh.length()) {
+    String body = "{\"message\":\"" + jsonEscapeSimple(m) + "\"}";
+    if (!httpCall(wh, "POST", body, code)) logLine("Notify Webhook: HTTP " + String(code));
+  }
+}
+
+// ---------------------------------------------------------------- Watchdog + State-Datei
+static void saveStateJson() {
+  JsonDocument d;
+  JsonObject lf = d["lastFull"].to<JsonObject>();
+  for (int i = 0; i < nDev(); i++) if (g_lastFull[i].length() && g_rd[i].id.length()) lf[g_rd[i].id] = g_lastFull[i];
+  d["dailyDate"] = g_dailyDate;
+  File f = LittleFS.open("/state.json", "w");
+  if (f) { serializeJson(d, f); f.close(); }
+}
+
+static void loadStateJson() {
+  File f = LittleFS.open("/state.json", "r");
+  if (!f) return;
+  JsonDocument d;
+  if (deserializeJson(d, f)) { f.close(); return; }
+  f.close();
+  JsonObject lf = d["lastFull"].as<JsonObject>();
+  if (lf) {
+    for (int i = 0; i < nDev(); i++) {
+      if (g_rd[i].id.length() && lf[g_rd[i].id].is<const char*>()) g_lastFull[i] = lf[g_rd[i].id].as<const char*>();
+    }
+  }
+  g_dailyDate = d["dailyDate"] | "";
+}
+
+static void watchdogCheck(time_t now) {
+  JsonObject w = g_cfg["watchdog"].as<JsonObject>();
+  int need = w ? cfgInt(w["offlineCycles"], 3) : 3;
+  if (need < 1) need = 1;
+  float minVW = w ? cfgFloat(w["packMinVolt"], 2.9f) : 2.9f;
+  float minVR = w ? cfgFloat(w["packResetVolt"], 3.1f) : 3.1f;
+  String today = dateKey(now);
+  for (int i = 0; i < nDev(); i++) {
+    DevLive& st = g_live[i];
+    String lb = g_rd[i].label;
+    if (!st.available) {
+      g_wdFail[i]++;
+      if (g_wdFail[i] == need && !g_wdSent[i]) {
+        g_wdSent[i] = true;
+        notifyMsg("🔌 " + lb + " ist nicht erreichbar (" + String(g_wdFail[i]) + " Zyklen)");
+      }
+    } else {
+      if (g_wdFail[i] >= need && g_wdSent[i]) notifyMsg("✅ " + lb + " ist wieder erreichbar.");
+      g_wdFail[i] = 0;
+      g_wdSent[i] = false;
+    }
+    if (st.available && st.packMinVolt > 0) {
+      if (st.packMinVolt < minVW && !g_packLow[i]) {
+        g_packLow[i] = true;
+        notifyMsg("🔋 " + lb + ": Zellspannung nur " + String(st.packMinVolt, 2) + " V");
+      } else if (st.packMinVolt > minVR && g_packLow[i]) g_packLow[i] = false;
+    }
+    if (st.available && st.soc >= 100) {
+      if (g_lastFull[i] != today) {
+        g_lastFull[i] = today;
+        saveStateJson();
+        logLine(lb + ": lastFull " + today);
+      }
+    }
+  }
+  bool ds = w && (w["dailySummary"] | false);
+  if (ds) {
+    int hm = sParseHm(w["dailySummaryTime"] | "08:00");
+    struct tm tmv;
+    localtime_r(&now, &tmv);
+    int nowMin = tmv.tm_hour * 60 + tmv.tm_min;
+    if (hm >= 0 && nowMin >= hm && g_dailyDate != today) {
+      g_dailyDate = today;
+      saveStateJson();
+      DayStat* d = findDay(today);
+      if (d) {
+        String msg = String("☀ Zendure One Tagesübersicht ") + today + "\n";
+        msg += "PV " + String(d->sumPv / 3600000.0, 2) + " kWh · Netz " + String(d->sumGi / 3600000.0, 2) + " kWh Bezug / " + String(d->sumGe / 3600000.0, 2) + " kWh Einspeisung\n";
+        msg += "Akku " + String(d->sumChg / 3600000.0, 2) + " kWh geladen / " + String(d->sumDis / 3600000.0, 2) + " kWh entladen · Haus " + String(d->sumHome / 3600000.0, 2) + " kWh";
+        notifyMsg(msg);
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- Kälte-Weckruf (dryRun)
+static bool sInArray(JsonArray arr, const String& id) {
+  if (!arr) return false;
+  for (JsonVariant v : arr) if (String(v.as<const char*>() ? v.as<const char*>() : "") == id) return true;
+  return false;
+}
+
+static void tickCold(time_t now) {
+  JsonObject ck = g_cfg["coldKick"].as<JsonObject>();
+  bool en = ck && (ck["enabled"] | false);
+  JsonArray onList = ck ? ck["devices"].as<JsonArray>() : JsonArray();
+  int inLimit = ck ? cfgInt(ck["inputLimit"], 50) : 50;
+  int maxH = ck ? cfgInt(ck["maxHours"], 4) : 4;
+  int sunOff = ck ? cfgInt(ck["sunOffset"], 60) : 60;
+  struct tm tmv;
+  localtime_r(&now, &tmv);
+  int minute = tmv.tm_hour * 60 + tmv.tm_min;
+  bool dry = ESP_FORCE_DRYRUN || (g_cfg["dryRun"] | true);
+
+  for (int i = 0; i < nDev(); i++) {
+    if (!g_cold[i].active) continue;
+    String lb = g_rd[i].label;
+    const char* why = nullptr;
+    DevLive& st = g_live[i];
+    if (!en || !sInArray(onList, g_rd[i].id)) why = "ausgeschaltet";
+    else if ((long)(now - (time_t)g_cold[i].since) > (long)maxH * 3600L) why = "Timeout";
+    else if (st.available && (st.socLimit == 1 || st.soc >= 100)) why = "Akku voll";
+    else if (st.available && st.isError == 0 && st.heatState == 0) {
+      if (g_cold[i].clearSince == 0) g_cold[i].clearSince = (uint32_t)now;
+      else if ((long)(now - (time_t)g_cold[i].clearSince) >= 120) why = "beendet";
+    } else g_cold[i].clearSince = 0;
+    if (why) {
+      g_cold[i].active = false;
+      g_coldEnd[i] = (uint32_t)now;
+      logLine(lb + ": Kaelte-Weckruf beendet (" + String(why) + ")");
+    }
+  }
+  if (!en) return;
+  int rise = 0, set = 0;
+  bool hasSun = sSunTimes(now, rise, set);
+  int from = (hasSun ? rise : 480) + sunOff;
+  int to = hasSun ? set : 1080;
+  String today = dateKey(now);
+  for (int i = 0; i < nDev(); i++) {
+    if (!sInArray(onList, g_rd[i].id) || g_cold[i].active || g_calib[i].active) continue;
+    DevLive& st = g_live[i];
+    if (!st.available || st.isError != 1) continue;
+    if (isnan(st.packTempLow) || st.packTempLow >= 10.0f) continue;
+    if (st.socLimit == 1 || st.soc >= 100) continue;
+    if (g_coldDay[i] != today) { g_coldDay[i] = today; g_coldN[i] = 0; g_coldBlock[i] = false; }
+    if (g_coldBlock[i] || g_coldN[i] >= 2) continue;
+    if (g_coldEnd[i] && (long)(now - (time_t)g_coldEnd[i]) < 30L * 60L) continue;
+    if (minute < from || minute >= to) continue;
+    int limit = inLimit;
+    if (limit < 50) limit = 50;
+    if (limit > g_rd[i].maxInputPower) limit = g_rd[i].maxInputPower;
+    g_cold[i].active = true;
+    g_cold[i].since = (uint32_t)now;
+    g_cold[i].limit = limit;
+    g_cold[i].clearSince = 0;
+    g_coldN[i]++;
+    logLine(g_rd[i].label + (dry ? ": [DRYRUN] wuerde Kaelte-Weckruf starten (" : ": Kaelte-Weckruf gestartet (") + String(limit) + " W)");
+  }
+}
+
+// ---------------------------------------------------------------- Kalibrierung (dryRun)
+static bool dayDue(const String& lastFull, time_t now, int days) {
+  if (lastFull.length() == 0) return true;
+  int y = 0, m = 0, d = 0;
+  if (sscanf(lastFull.c_str(), "%d-%d-%d", &y, &m, &d) != 3) return true;
+  struct tm t = {0};
+  t.tm_year = y - 1900; t.tm_mon = m - 1; t.tm_mday = d; t.tm_hour = 0; t.tm_min = 0; t.tm_sec = 0; t.tm_isdst = -1;
+  time_t lf = mktime(&t);
+  return (long)((now - lf) / 86400L) >= days;
+}
+
+static void tickCalib(time_t now) {
+  JsonObject cb = g_cfg["calib"].as<JsonObject>();
+  bool en = cb && (cb["enabled"] | false);
+  struct tm tmv;
+  localtime_r(&now, &tmv);
+  int minute = tmv.tm_hour * 60 + tmv.tm_min;
+  String today = dateKey(now);
+  bool dry = ESP_FORCE_DRYRUN || (g_cfg["dryRun"] | true);
+
+  for (int i = 0; i < nDev(); i++) {
+    if (!g_calib[i].active) continue;
+    String lb = g_rd[i].label;
+    const char* why = nullptr;
+    DevLive& st = g_live[i];
+    if (!en) why = "aus";
+    else if (st.available && (st.socLimit == 1 || st.soc >= 100)) why = "voll";
+    else if ((long)(now - (time_t)g_calib[i].since) > 12L * 3600L) why = "Timeout 12 h";
+    if (why) {
+      g_calib[i].active = false;
+      logLine(lb + ": Kalibrierung beendet (" + String(why) + ")");
+    }
+  }
+  if (!en) return;
+  bool serial = cb["serial"] | false;
+  bool useSun = cb["sun"] | false;
+  int startMin = sParseHm(cb["start"] | "01:00");
+  if (startMin < 0) startMin = 60;
+  if (useSun) {
+    int rise = 0, set = 0;
+    startMin = sSunTimes(now, rise, set) ? set : 1080;
+  }
+  if (minute < startMin) return;
+
+  JsonArray list = cb["devices"].as<JsonArray>();
+  if (!list) return;
+  for (JsonObject cd : list) {
+    if (!(cd["on"] | false)) continue;
+    String id = cd["id"] | "";
+    int idx = -1;
+    for (int i = 0; i < nDev(); i++) if (g_rd[i].id == id) { idx = i; break; }
+    if (idx < 0 || g_calib[idx].active || g_calibTried[idx] == today) continue;
+    bool anyActive = false;
+    for (int j = 0; j < nDev(); j++) if (g_calib[j].active) anyActive = true;
+    if (serial && anyActive) break;
+    int days = cfgInt(cd["days"], 14);
+    if (!dayDue(g_lastFull[idx], now, days)) continue;
+    DevLive& st = g_live[idx];
+    if (!st.available) continue;
+    if (st.socLimit == 1 || st.soc >= 100) { g_calibTried[idx] = today; continue; }
+    g_calibTried[idx] = today;
+    int limit = g_rd[idx].maxInputPower;
+    g_calib[idx].active = true;
+    g_calib[idx].since = (uint32_t)now;
+    g_calib[idx].limit = limit;
+    logLine(g_rd[idx].label + (dry ? ": [DRYRUN] wuerde Kalibrierung starten (inputLimit " : ": Kalibrierung gestartet (inputLimit ") + String(limit) + " W bis 100 %)");
+  }
+}
+
 // ---------------------------------------------------------------- Setup
 static void startWifi() {
   WiFi.mode(WIFI_STA);
@@ -1816,6 +2203,7 @@ void setup() {
   }
   loadConfig();
   loadRegConfig();
+  loadStateJson();
   loadStats();
   g_cfgMasked = maskedConfig();
   logLine("Config geladen, Geräte: " + String(g_cfg["devices"].as<JsonArray>().size()));
@@ -1856,6 +2244,7 @@ void setup() {
 void loop() {
   if (g_server) g_server->handleClient();
   ArduinoOTA.handle();
+  notifyPump();
   if (g_restartAt && millis() >= g_restartAt) {
     logLine("Neustart nach Config-Änderung");
     delay(100);
