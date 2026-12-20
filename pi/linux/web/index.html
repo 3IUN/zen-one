@@ -506,7 +506,8 @@ async function loadUpdate(force) {
     if (bl) {
       const localTxt = `Build ${loc.version || '?'}${loc.commit ? ' · ' + loc.commit : ''}`;
       const repoTxt = rem ? `Repo ${rem.version && rem.version !== '?' ? rem.version + ' · ' : ''}${rem.commit || '—'}` : 'Repo —';
-      bl.textContent = localTxt + ' · ' + repoTxt;
+      const sameCommit = !!(rem && loc.commit && rem.commit && rem.commit === loc.commit);
+      bl.textContent = sameCommit ? localTxt : (localTxt + ' · ' + repoTxt);
     }
     const btn = document.getElementById('updBtn');
     if (btn) {
