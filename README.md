@@ -1,134 +1,28 @@
 # Zendure One
 
-**Ein Dienst, ein Gerät** — Zendure-/SolarFlow-Regler, Dashboard, Konfigurator, Logger und Statistik in einem einzigen Programm.
+**Ein Dienst, ein Gerät** — Zendure-/SolarFlow-Regler, Dashboard, Konfigurator, Statistik und Bericht.
 
-- Zielgerät 1: **Raspberry Pi** (Node.js, alles inkl. Historie)
-- Zielgerät 2: **ESP32-S3** (Slim-Edition inkl. Dashboard, gleiche API)
-- Zielgerät 3: **Windows** (derselbe Node-Code)
+Im Repo liegen zwei Editionen:
 
-**Status: M0–M3 & M5 umgesetzt (Regler, Dashboard, Konfigurator, Zeitplan, Watchdog, Statistik, MQTT, Bericht, Update-Check) — M4 (Produktiv-Umzug Pi) steht an** (siehe [PLAN.md](PLAN.md))
-
-## Voraussetzungen
-
-- Node.js **≥ 24** (natives TypeScript, keine Build-Tools, keine npm-Pakete nötig)
-
-## Start
-
-```bash
-node src/main.ts
-# → http://localhost:8080/     (Mini-Dashboard, /api/state, /api/log, /api/events)
-```
-
-Beim ersten Start entsteht `data/config.json` mit Defaults (dryRun ist **an**). Geräte eintragen:
-`config.example.json` als Vorlage nach `data/config.json` kopieren und IPs/Labels setzen.
-
-## Konfiguration (`data/config.json`)
-
-- `dryRun` — `true`: Regler rechnet nur und loggt, was er schreiben würde.
-- `grid` — `{ "type": "shelly3em", "ip": "...", "emId": 0 }` (RPC `EM.GetStatus`, `total_act_power`)
-  oder `{ "type": "http_json", "url": "...", "field": "total_power", "invert": false }`
-- `devices[]` — `id`, `label`, `ip`, `minSoc`, `maxSoc`, `maxInputPower`, `maxOutput`,
-  `dischargeAllowed`, `reverse`, `inputLimit`, `gridOffMode`
-- `regulation` — `intervalMs` (Default 4000), `setpoint`, `hysteresis`, `dampingFactor`,
-  `discharge`/`charge` (`concentrateBelow`, `spreadAbove`), `dischargeStartupPower`,
-  `dischargeStopPower`, `reverseStartupPower`, `reverseStopPower`, `gridReverseMode`,
-  `chargeResetMargin`, `dischargeResetMargin`, `directionChangeHoldCycles`, `idleSkip` …
-
-Die Regelparameter gehoeren in die Config; Werte werden beim Start geklemmt
-(`prepare()` in `src/core/regulation.ts`).
-
-## Konfigurator
-
-`http://<host>:8080/setup.html` — Assistent (Netzmessung → Geräte inkl. Cloud-Import → MQTT optional →
-Benachrichtigungen → Regelung/Speichern) und Einstellungen (alles editierbar, Export/Import, Neustart,
-dryRun-Schalter).
-
-## API
-
-| Pfad | Zweck |
-|---|---|
-| `GET /api/state` | Momentanwerte (Netz, PV, Batterie, SOC, Geräte, Sollwerte) |
-| `GET /api/events` | SSE-Livestream (Snapshot bei jedem Zyklus) |
-| `GET /api/log?since=N` | Log-Ringpuffer |
-| `GET/PUT /api/config` | Config lesen (Geheimnisse maskiert mit `***`) / schreiben |
-| `POST /api/actions/dryrun` | `{ "value": true\|false }` |
-| `POST /api/test/grid` · `POST /api/test/device` | Verbindungstest Netzmessung / Gerät |
-| `POST /api/cloud/devices` | Geräteliste aus der Zendure-Cloud (apptoken) |
-| `POST /api/app/restart` | Prozess-Neustart (systemd startet neu) |
-| `GET /api/stats?from&to&bucket` | Historie (Buckets, Energie) |
-| `GET /api/report?days=N` | Bericht: Tageswerte, Regelgüte, Stellbefehle, Störungen, Zyklusdauer |
-| `GET /api/schedule/timeline` | Zeitplan-Zeitleiste + Sonnenzeiten |
-| `POST /api/device/control` | Schalter je Gerät: `{index, dischargeAllowed?, reverse?, inputLimit?}` |
-| `POST /api/device/manual` | Manuelles Laden: `{index, action:"start"|"stop", inputLimit?}` |
-| `GET /api/update` · `POST /api/app/update` | Build-Info + Repo-Vergleich / `git pull` + Neustart |
-| `GET /api/health` | immer frei (ohne Auth) |
-
-Optionale UI-Auth: `ui.password` setzen (Basic Auth, `ui.user` Default `admin`); leeres Passwort = offen.
-
-## Dashboard (Energiefluss)
-
-- `flow.js` — eigene `<zo-flow>`-Web-Component (SVG-Energiefluss, Live per SSE, Detailfenster je Kachel mit Tages-Chart; manuelle Steuerung „Entladen/Netzladen erlauben“ + manuelles Laden)
-- Hintergrund-Animation nach Wetter (Open-Meteo, ohne Key) und Tageszeit; Sonne/Mond aus Sonnenzeiten
-- Statistik-Chart 24 h, Bericht (Energie/Tag, Tagesverlauf, Regalgüte, Stellbefehle, Störungen, Zyklusdauer), Log-Download
-
-## MQTT-Geräte
-
-Eigener MQTT-Client (ohne npm): Broker in `broker` (`host`, `port`, `user`, `password`, `userId`, optional `tls`),
-Geräte mit `transport: "mqtt"`, `prodkey`, `deviceId`, `kind`. Themen: `…/properties/report` (lesen),
-`iot/<prodkey>/<deviceId>/properties/write` (schreiben), inkl. register/time-sync.
-
-## PV-Prognose
-
-`forecast`: `{ source: "forecastsolar" | "solcast" | "none", tilt, azimuth, kwp, solcastKey, solcastSite, intervalMin }`.
-- **Forecast.Solar** (öffentliche API, ohne Key; braucht `location` lat/lon + Neigung/Azimut/kWp)
-- **Solcast** (Hobby-API; API-Key + Site-ID)
-Der Regler holt die Prognose je `intervalMin` (Default 60) und liefert sie im `/api/state` (`forecast: {today_kwh, tomorrow_kwh, now_w}`).
-
-## Zeitplan, Watchdog, Benachrichtigungen, Statistik (M3)
-
-- **Zeitplan**: `schedule.windows[]` — `{days:[0-6], from, to, mode: zero|fixed|charge|locked, power?, soc?, chargePower?, fromOffset?, toOffset?}`;
-  `from`/`to` dürfen `"sunrise"`/`"sunset"` sein (mit Versatz in Minuten, braucht `location:{lat,lon}`),
-  `outside` = `"locked"` (Entladen gesperrt) oder `"zero"`, `excluded[]` Gerät-IDs, `minSoc.values[12]` Monatsreserve.
-  Im charge-Fenster wird Netz-Laden (inputLimit) gestartet und beim Ziel-SOC/Fensterende beendet.
-- **Watchdog**: Gerät offline nach `watchdog.offlineCycles` Zyklen → Meldung, wieder da → Meldung;
-  schwache Packs unter `packMinVolt` → Meldung (Reset ab `packResetVolt`); `lastFull` wird bei 100 % gespeichert.
-- **Notify**: Signal/WhatsApp (CallMeBot) + Webhook (`POST {"message": "..."}`), nicht blockierende Queue.
-- **Statistik**: `data/history.db` (SQLite, node:sqlite) — Samples je Zyklus, `/api/stats?from&to&bucket`,
-  Tagesübersicht per `watchdog.dailySummary`/`dailySummaryTime`.
-
-## Schattenlauf (Vergleich mit Referenz-Controller)
-
-`node tools/shadow-compare.ts --since "24 hours ago"` vergleicht die Journale von
-Shadow-Instanz und Referenz-Instanz (Sollwerte + Regelsignal).
-`node tools/kvs-mirror.ts` spiegelt die Werte des Referenz-Controllers (config_api) in die Shadow-Config
-(für den Vergleich; die eigene Suite braucht kein KVS).
-
-Umgebung:
-
-| Variable | Default | Bedeutung |
+| Ordner | Edition | Technik |
 |---|---|---|
-| `ZENDURE_PORT` | `8080` | HTTP-Port (UI + API) |
-| `ZENDURE_DATA_DIR` | `./data` | Datenverzeichnis (`config.json`, später `history.db`, `logs/`) |
+| [`pi/linux`](pi/linux/README.md) | **Pi / Linux / Windows** — volle Edition (Regler, Dashboard, Energiefluss, Konfigurator, Zeitplan, Watchdog, Benachrichtigungen, Statistik, Bericht, MQTT, Update-Check) | Node.js ≥ 24, natives TypeScript, keine npm-Pakete, node:sqlite |
+| [`esp`](esp/README.md) | **ESP32-S3** — eigenständige Firmware mit gleichem API (Regler im Dry-Run, Mini-Dashboard, Konfigurator, Mini-Bericht, OTA) | Arduino C++, LittleFS, WebServer |
 
-## Tests
+## Schnellstart (Pi/Linux)
 
 ```bash
-node --test
+cd pi/linux
+node src/main.ts          # → http://localhost:8080/
 ```
 
 ## Struktur
 
 ```
-src/                 Backend (TypeScript, Node 24)
-  main.ts            Einstieg
-  server.ts          HTTP-Server: API + statisches Dashboard
-  config.ts          Config laden/speichern (atomar)
-  version.ts
-web/                 Dashboard (Vanilla HTML/JS, kein Build)
-tests/               node:test (Unit + Integration)
-deploy/              systemd-Unit (Vorlage) und später Windows-Skripte
-docs/                Verträge, Skizzen
-PLAN.md              Meilensteinplan (M0–M7)
+pi/linux/        Node-Edition (src, web, tests, tools, deploy)
+esp/             ESP32-S3-Edition (Arduino-Sketch, Partitionen)
+PLAN.md          Meilensteinplan (M0–M7)
+LICENSE          MIT
 ```
 
 ## Lizenz

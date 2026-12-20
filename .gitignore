@@ -17,4 +17,4 @@ npm-debug.log*
 .vscode/
 
 # ESP32 lokale Zugangsdaten
-esp32/**/secrets.h
+esp/**/secrets.h
