@@ -126,6 +126,13 @@
     <div class="row" style="margin-top:0">
       <label class="chk" style="margin:0"><input type="radio" name="devsrc" value="manual" checked onchange="devSrcChanged()"> Händisch eintragen</label>
       <label class="chk" style="margin:0"><input type="radio" name="devsrc" value="cloud" onchange="devSrcChanged()"> Über Zendure-Cloud (apptoken)</label>
+      <label class="chk" style="margin:0"><input type="radio" name="devsrc" value="scan" onchange="devSrcChanged()"> Netzwerkscan (LAN)</label>
+    </div>
+
+    <div id="scanPanel" class="hidden" style="margin-top:10px">
+      <div class="row"><button class="sec" onclick="scanFetch()">Geräte im Netz suchen</button><span class="msg" id="scanMsg"></span></div>
+      <div id="scanList" class="clist"></div>
+      <div class="row"><button class="sec hidden" id="scanApply" onclick="scanApply()">Ausgewählte übernehmen</button></div>
     </div>
 
     <div id="cloudPanel" class="hidden" style="margin-top:10px">
@@ -933,8 +940,63 @@ function removeDevice(i){
 
 function devSrcChanged(){
   const sel = document.querySelector('input[name="devsrc"]:checked');
-  const cloud = sel && sel.value === 'cloud';
-  $('cloudPanel').classList.toggle('hidden', !cloud);
+  const v = sel ? sel.value : 'manual';
+  $('cloudPanel').classList.toggle('hidden', v !== 'cloud');
+  $('scanPanel').classList.toggle('hidden', v !== 'scan');
+}
+
+let SCAN = [];
+async function scanFetch(){
+  $('scanMsg').textContent = 'suche im Netz … (kann ~10 s dauern)';
+  $('scanMsg').className = 'msg';
+  try {
+    const j = await api('/api/devices/scan', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    if (!j.ok){ throw new Error(j.error || 'Scan fehlgeschlagen'); }
+    SCAN = j.devices || [];
+    $('scanMsg').textContent = SCAN.length + ' Gerät(e) gefunden — Namen/Leistung prüfen, dann übernehmen.';
+    $('scanMsg').className = SCAN.length ? 'msg ok' : 'msg';
+    $('scanList').innerHTML = SCAN.map((d, i) => {
+      const last = String(d.ip || '').split('.').pop();
+      return `<div class="dev" data-s="${i}">
+        <div class="devhead"><label class="chk" style="margin:0"><input type="checkbox" data-sb="${i}" checked> <b>${esc(d.model || d.product || 'Gerät')}</b></label>
+          <span class="sub">${esc(d.sn || '')} · ${esc(d.ip || '')} · SOC ${d.soc ?? '—'} %</span></div>
+        <div class="grid2">
+          <label>Name <input type="text" data-sf="name" value="${esc((d.model || 'Gerät') + ' ' + last)}"></label>
+          <label>IP <input type="text" data-sf="ip" value="${esc(d.ip || '')}"></label>
+          <label>max Entladen (W) <input type="number" data-sf="maxOutput" value="${d.maxOutput || 2400}"></label>
+          <label>max Laden (W) <input type="number" data-sf="maxInputPower" value="${d.maxInputPower || 2400}"></label>
+        </div>
+      </div>`;
+    }).join('');
+    $('scanApply').classList.toggle('hidden', !SCAN.length);
+  } catch(e){ $('scanMsg').textContent = 'Fehler: ' + e.message; $('scanMsg').className = 'msg err'; }
+}
+
+function scanApply(){
+  collectForm();
+  const rows = [...document.querySelectorAll('#scanList .dev')];
+  let added = 0;
+  for (const row of rows){
+    const cb = row.querySelector('input[type=checkbox]');
+    if (!cb || !cb.checked) continue;
+    const d = SCAN[Number(row.dataset.s)];
+    const f = (n) => row.querySelector(`[data-sf="${n}"]`).value;
+    if (CFG.devices.some(x => (f('ip') || '').trim() && x.ip === f('ip').trim())) continue;
+    CFG.devices.push({
+      id: 'dev' + Date.now() + added,
+      label: f('name').trim() || d.model || 'Gerät',
+      ip: f('ip').trim(),
+      ...(d.sn ? { sn: d.sn } : {}),
+      minSoc: 10, maxSoc: 100,
+      maxOutput: num(f('maxOutput'), 2400),
+      maxInputPower: num(f('maxInputPower'), 2400),
+      gridOffMode: 0, reverse: true, dischargeAllowed: true, inputLimit: 0,
+    });
+    added++;
+  }
+  renderDevices();
+  $('scanApply').classList.add('hidden');
+  if (added) $('scanMsg').textContent = added + ' Gerät(e) in die Liste übernommen — oben noch Name/IP prüfen und speichern.';
 }
 
 async function cloudFetch(){

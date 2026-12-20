@@ -2169,6 +2169,54 @@ static void tickCalib(time_t now) {
   }
 }
 
+// ---------------------------------------------------------------- Netzwerkscan (/api/devices/scan)
+static void h_scan() {
+  addCors();
+  if (g_server->method() == HTTP_OPTIONS) { g_server->send(204); return; }
+  JsonDocument out;
+  out["ok"] = true;
+  JsonArray arr = out["devices"].to<JsonArray>();
+  IPAddress ip = WiFi.localIP();
+  int a = ip[0], b = ip[1], c = ip[2];
+  logLine("Netzwerkscan startet ...");
+  for (int h = 1; h < 255; h++) {
+    if (h == ip[3]) continue;
+    IPAddress t(a, b, c, h);
+    WiFiClient probe;
+    if (!probe.connect(t, 80, 150)) { probe.stop(); continue; }
+    probe.stop();
+    HTTPClient http;
+    if (!http.begin(t.toString(), 80, "/properties/report")) continue;
+    http.setTimeout(500);
+    int code = http.GET();
+    if (code == 200) {
+      String body = http.getString();
+      http.end();
+      JsonDocument d;
+      if (!deserializeJson(d, body)) {
+        JsonObject p = d["properties"].is<JsonObject>() ? d["properties"].as<JsonObject>() : d.as<JsonObject>();
+        if (p["electricLevel"].is<int>() || p["electricLevel"].is<float>()) {
+          JsonObject o = arr.add<JsonObject>();
+          o["ip"] = t.toString();
+          String sn = d["sn"] | (p["sn"] | "");
+          String prod = d["product"] | (p["product"] | "");
+          o["sn"] = sn;
+          o["product"] = prod;
+          if (prod.length()) o["model"] = prod; else o["model"] = "SolarFlow";
+          o["soc"] = jnum(p["electricLevel"], 0);
+          o["maxOutput"] = 2400;
+          o["maxInputPower"] = 2400;
+        }
+      }
+    } else http.end();
+    if (arr.size() >= 12) break;
+  }
+  logLine("Netzwerkscan fertig: " + String(arr.size()) + " Geraet(e)");
+  String s;
+  serializeJson(out, s);
+  sendJson(200, s);
+}
+
 // ---------------------------------------------------------------- Setup
 static void startWifi() {
   WiFi.mode(WIFI_STA);
@@ -2225,6 +2273,7 @@ void setup() {
   g_server->on("/api/actions/dryrun", h_dryrun);
   g_server->on("/api/app/restart", h_app_restart);
   g_server->on("/api/cloud/devices", h_cloud);
+  g_server->on("/api/devices/scan", h_scan);
   g_server->on("/api/update", h_update);
   g_server->on("/api/device/control", h_device_control);
   g_server->on("/api/device/manual", h_device_manual);
