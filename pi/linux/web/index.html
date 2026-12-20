@@ -891,7 +891,8 @@ try {
 loadStats();
 setInterval(loadStats, 60000);
 loadUpdate();
-setInterval(() => loadUpdate(), 30 * 60000);
+setInterval(() => loadUpdate(), 5 * 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadUpdate(); });
 connect();
 pollLog();
 setInterval(pollLog, 1500);
