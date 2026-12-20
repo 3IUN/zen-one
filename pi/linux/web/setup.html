@@ -35,9 +35,19 @@
   label.chk { display:flex; align-items:center; gap:4px; color:var(--fg); font-size:13px; }
   .grid2 { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:4px 12px; }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px; }
-  button { background:var(--acc); color:#08131f; border:none; border-radius:8px; padding:8px 14px; cursor:pointer; font-weight:600; font-size:13px; }
+  button { background:var(--acc); color:#08131f; border:none; border-radius:8px; padding:8px 14px; cursor:pointer; font-weight:600; font-size:13px; transition:transform .06s ease, filter .12s ease, opacity .15s ease; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   button.sec { background:var(--card2); color:var(--fg); border:1px solid var(--line); font-weight:500; }
   button.danger { background:transparent; border:1px solid var(--line); color:var(--bad); font-weight:500; }
+  button:hover { filter:brightness(1.12); }
+  button:active { transform:scale(.95); filter:brightness(.8); }
+  button:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  button:disabled { opacity:.6; cursor:default; }
+  button:disabled:active { transform:none; filter:none; }
+  button.done { filter:none; background:var(--ok); color:#0b1019; }
+  #toast { position:fixed; left:50%; bottom:84px; transform:translate(-50%, 14px); background:var(--card2); color:var(--fg); border:1px solid var(--line); border-radius:10px; padding:10px 16px; font-size:13px; font-weight:600; box-shadow:0 8px 24px rgba(0,0,0,.45); opacity:0; pointer-events:none; transition:opacity .18s ease, transform .18s ease; z-index:9998; max-width:90vw; text-align:center; }
+  #toast.on { opacity:1; transform:translate(-50%, 0); }
+  #toast.ok { border-color:var(--ok); color:var(--ok); }
+  #toast.err { border-color:var(--bad); color:var(--bad); }
   .msg { font-size:12px; color:var(--mut); }
   .msg.ok { color:var(--ok); } .msg.err { color:var(--bad); }
   .dev { border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin:10px 0; background:var(--card2); }
@@ -351,7 +361,7 @@
       <button class="sec" onclick="exportConfig()">Export</button>
       <label class="chk" style="margin:0"><input type="file" id="importFile" accept="application/json" style="display:none" onchange="importConfig(event)"><button class="sec" onclick="document.getElementById('importFile').click()">Import</button></label>
       <button class="sec" onclick="restartApp()">Neustart</button>
-      <button onclick="save()">Speichern</button>
+      <button id="btnSave" onclick="save()">Speichern</button>
     </div>
   </footer>
   <div class="msg" id="saveMsg"></div>
@@ -1095,19 +1105,51 @@ function cloudApply(){
   if (added) $('cloudMsg').textContent = added + ' Gerät(e) in die Liste übernommen — oben noch Name/IP prüfen und speichern.';
 }
 
+function toast(msg, kind){
+  let t = document.getElementById('toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
+  t.textContent = msg;
+  t.className = 'on ' + (kind || '');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { t.className = (kind || ''); }, 4500);
+}
+
+function sleepMs(ms){ return new Promise(r => setTimeout(r, ms)); }
+
 async function save(){
   collectForm();
   const dryStart = $('dryRunStart');
+  const btn = $('btnSave');
+  if (btn) { btn.disabled = true; btn.textContent = 'Speichert …'; }
   try {
     const body = { config: CFG };
     if (MODE === 'wizard' && STEP === 5) body.config.dryRun = dryStart.checked;
     await api('/api/config', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
-    $('saveMsg').textContent = 'Gespeichert ✓ — Regler läuft mit der neuen Konfiguration.';
+    const isEsp = !!(CFG && CFG.localBroker);
+    const msg = isEsp ? 'Gespeichert ✓ — Gerät startet neu, Seite lädt danach neu.' : 'Gespeichert ✓ — Regler läuft mit der neuen Konfiguration.';
+    $('saveMsg').textContent = msg;
     $('saveMsg').className = 'msg ok';
+    toast(msg, 'ok');
+    if (btn) { btn.textContent = 'Gespeichert ✓'; btn.classList.add('done'); }
+    if (isEsp) {
+      await sleepMs(1500);
+      const t0 = Date.now();
+      const iv = setInterval(async () => {
+        try { const h = await fetch('/api/health', { cache: 'no-store' }); if (h.ok && Date.now() - t0 > 3000) { clearInterval(iv); location.reload(); } } catch(e) { /* startet noch */ }
+      }, 1000);
+      setTimeout(() => { clearInterval(iv); location.reload(); }, 30000);
+      return;
+    }
     await load();
     await refreshModeBadge();
     if (MODE === 'wizard'){ MODE = 'settings'; applyMode(); }
-  } catch(e){ $('saveMsg').textContent = 'Fehler: ' + e.message; $('saveMsg').className = 'msg err'; }
+  } catch(e){
+    $('saveMsg').textContent = 'Fehler: ' + e.message;
+    $('saveMsg').className = 'msg err';
+    toast('Fehler: ' + e.message, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Speichern'; btn.classList.remove('done'); }
+  }
 }
 
 async function toggleDryRun(){
