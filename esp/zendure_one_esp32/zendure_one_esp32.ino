@@ -1457,6 +1457,84 @@ static void calculate() {
   applyOutputs(C);
 }
 
+// ---------------------------------------------------------------- Manuelle Steuerung (/api/device/control, /api/device/manual)
+static void saveCfgFile() {
+  File f = LittleFS.open("/config.json", "w");
+  if (f) { serializeJsonPretty(g_cfg, f); f.close(); }
+}
+
+static void sendControlResult(int idx) {
+  JsonDocument d;
+  d["ok"] = true;
+  JsonObject c = d["control"].to<JsonObject>();
+  JsonObject dv = g_cfg["devices"][idx];
+  bool da = dv["dischargeAllowed"] | true;
+  bool rv = dv["reverse"] | true;
+  int il = dv["inputLimit"] | 0;
+  c["dischargeAllowed"] = da;
+  c["reverse"] = rv;
+  c["inputLimit"] = il;
+  c["manualActive"] = (!da && !rv && il > 0);
+  String out;
+  serializeJson(d, out);
+  sendJson(200, out);
+}
+
+static void h_device_control() {
+  addCors();
+  String body = g_server->arg("plain");
+  JsonDocument in;
+  if (deserializeJson(in, body)) { sendJson(400, "{\"ok\":false,\"error\":\"JSON unlesbar\"}"); return; }
+  int idx = in["index"] | -1;
+  JsonArray devs = g_cfg["devices"].as<JsonArray>();
+  if (idx < 0 || idx >= (int)devs.size()) { sendJson(400, "{\"ok\":false,\"error\":\"Gerät nicht gefunden\"}"); return; }
+  JsonObject dv = devs[idx];
+  if (in["dischargeAllowed"].is<bool>()) dv["dischargeAllowed"] = in["dischargeAllowed"].as<bool>();
+  if (in["reverse"].is<bool>()) dv["reverse"] = in["reverse"].as<bool>();
+  if (!in["inputLimit"].isNull()) {
+    int lim = in["inputLimit"] | 0;
+    int maxIn = dv["maxInputPower"] | 2400;
+    if (lim < 0) lim = 0;
+    if (lim > maxIn) lim = maxIn;
+    dv["inputLimit"] = lim;
+  }
+  saveCfgFile();
+  loadRegConfig();
+  buildSnapshot();
+  sendControlResult(idx);
+}
+
+static void h_device_manual() {
+  addCors();
+  String body = g_server->arg("plain");
+  JsonDocument in;
+  if (deserializeJson(in, body)) { sendJson(400, "{\"ok\":false,\"error\":\"JSON unlesbar\"}"); return; }
+  int idx = in["index"] | -1;
+  JsonArray devs = g_cfg["devices"].as<JsonArray>();
+  if (idx < 0 || idx >= (int)devs.size()) { sendJson(400, "{\"ok\":false,\"error\":\"Gerät nicht gefunden\"}"); return; }
+  JsonObject dv = devs[idx];
+  String action = in["action"] | "";
+  if (action == "start") {
+    int w = in["inputLimit"] | 0;
+    int maxIn = dv["maxInputPower"] | 2400;
+    if (w < 50 || w > maxIn) { sendJson(400, "{\"ok\":false,\"error\":\"Ladeleistung 50..maxInputPower W\"}"); return; }
+    dv["dischargeAllowed"] = false;
+    dv["reverse"] = false;
+    dv["inputLimit"] = w;
+  } else if (action == "stop") {
+    dv["inputLimit"] = 0;
+    dv["dischargeAllowed"] = true;
+    dv["reverse"] = true;
+  } else {
+    sendJson(400, "{\"ok\":false,\"error\":\"action start|stop erwartet\"}");
+    return;
+  }
+  saveCfgFile();
+  loadRegConfig();
+  buildSnapshot();
+  sendControlResult(idx);
+}
+
 // ---------------------------------------------------------------- Setup
 static void startWifi() {
   WiFi.mode(WIFI_STA);
@@ -1515,6 +1593,8 @@ void setup() {
   g_server->on("/api/app/restart", h_app_restart);
   g_server->on("/api/cloud/devices", h_cloud);
   g_server->on("/api/update", h_update);
+  g_server->on("/api/device/control", h_device_control);
+  g_server->on("/api/device/manual", h_device_manual);
   g_server->onNotFound(h_notFound);
   g_server->begin();
   logLine("HTTP-Server läuft auf Port 80");
