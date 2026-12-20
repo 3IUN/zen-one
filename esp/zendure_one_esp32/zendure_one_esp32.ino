@@ -199,6 +199,15 @@ static int g_chargeLimit[MAX_RDEV];
 static String g_lastSchedKey = "";
 static int g_ndev = 0;
 
+static int g_wxCode = -1;
+static int g_wxCloud = 0, g_wxIsDay = 1;
+static float g_wxPrecip = 0, g_wxWind = 0, g_wxTemp = NAN;
+static uint32_t g_wxAt = 0;
+static float g_fcToday = -1, g_fcTom = -1, g_fcNow = -1;
+static uint32_t g_fcAt = 0;
+static String g_fcErr = "";
+static uint32_t g_wxTryAt = 0;
+
 // Notify / Watchdog / Kälte-Weckruf / Kalibrierung
 static String g_notifyQ[8];
 static int g_notifyN = 0;
@@ -679,9 +688,32 @@ static void buildSnapshot() {
   grid["power"] = g_gridPower;
   grid["online"] = g_gridOnline;
   s["today"] = nullptr;
-  s["forecast"] = nullptr;
-  s["forecastError"] = nullptr;
-  s["weather"] = nullptr;
+  if (g_fcAt || g_fcToday >= 0 || g_fcTom >= 0) {
+    JsonObject f = s["forecast"].to<JsonObject>();
+    JsonObject fcfg = g_cfg["forecast"].as<JsonObject>();
+    f["source"] = fcfg ? (fcfg["source"] | "forecastsolar") : "none";
+    if (g_fcToday >= 0) f["today_kwh"] = g_fcToday; else f["today_kwh"] = nullptr;
+    if (g_fcTom >= 0) f["tomorrow_kwh"] = g_fcTom; else f["tomorrow_kwh"] = nullptr;
+    if (g_fcNow >= 0) f["now_w"] = g_fcNow; else f["now_w"] = nullptr;
+    f["updated_at"] = (long long)g_fcAt * 1000LL;
+  } else {
+    s["forecast"] = nullptr;
+  }
+  if (g_fcErr.length()) s["forecastError"] = g_fcErr; else s["forecastError"] = nullptr;
+  if (g_wxCode >= 0) {
+    JsonObject w = s["weather"].to<JsonObject>();
+    w["code"] = g_wxCode;
+    w["effect"] = wxEffect(g_wxCode);
+    w["label"] = wxLabel(g_wxCode);
+    w["isDay"] = g_wxIsDay == 1;
+    w["cloudCover"] = g_wxCloud;
+    w["precipitation"] = g_wxPrecip;
+    w["windSpeed"] = g_wxWind;
+    if (!isnan(g_wxTemp)) w["temperature"] = g_wxTemp; else w["temperature"] = nullptr;
+    w["updatedAt"] = (long long)g_wxAt * 1000LL;
+  } else {
+    s["weather"] = nullptr;
+  }
   {
     int rise = 0, set = 0;
     if (sSunTimes(time(nullptr), rise, set)) {
@@ -818,6 +850,8 @@ static void runCycle() {
   }
   readGrid();
   time_t nowT2 = time(nullptr);
+  fetchWeatherIfDue(nowT2);
+  fetchForecastIfDue(nowT2);
   watchdogCheck(nowT2);
   tickCold(nowT2);
   tickCalib(nowT2);
@@ -2215,6 +2249,137 @@ static void h_scan() {
   String s;
   serializeJson(out, s);
   sendJson(200, s);
+}
+
+// ---------------------------------------------------------------- Wetter + PV-Prognose
+
+static String wxEffect(int c) {
+  if (c == 0) return "clear";
+  if (c == 1 || c == 2) return "partly";
+  if (c == 3) return "cloudy";
+  if (c == 45 || c == 48) return "fog";
+  if (c >= 51 && c <= 67) return "rain";
+  if (c >= 71 && c <= 77) return "snow";
+  if (c >= 80 && c <= 82) return "rain";
+  if (c >= 85 && c <= 86) return "snow";
+  if (c >= 95) return "storm";
+  return "cloudy";
+}
+static String wxLabel(int c) {
+  if (c == 0) return "Klar";
+  if (c == 1) return "Überwiegend klar";
+  if (c == 2) return "Teilweise bewölkt";
+  if (c == 3) return "Bedeckt";
+  if (c == 45 || c == 48) return "Nebel";
+  if (c == 51 || c == 53 || c == 55) return "Nieselregen";
+  if (c == 56 || c == 57) return "Gefrierender Niesel";
+  if (c == 61) return "Leichter Regen";
+  if (c == 63) return "Regen";
+  if (c == 65) return "Starker Regen";
+  if (c == 66 || c == 67) return "Gefrierender Regen";
+  if (c == 71 || c == 73 || c == 75 || c == 77) return "Schnee";
+  if (c == 80) return "Leichte Regenschauer";
+  if (c == 81 || c == 82) return "Regenschauer";
+  if (c == 85 || c == 86) return "Schneeschauer";
+  if (c == 95) return "Gewitter";
+  if (c == 96 || c == 99) return "Gewitter mit Hagel";
+  return "Bewölkt";
+}
+
+static bool httpsGetBody(const String& url, String& out, uint16_t timeoutMs = 6000) {
+  HTTPClient http;
+  WiFiClientSecure sc;
+  sc.setInsecure();
+  if (!http.begin(sc, url)) return false;
+  http.setTimeout(timeoutMs);
+  int code = http.GET();
+  bool ok = (code == 200);
+  if (ok) out = http.getString();
+  http.end();
+  return ok;
+}
+
+static void fetchWeatherIfDue(time_t now) {
+  if (g_wxAt && (now - (time_t)g_wxAt) < 15L * 60L) return;
+  if (g_wxTryAt && (now - (time_t)g_wxTryAt) < 60L) return;
+  JsonObject loc = g_cfg["location"].as<JsonObject>();
+  if (!loc) return;
+  float lat = loc["lat"] | NAN, lon = loc["lon"] | NAN;
+  if (isnan(lat) || isnan(lon)) return;
+  g_wxTryAt = (uint32_t)now;
+  String url = "https://api.open-meteo.com/v1/forecast?latitude=" + String(lat, 4) + "&longitude=" + String(lon, 4)
+    + "&current=temperature_2m,weather_code,cloud_cover,precipitation,is_day,wind_speed_10m&timezone=auto";
+  String body;
+  if (!httpsGetBody(url, body)) return;
+  JsonDocument d;
+  if (deserializeJson(d, body)) return;
+  JsonObject c = d["current"].as<JsonObject>();
+  if (!c) return;
+  int code = cfgInt(c["weather_code"], -1);
+  if (code < 0) return;
+  bool changed = (code != g_wxCode);
+  g_wxCode = code;
+  g_wxCloud = cfgInt(c["cloud_cover"], 0);
+  g_wxPrecip = cfgFloat(c["precipitation"], 0.0f);
+  g_wxIsDay = cfgInt(c["is_day"], 1);
+  g_wxWind = cfgFloat(c["wind_speed_10m"], 0.0f);
+  g_wxTemp = (c["temperature_2m"].is<float>() || c["temperature_2m"].is<int>()) ? c["temperature_2m"].as<float>() : NAN;
+  g_wxAt = (uint32_t)now;
+  if (changed) logLine("Wetter: " + wxLabel(code) + " (Code " + String(code) + ")");
+}
+
+static void fetchForecastIfDue(time_t now) {
+  JsonObject fc = g_cfg["forecast"].as<JsonObject>();
+  String src = fc ? (fc["source"] | "none") : String("none");
+  if (src == "none" || src.length() == 0) return;
+  int intervalMin = fc ? cfgInt(fc["intervalMin"], 60) : 60;
+  if (intervalMin < 15) intervalMin = 15;
+  if (g_fcAt && (now - (time_t)g_fcAt) < (long)intervalMin * 60L) return;
+  if (src != "forecastsolar") {
+    g_fcErr = "Solcast auf dem ESP nicht verfügbar";
+    g_fcAt = (uint32_t)now;
+    return;
+  }
+  JsonObject loc = g_cfg["location"].as<JsonObject>();
+  if (!loc) return;
+  float lat = loc["lat"] | NAN, lon = loc["lon"] | NAN;
+  float kwp = cfgFloat(fc["kwp"], 0);
+  int tilt = cfgInt(fc["tilt"], 30), az = cfgInt(fc["azimuth"], 0);
+  if (isnan(lat) || isnan(lon) || kwp <= 0) {
+    g_fcErr = "Standort/kWp fehlen";
+    g_fcAt = (uint32_t)now;
+    return;
+  }
+  g_fcAt = (uint32_t)now;
+  String url = "https://api.forecast.solar/estimate/" + String(lat, 4) + "/" + String(lon, 4) + "/" + String(tilt) + "/" + String(az) + "/" + String(kwp, 2);
+  String body;
+  if (!httpsGetBody(url, body, 8000)) {
+    g_fcErr = "Forecast.Solar nicht erreichbar";
+    return;
+  }
+  JsonDocument d;
+  if (deserializeJson(d, body)) {
+    g_fcErr = "Forecast.Solar-Antwort unlesbar";
+    return;
+  }
+  JsonObject res = d["result"].as<JsonObject>();
+  if (!res) {
+    g_fcErr = "Forecast.Solar: " + String(d["reason"] | "kein Ergebnis");
+    return;
+  }
+  JsonObject wh = res["watt_hours_day"].as<JsonObject>();
+  if (!wh) wh = res["wh_days"].as<JsonObject>();
+  String today = dateKey(now);
+  String tm = dateKey(now + 86400);
+  float t = -1.0f, tom = -1.0f;
+  if (wh) {
+    if (wh[today].is<float>() || wh[today].is<int>()) t = wh[today].as<float>() / 1000.0f;
+    if (wh[tm].is<float>() || wh[tm].is<int>()) tom = wh[tm].as<float>() / 1000.0f;
+  }
+  if (t >= 0) g_fcToday = t;
+  if (tom >= 0) g_fcTom = tom;
+  g_fcNow = -1;
+  g_fcErr = "";
 }
 
 // ---------------------------------------------------------------- Setup

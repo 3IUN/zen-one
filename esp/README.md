@@ -23,5 +23,6 @@ arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRA
 - [x] Watchdog (offline, Pack-Spannung, lastFull, Tagesübersicht) + Benachrichtigungen (Signal/WhatsApp/Webhook, Queue)
 - [x] Kalibrierung + Kälte-Weckruf (dryRun), gzip der Webdateien
 - [x] Netzwerkscan im Konfigurator (/api/devices/scan; findet HTTP-Geräte im LAN)
-- [ ] MQTT, PV-Prognose/Wetter, Update-Check (Cloud-Import entfällt auf dem ESP)
+- [x] Wetter (Open-Meteo) + PV-Prognose (Forecast.Solar) im State
+- [ ] MQTT, Update-Check (Cloud-Import entfällt auf dem ESP)
 - [ ] Testvektoren wie Node
