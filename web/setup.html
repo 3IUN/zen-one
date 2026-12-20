@@ -61,9 +61,9 @@
   .tlseg.m-zero { background:#34d399; } .tlseg.m-fixed { background:#f6c453; } .tlseg.m-charge { background:#60a5fa; } .tlseg.m-locked { background:#4b5563; }
   .tlnow { position:absolute; top:0; bottom:0; width:2px; background:#fff; box-shadow:0 0 4px rgba(255,255,255,.6); }
   .tlsun { position:absolute; top:0; bottom:0; width:0; border-left:1px dashed #f6c453; opacity:.9; }
-  .wtimebox { display:flex; gap:6px; align-items:center; }
-  .wtimebox select { flex:0 0 auto; width:auto; }
-  .wtimebox input[type="time"] { flex:1 1 auto; min-width:80px; }
+  .wtimebox { display:flex; gap:6px; align-items:center; min-width:0; }
+  .wtimebox select { flex:0 1 auto; width:auto; min-width:0; }
+  .wtimebox input[type="time"] { flex:1 1 80px; min-width:0; width:auto; }
   .wtimebox input[hidden] { display:none; }
   .tllegend { display:flex; gap:12px; flex-wrap:wrap; margin-top:6px; font-size:11px; color:var(--mut); }
   .tllegend i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:4px; vertical-align:middle; }
@@ -772,8 +772,12 @@ function renderWindows(){
             <option value="charge" ${w.mode === 'charge' ? 'selected' : ''}>charge — Netz-Laden</option>
             <option value="locked" ${w.mode === 'locked' ? 'selected' : ''}>locked — Entladen gesperrt</option>
           </select></label>
+      </div>
+      <div class="grid2">
         <label>Von <span class="wtimebox"><select data-wf="fromKind" onchange="winKindChanged(this)">${sunSelectHtml(kf)}</select><input type="time" data-wf="fromTime" value="${tf}" ${kf === 'time' ? '' : 'hidden'}></span></label>
         <label>Bis <span class="wtimebox"><select data-wf="toKind" onchange="winKindChanged(this)">${sunSelectHtml(kt)}</select><input type="time" data-wf="toTime" value="${tt}" ${kt === 'time' ? '' : 'hidden'}></span></label>
+      </div>
+      <div class="grid2">
         <label>Versatz von (min) <input type="number" data-wf="fromOffset" placeholder="0" value="${w.fromOffset ?? ''}"></label>
         <label>Versatz bis (min) <input type="number" data-wf="toOffset" placeholder="0" value="${w.toOffset ?? ''}"></label>
         <label class="wfixed">Leistung (W) <input type="number" data-wf="power" value="${w.power ?? ''}"></label>
