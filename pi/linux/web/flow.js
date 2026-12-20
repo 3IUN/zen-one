@@ -84,8 +84,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .core .val{margin:0}
 .core .num{font-size:2.15em;color:rgb(var(--home))}
 .hub-lbl{font-size:.62em;letter-spacing:.16em;text-transform:uppercase;color:rgb(var(--mut));font-weight:650;margin-top:7px}
-.aut-line{margin-top:5px;font-size:.62em;letter-spacing:.08em;text-transform:uppercase;color:rgb(var(--mut));font-weight:650}
-.aut-line b{margin-left:5px;color:var(--txt);letter-spacing:.02em}
+.mix .aut-pill{flex-basis:100%;display:inline-flex;justify-content:center;align-items:center;width:max-content;max-width:100%;margin:9px auto 0;padding:4px 16px;border:1px solid var(--stroke);border-radius:999px;background:var(--glass);color:rgb(var(--mut));font-size:.95em;letter-spacing:.06em;text-transform:uppercase;font-weight:600}
+.mix .aut-pill b{margin-left:6px;color:var(--txt);letter-spacing:.02em}
 .brand{margin-left:14px;font-size:.95em;font-weight:650;letter-spacing:.01em;color:var(--txt);cursor:pointer;user-select:none;text-shadow:0 0 10px rgba(var(--home),.55),0 0 26px rgba(var(--home),.3)}
 .brand:hover{text-shadow:0 0 12px rgba(var(--home),.8),0 0 32px rgba(var(--home),.45)}
 .mix{display:flex;font-size:.7em;color:rgb(var(--mut));flex-wrap:wrap;justify-content:center;margin-top:44px;transform:translateY(56px)}
@@ -263,13 +263,13 @@ class ZoFlow extends HTMLElement {
                   <span class="hico">${ICON_HOME}</span>
                   <div class="val"><span class="num">—</span><span class="unit">W</span></div>
                   <div class="hub-lbl">Verbrauch</div>
-                  <div class="aut-line"><span>Autarkie</span><b data-p="aut">—</b></div>
                 </div>
               </div>
               <div class="mix">
                 <span style="--c:var(--pv)"><i></i>Solar<b data-m="pv">—</b></span>
                 <span style="--c:var(--bat)"><i></i>Batterie<b data-m="bat">—</b></span>
                 <span style="--c:var(--imp)"><i></i>Netz<b data-m="grid">—</b></span>
+                <span class="aut-pill">Autarkie <b data-p="aut">—</b></span>
               </div>
             </div>
           </div>
