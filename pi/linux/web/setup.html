@@ -286,12 +286,18 @@
   <section class="card fsec settings-only" id="sec7">
     <h2>Watchdog &amp; Tagesübersicht</h2>
     <div class="grid2">
-      <label>Offline-Warnung nach Zyklen <input type="number" id="wd-offline" min="1"></label>
+      <label>Watchdog-Intervall (s) <input type="number" id="wd-interval" min="60" step="10"></label>
+      <label>Offline-Alarm nach Minuten <input type="number" id="wd-offlinemin" min="1"></label>
+      <label>Voll-Meldung ab SOC (%) <input type="number" id="wd-voll" min="50" max="100" step="0.5"></label>
+      <label>Voll-Reset unter SOC (%) <input type="number" id="wd-entlade" min="10" max="100" step="0.5"></label>
       <label>Pack-Warnspannung (V) <input type="number" id="wd-minvolt" step="0.01"></label>
       <label>Pack-Resetspannung (V) <input type="number" id="wd-resetvolt" step="0.01"></label>
+      <label>Pack-Temp-Warnung ab (°C) <input type="number" id="wd-tempwarn" step="0.5"></label>
+      <label>Pack-Temp-Reset unter (°C) <input type="number" id="wd-temprest" step="0.5"></label>
       <label class="chk"><input type="checkbox" id="wd-daily"> Tagesübersicht senden</label>
       <label>Uhrzeit (HH:MM) <input type="text" id="wd-time" placeholder="08:00"></label>
     </div>
+    <p class="sub">Prüft alle &bdquo;Intervall&ldquo; Sekunden: Gerät offline (Meldung nach Minuten), Pack-Spannung, Pack-Temperatur, &bdquo;voll&ldquo; (einmal ab Voll-Schwelle, neu bewaffnet unter Voll-Reset), Heizung an.</p>
   </section>
 
   <!-- 8 Auto-Kalibrierung (nur Einstellungen) -->
@@ -542,7 +548,12 @@ function renderAll(){
   $('ck-offset').value = ck.sunOffset ?? 60;
   renderColdList();
   const wd = CFG.watchdog || {};
-  $('wd-offline').value = wd.offlineCycles ?? 3;
+  $('wd-interval').value = wd.intervalSec ?? 120;
+  $('wd-offlinemin').value = wd.offlineAlarmMin ?? 10;
+  $('wd-voll').value = wd.vollSchwelle ?? 99;
+  $('wd-entlade').value = wd.entladeReset ?? 90;
+  $('wd-tempwarn').value = wd.tempWarn ?? 45;
+  $('wd-temprest').value = wd.tempReset ?? 30;
   $('wd-minvolt').value = wd.packMinVolt ?? 2.9;
   $('wd-resetvolt').value = wd.packResetVolt ?? 3.1;
   $('wd-daily').checked = wd.dailySummary !== false;
@@ -769,9 +780,15 @@ function collectForm(){
     solcastSite: $('fc-solcast-site').value.trim(),
   };
   c.watchdog = {
-    offlineCycles: num($('wd-offline').value, 3),
+    offlineCycles: (CFG.watchdog && CFG.watchdog.offlineCycles) ?? 3,
+    intervalSec: num($('wd-interval').value, 120),
+    offlineAlarmMin: num($('wd-offlinemin').value, 10),
+    vollSchwelle: num($('wd-voll').value, 99),
+    entladeReset: num($('wd-entlade').value, 90),
     packMinVolt: num($('wd-minvolt').value, 2.9),
     packResetVolt: num($('wd-resetvolt').value, 3.1),
+    tempWarn: num($('wd-tempwarn').value, 45),
+    tempReset: num($('wd-temprest').value, 30),
     dailySummary: $('wd-daily').checked,
     dailySummaryTime: $('wd-time').value.trim() || '08:00',
   };

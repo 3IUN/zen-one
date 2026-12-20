@@ -162,9 +162,22 @@ export interface LocationConfig {
 }
 
 export interface WatchdogConfig {
+  /** Altfeld (Zyklen) – bleibt für Kompatibilität; die Logik nutzt intervalSec/offlineAlarmMin */
   offlineCycles: number;
+  /** Prüf-Intervall des Watchdogs in Sekunden (mind. 60) */
+  intervalSec: number;
+  /** Offline-Alarm nach so vielen Minuten (Zeit statt Zyklen) */
+  offlineAlarmMin: number;
+  /** Voll-Meldung ab SOC % */
+  vollSchwelle: number;
+  /** Voll-Latch zurücksetzen, wenn SOC wieder darunter */
+  entladeReset: number;
   packMinVolt: number;
   packResetVolt: number;
+  /** Pack-Temperaturwarnung ab °C */
+  tempWarn: number;
+  /** Reset der Temperaturwarnung unter °C */
+  tempReset: number;
   dailySummary: boolean;
   dailySummaryTime: string; // "HH:MM"
 }

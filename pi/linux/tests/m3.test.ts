@@ -191,57 +191,120 @@ function baseReport(over: Partial<DeviceReport> = {}): DeviceReport {
   };
 }
 
-test("Watchdog: offline → Meldung nach N Zyklen, wieder da → Meldung", async () => {
+test("Watchdog: offline -> Meldung nach Minuten (Intervall), wieder da -> Meldung", () => {
   const fake = new FakeNotifier();
-  let fail = true;
   const io: RegulatorIo = {
     async readGrid() {
       return 0;
     },
     async readDevice() {
-      if (fail) throw new Error("HTTP 500");
       return baseReport();
     },
     async writeDevice() {},
   };
-  const reg = new Regulator(prepare(devCfg()), io, { notifier: fake as unknown as Notifier });
-  await reg.cycle();
-  assert.equal(fake.sent.length, 0); // erst 1 Fehlschlag (need=2)
-  await reg.cycle();
+  const reg = new Regulator(
+    prepare(
+      devCfg({
+        watchdog: { offlineAlarmMin: 1, intervalSec: 60, packMinVolt: 2.9, packResetVolt: 3.1, dailySummary: false, dailySummaryTime: "08:00" },
+      }),
+    ),
+    io,
+    { notifier: fake as unknown as Notifier },
+  );
+  const wd = (reg as unknown as { watchDevices(d: Date): void }).watchDevices.bind(reg);
+  const t0 = new Date(2026, 11, 20, 12, 0, 0).getTime();
+  reg.st.devices[0].available = false;
+  wd(new Date(t0));
+  assert.equal(fake.sent.length, 0);
+  wd(new Date(t0 + 30_000)); // Intervall (60 s) noch nicht erreicht
+  assert.equal(fake.sent.length, 0);
+  wd(new Date(t0 + 61_000)); // >= 1 min offline
   assert.equal(fake.sent.length, 1);
-  assert.match(fake.sent[0], /nicht erreichbar/);
-
-  await reg.cycle();
-  assert.equal(fake.sent.length, 1); // kein Spam
-
-  fail = false;
-  await reg.cycle();
+  assert.match(fake.sent[0], /nicht erreichbar seit 1 min/);
+  wd(new Date(t0 + 200_000)); // kein Spam
+  assert.equal(fake.sent.length, 1);
+  reg.st.devices[0].available = true;
+  wd(new Date(t0 + 300_000));
   assert.equal(fake.sent.length, 2);
   assert.match(fake.sent[1], /wieder erreichbar/);
 });
 
-test("Watchdog: schwaches Pack wird einmal gemeldet und nach Erholung neu bewaffnet", async () => {
+test("Watchdog: schwaches Pack, Temperatur, voll-Latch und Heizung", () => {
   const fake = new FakeNotifier();
-  let minVolt = 2.8;
   const io: RegulatorIo = {
     async readGrid() {
       return 0;
     },
     async readDevice() {
-      return baseReport({ packs: [{ sn: "P1", soc: 40, minVolt, maxVolt: 3.3, temp: 22, state: 2 }] });
+      return baseReport();
     },
     async writeDevice() {},
   };
-  const reg = new Regulator(prepare(devCfg()), io, { notifier: fake as unknown as Notifier });
-  await reg.cycle();
-  await reg.cycle();
+  const reg = new Regulator(
+    prepare(
+      devCfg({
+        watchdog: {
+          offlineAlarmMin: 10,
+          intervalSec: 60,
+          packMinVolt: 2.9,
+          packResetVolt: 3.1,
+          vollSchwelle: 99,
+          entladeReset: 90,
+          tempWarn: 45,
+          tempReset: 30,
+          dailySummary: false,
+          dailySummaryTime: "08:00",
+        },
+      }),
+    ),
+    io,
+    { notifier: fake as unknown as Notifier },
+  );
+  const wd = (reg as unknown as { watchDevices(d: Date): void }).watchDevices.bind(reg);
+  const t0 = new Date(2026, 11, 20, 12, 0, 0).getTime();
+  const ds = reg.st.devices[0];
+  ds.available = true;
+  ds.soc = 60;
+  ds.packs = [{ sn: "P1", soc: 40, minVolt: 2.8, maxVolt: 3.3, temp: 22 }];
+  wd(new Date(t0));
   assert.equal(fake.sent.filter((m) => m.includes("Pack P1")).length, 1);
 
-  minVolt = 3.2; // > Resetspannung
-  await reg.cycle();
-  minVolt = 2.8;
-  await reg.cycle();
-  assert.equal(fake.sent.filter((m) => m.includes("Pack P1")).length, 2);
+  // Temperaturwarnung
+  ds.packs = [{ sn: "P1", soc: 40, minVolt: 3.2, maxVolt: 3.3, temp: 46 }];
+  wd(new Date(t0 + 61_000));
+  assert.equal(fake.sent.filter((m) => m.includes("Temp hoch")).length, 1);
+  wd(new Date(t0 + 122_000)); // kein Spam
+  assert.equal(fake.sent.filter((m) => m.includes("Temp hoch")).length, 1);
+  // unter Reset -> neu bewaffnet
+  ds.packs = [{ sn: "P1", soc: 40, minVolt: 3.2, maxVolt: 3.3, temp: 25 }];
+  wd(new Date(t0 + 183_000));
+  ds.packs = [{ sn: "P1", soc: 40, minVolt: 3.2, maxVolt: 3.3, temp: 46 }];
+  wd(new Date(t0 + 244_000));
+  assert.equal(fake.sent.filter((m) => m.includes("Temp hoch")).length, 2);
+
+  // voll-Latch: voll ab 99, neu bewaffnet unter 90
+  ds.soc = 99.5;
+  wd(new Date(t0 + 305_000));
+  assert.equal(fake.sent.filter((m) => m.includes("voll (")).length, 1);
+  wd(new Date(t0 + 366_000));
+  assert.equal(fake.sent.filter((m) => m.includes("voll (")).length, 1);
+  ds.soc = 89;
+  wd(new Date(t0 + 427_000));
+  ds.soc = 99.5;
+  wd(new Date(t0 + 488_000));
+  assert.equal(fake.sent.filter((m) => m.includes("voll (")).length, 2);
+
+  // Heizung an (einmal)
+  ds.heatState = 1;
+  wd(new Date(t0 + 549_000));
+  assert.equal(fake.sent.filter((m) => m.includes("Heizung an")).length, 1);
+  wd(new Date(t0 + 610_000));
+  assert.equal(fake.sent.filter((m) => m.includes("Heizung an")).length, 1);
+  ds.heatState = 0;
+  wd(new Date(t0 + 671_000));
+  ds.heatState = 1;
+  wd(new Date(t0 + 732_000));
+  assert.equal(fake.sent.filter((m) => m.includes("Heizung an")).length, 2);
 });
 
 test("Zeitplan im Regler: fixed-Modus gibt Entladeleistung vor; locked sperrt Entladen; charge startet Laden", async () => {

@@ -60,8 +60,14 @@ export const DEFAULT_SCHEDULE: ScheduleConfig = {
 
 export const DEFAULT_WATCHDOG: WatchdogConfig = {
   offlineCycles: 3,
+  intervalSec: 120,
+  offlineAlarmMin: 10,
+  vollSchwelle: 99,
+  entladeReset: 90,
   packMinVolt: 2.9,
   packResetVolt: 3.1,
+  tempWarn: 45,
+  tempReset: 30,
   dailySummary: true,
   dailySummaryTime: "08:00",
 };
@@ -250,10 +256,22 @@ function normalizeLocation(raw: unknown): LocationConfig | null {
 function normalizeWatchdog(raw: unknown): WatchdogConfig {
   const r = (raw ?? {}) as Record<string, any>;
   const d = DEFAULT_WATCHDOG;
+  const vollSchwelle = Math.max(50, Math.min(100, num(r.vollSchwelle, d.vollSchwelle)));
+  let entladeReset = num(r.entladeReset, d.entladeReset);
+  if (entladeReset >= vollSchwelle) entladeReset = vollSchwelle - 5;
+  const tempWarn = num(r.tempWarn, d.tempWarn);
+  let tempReset = num(r.tempReset, d.tempReset);
+  if (tempReset >= tempWarn) tempReset = tempWarn - 5;
   return {
     offlineCycles: num(r.offlineCycles, d.offlineCycles),
+    intervalSec: Math.max(60, num(r.intervalSec, d.intervalSec)),
+    offlineAlarmMin: Math.max(1, num(r.offlineAlarmMin, d.offlineAlarmMin)),
+    vollSchwelle,
+    entladeReset,
     packMinVolt: num(r.packMinVolt, d.packMinVolt),
     packResetVolt: num(r.packResetVolt, d.packResetVolt),
+    tempWarn,
+    tempReset,
     dailySummary: r.dailySummary !== false,
     dailySummaryTime: String(r.dailySummaryTime ?? d.dailySummaryTime),
   };

@@ -183,8 +183,13 @@ export class Regulator {
   private stats?: Stats;
   private stateStore?: StateStore;
   private notifier: Notifier;
-  private failCount: number[];
+  private offlineSince: number[];
+  private offlineSent: boolean[];
   private packLow = new Set<string>();
+  private tempHigh = new Set<string>();
+  private vollSent = new Set<string>();
+  private heatSent = new Set<string>();
+  private lastWatchAt = 0;
   private lastWindowId: string | null = null;
   private schedKey: string | null = null;
   private schedMode: ScheduleMode = "zero";
@@ -234,7 +239,8 @@ export class Regulator {
       webhook: { url: "" },
     };
     this.notifier = extras.notifier ?? new Notifier(notifyCfg, this.log);
-    this.failCount = this.cfg.devices.map(() => 0);
+    this.offlineSince = this.cfg.devices.map(() => 0);
+    this.offlineSent = this.cfg.devices.map(() => false);
     // zuletzt gespeicherte Prognose übernehmen (überlebt Neustart; kein neuer API-Call nötig)
     const pf = this.stateStore?.data.forecast;
     if (pf && pf.data && typeof pf.data === "object") {
@@ -251,8 +257,13 @@ export class Regulator {
     this.params = prepared.params;
     this.st = emptyRegulatorState(this.cfg.devices.length);
     this.notifier.setConfig(this.cfg.notify);
-    this.failCount = this.cfg.devices.map(() => 0);
+    this.offlineSince = this.cfg.devices.map(() => 0);
+    this.offlineSent = this.cfg.devices.map(() => false);
     this.packLow.clear();
+    this.tempHigh.clear();
+    this.vollSent.clear();
+    this.heatSent.clear();
+    this.lastWatchAt = 0;
     this.lastWindowId = null;
     this.schedKey = null;
     this.charging.clear();
@@ -1168,55 +1179,96 @@ export class Regulator {
 
   private watchDevices(now: Date): void {
     const { cfg, st } = this;
-    const w = cfg.watchdog ?? {
-      offlineCycles: 3,
-      packMinVolt: 2.9,
-      packResetVolt: 3.1,
-      dailySummary: false,
-      dailySummaryTime: "08:00",
-    };
-    const need = Math.max(1, Math.round(w.offlineCycles));
+    const w = cfg.watchdog;
+    if (!w) return;
+    const nowMs = now.getTime();
+    const intervalMs = Math.max(60, w.intervalSec || 120) * 1000;
+    if (this.lastWatchAt && nowMs - this.lastWatchAt < intervalMs) return;
+    this.lastWatchAt = nowMs;
+
+    const needMin = Math.max(1, w.offlineAlarmMin ?? 10);
+    const vollSoc = w.vollSchwelle ?? 99;
+    const entladeReset = w.entladeReset ?? 90;
+    const tempWarn = w.tempWarn ?? 45;
+    const tempReset = w.tempReset ?? 30;
 
     for (let i = 0; i < cfg.devices.length; i++) {
       const ds = st.devices[i];
       const dc = cfg.devices[i];
+      const nowSec = Math.floor(nowMs / 1000);
 
+      // Offline: Zeit seit dem ersten Fehlschlag (wie der Referenz-Watchdog)
       if (!ds.available) {
-        this.failCount[i] += 1;
-        if (this.failCount[i] === need) {
-          this.notifier.send(`🔌 ${dc.label} ist nicht erreichbar (${this.failCount[i]} Zyklen)`);
-          this.stats?.addEvent(Math.floor(Date.now() / 1000), "watchdog", dc.id);
+        if (this.offlineSince[i] === 0) this.offlineSince[i] = nowMs;
+        const sinceMin = (nowMs - this.offlineSince[i]) / 60000;
+        if (!this.offlineSent[i] && sinceMin >= needMin) {
+          this.offlineSent[i] = true;
+          this.notifier.send(`❌ ${dc.label}: nicht erreichbar seit ${Math.floor(sinceMin)} min`);
+          this.stats?.addEvent(nowSec, "watchdog", dc.id);
+          this.log(`${dc.label}: nicht erreichbar seit ${Math.floor(sinceMin)} min`);
         }
         continue;
       }
-      if (this.failCount[i] >= need) {
-        this.notifier.send(`✅ ${dc.label} ist wieder erreichbar.`);
+      if (this.offlineSince[i] !== 0) {
+        if (this.offlineSent[i]) this.notifier.send(`✅ ${dc.label}: wieder erreichbar`);
+        this.offlineSince[i] = 0;
+        this.offlineSent[i] = false;
       }
-      this.failCount[i] = 0;
 
-      // Packs: Zellspannung
+      // Packs: Zellspannung und Temperatur
+      let tmax: number | null = null;
       for (const pk of ds.packs) {
-        if (pk.minVolt === null) continue;
-        const key = `${dc.id}:${pk.sn}`;
-        if (pk.minVolt < w.packMinVolt) {
-          if (!this.packLow.has(key)) {
-            this.packLow.add(key);
+        if (pk.minVolt !== null) {
+          const key = `${dc.id}:${pk.sn}`;
+          if (pk.minVolt < w.packMinVolt) {
+            if (!this.packLow.has(key)) {
+              this.packLow.add(key);
+              if (this.stateStore) {
+                this.stateStore.data.packLow[key] = true;
+                this.stateStore.save();
+              }
+              this.notifier.send(`🔋 ${dc.label}: Pack ${pk.sn || "?"} nur ${pk.minVolt.toFixed(2)} V`);
+            }
+          } else if (pk.minVolt > w.packResetVolt && this.packLow.has(key)) {
+            this.packLow.delete(key);
             if (this.stateStore) {
-              this.stateStore.data.packLow[key] = true;
+              delete this.stateStore.data.packLow[key];
               this.stateStore.save();
             }
-            this.notifier.send(`🔋 ${dc.label}: Pack ${pk.sn || "?"} nur ${pk.minVolt.toFixed(2)} V`);
-          }
-        } else if (pk.minVolt > w.packResetVolt && this.packLow.has(key)) {
-          this.packLow.delete(key);
-          if (this.stateStore) {
-            delete this.stateStore.data.packLow[key];
-            this.stateStore.save();
           }
         }
+        if (pk.temp !== null && (tmax === null || pk.temp > tmax)) tmax = pk.temp;
+      }
+      if (tmax !== null && tmax > tempWarn) {
+        if (!this.tempHigh.has(dc.id)) {
+          this.tempHigh.add(dc.id);
+          this.notifier.send(`🔥 ${dc.label}: Temp hoch: ${tmax.toFixed(1)} °C`);
+        }
+      } else if (tmax !== null && tmax < tempReset && this.tempHigh.has(dc.id)) {
+        this.tempHigh.delete(dc.id);
       }
 
-      // lastFull (Vollladung)
+      // Voll-Latch: voll ab vollSchwelle, neu bewaffnet unter entladeReset
+      if (ds.soc >= vollSoc) {
+        if (!this.vollSent.has(dc.id)) {
+          this.vollSent.add(dc.id);
+          this.notifier.send(`🔋 ${dc.label} voll (${ds.soc}%)`);
+        }
+      } else if (ds.soc < entladeReset && this.vollSent.has(dc.id)) {
+        this.vollSent.delete(dc.id);
+      }
+
+      // Heizung (Statusmeldung wie Referenz-Watchdog)
+      if (ds.heatState === 1) {
+        if (!this.heatSent.has(dc.id)) {
+          this.heatSent.add(dc.id);
+          this.notifier.send(`♨️ ${dc.label}: Heizung an`);
+        }
+      } else if (ds.heatState === 0) {
+        this.heatSent.delete(dc.id);
+      }
+
+      // lastFull (Vollladung 100 %)
       if (ds.soc >= 100) {
         const today = dateStr(now);
         const prev = this.stateStore?.data.lastFull[dc.id];
