@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/favicon-180.png">
+<title>Zendure One</title>
+<style>
+  :root { color-scheme: dark; --bg:#0e1116; --card:#171c24; --card2:#1c2330; --line:#2a3340; --fg:#e6edf3; --mut:#8b98a8; --ok:#3fb950; --warn:#e3b341; --bad:#f85149; --acc:#58a6ff; --sun:#f6c453; --bat:#60a5fa; --pv:#f6c453; --imp:#ff5c7a; --exp:#34d399; --home:#7ee787; --chg:#38bdf8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 24px 18px 40px; }
+  header { display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+  h1 { margin:0; font-size:26px; }
+  .sub { color: var(--mut); font-size:13px; }
+  .badges { display:flex; gap:8px; flex-wrap:wrap; margin: 10px 0 18px; }
+  .badge { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:5px 12px; font-size:13px; }
+  .badge.dry { color:#0b1019; background:var(--warn); border-color:transparent; font-weight:700; }
+  .badge.live { color:#0b1019; background:var(--ok); border-color:transparent; font-weight:700; }
+  .badge b { font-weight:700; }
+  .cards { display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; }
+  .dev-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
+  .dev-name { font-weight:600; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--bad); margin-right:6px; vertical-align:middle; }
+  .dot.on { background:var(--ok); }
+  .soc-row { display:flex; align-items:baseline; gap:10px; }
+  .soc { font-size:30px; font-weight:700; }
+  .soc small { font-size:14px; color:var(--mut); font-weight:400; }
+  .bar { height:8px; background:#0b0f14; border-radius:99px; overflow:hidden; margin:8px 0 10px; }
+  .bar > i { display:block; height:100%; background:var(--bat); border-radius:99px; }
+  .kv { display:flex; justify-content:space-between; font-size:13px; padding:2px 0; }
+  .kv .k { color:var(--mut); }
+  .pos { color:var(--ok); } .neg { color:var(--sun); }
+  .muted { color:var(--mut); }
+  .panel { margin-top:14px; }
+  .panel h2 { font-size:14px; margin:0 0 8px; color:var(--mut); font-weight:600; letter-spacing:.3px; text-transform:uppercase; }
+  .panel-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 8px; }
+  .panel-head h2 { margin:0; }
+  .dlbtn { background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:4px 10px; font-size:12px; cursor:pointer; }
+  .dlbtn:hover { border-color:var(--acc); color:var(--acc); }
+  pre#logbox { margin:0; background:#0b0f14; border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:12px; line-height:1.45; max-height:280px; overflow:auto; white-space:pre-wrap; color:#c9d3df; }
+  .gridrow { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+  @media (max-width:700px){ .gridrow { grid-template-columns: 1fr; } }
+  footer { margin-top:18px; color:var(--mut); font-size:12px; text-align:center; }
+  #titleToggle { cursor:pointer; user-select:none; }
+  #titleToggle:hover { opacity:.85; }
+  #belowFlow.hidden { display:none; }
+  /* Fokus-Modus (unterer Teil ausgeblendet): Flow füllt den ganzen Bildschirm (Echo Show & Co.) */
+  body.focus { overflow:hidden; height:100vh; }
+  body.focus .wrap { max-width:none; height:100vh; padding:8px 12px; display:flex; flex-direction:column; }
+  body.focus header { flex:none; margin-bottom:4px; }
+  body.focus .badges { flex:none; margin:4px 0 8px; }
+  body.focus .panel { flex:1; min-height:0; margin-top:0 !important; padding:0; display:flex; }
+  body.focus #flow { flex:1; min-height:0; width:100%; }
+
+  .cards { display:flex; flex-wrap:wrap; gap:8px; margin:4px 0 14px; }
+  .kpi { flex:1 1 auto; min-width:max-content; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:8px 11px; }
+  .kpi span { display:block; font-size:10px; text-transform:uppercase; letter-spacing:.08em; color:var(--mut); font-weight:600; margin-bottom:3px; }
+  .kpi b { font-size:17px; font-variant-numeric:tabular-nums; }
+  .kpi small { color:var(--mut); font-size:10px; margin-left:3px; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:11px; color:var(--mut); margin-top:4px; }
+  .legend i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:5px; vertical-align:middle; }
+  svg.chart { width:100%; display:block; }
+  .ptable { width:100%; border-collapse: collapse; font-size:12px; font-variant-numeric: tabular-nums; }
+  .ptable th { text-align:right; color:var(--mut); font-weight:600; font-size:10px; text-transform:uppercase; letter-spacing:.05em; padding:5px 6px; border-bottom:1px solid var(--line); }
+  .ptable th:first-child, .ptable td:first-child { text-align:left; }
+  .ptable td { text-align:right; padding:4px 6px; border-bottom:1px solid rgba(255,255,255,.05); }
+  .ptable tr:last-child td { border-bottom:0; }
+  .sel { background:#0b0f14; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:4px 8px; font:inherit; font-size:12px; }
+  .rbtn { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:50%; background:var(--acc); color:#08131f; font-weight:700; font-size:13px; line-height:1; text-decoration:none; box-shadow:0 0 0 1px rgba(88,166,255,.35); transition:transform .15s ease, box-shadow .15s ease; }
+  .rbtn:hover { transform:scale(1.08); box-shadow:0 0 0 1px rgba(88,166,255,.6), 0 0 12px rgba(88,166,255,.45); }
+  button.rbtn { border:0; cursor:pointer; padding:0; font-family:inherit; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="titleToggle" onclick="toggleBelow()" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden">Zendure One</h1>
+    <div class="sub" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span id="verline">lade …</span><span id="buildline"></span><button class="dlbtn" id="updBtn" type="button" hidden onclick="doUpdate()" title="Neue Version von GitHub laden">Update</button><button class="rbtn" id="kioskBtn" type="button" title="Kiosk-Modus (Vollbild)" aria-label="Kiosk-Modus">⛶</button><a class="rbtn" href="/setup.html" title="Konfigurator" aria-label="Konfigurator">K</a></div>
+  </header>
+
+  <div class="badges">
+    <span class="badge" id="bMode">–</span>
+    <span class="badge">Netz <b id="bGrid">–</b></span>
+    <span class="badge">PV <b id="bPv">–</b></span>
+    <span class="badge">Speicher <b id="bSoc">–</b></span>
+    <span class="badge">Sollwert <b id="bSet">–</b></span>
+  </div>
+
+  <div class="panel" style="margin-top:6px"><zo-flow id="flow"></zo-flow></div>
+
+  <div id="belowFlow">
+  <div class="gridrow panel">
+    <div class="card">
+      <h2>Regler</h2>
+      <div class="kv"><span class="k">Zyklus</span><span id="rCycle">–</span></div>
+      <div class="kv"><span class="k">Letzter Zyklus</span><span id="rAgo">–</span></div>
+      <div class="kv"><span class="k">Intervall</span><span id="rInt">–</span></div>
+      <div class="kv"><span class="k">Regelsignal (Entladen)</span><span id="rOut">–</span></div>
+      <div class="kv"><span class="k">Regelsignal (Laden)</span><span id="rChg">–</span></div>
+      <div class="kv"><span class="k">Verteilung</span><span id="rDist">–</span></div>
+    </div>
+    <div class="card">
+      <h2>Energie</h2>
+      <div class="kv"><span class="k">Netz (Bezug + / Einspeisung −)</span><span id="eGrid">–</span></div>
+      <div class="kv"><span class="k">PV gesamt</span><span id="ePv">–</span></div>
+      <div class="kv"><span class="k">Batterie entladen</span><span id="eDis">–</span></div>
+      <div class="kv"><span class="k">Batterie laden</span><span id="eChg">–</span></div>
+      <div class="kv"><span class="k">Geräte erreichbar</span><span id="eAvail">–</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Statistik · letzte 24 h</h2>
+    <div class="card">
+      <svg id="chart" viewBox="0 0 900 170" preserveAspectRatio="none" style="width:100%;height:170px;display:block"></svg>
+      <div class="sub" id="chartLegend" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px"></div>
+    </div>
+  </div>
+
+    <div class="panel">
+    <div class="panel-head">
+      <h2 id="reportToggle" style="cursor:pointer;user-select:none">Bericht <span id="reportCaret" style="font-size:12px;color:var(--mut)">▾</span></h2>
+      <label class="sub" style="margin:0">Zeitraum
+        <select id="range" class="sel" onchange="loadReport()">
+          <option value="7">7 Tage</option>
+          <option value="30" selected>30 Tage</option>
+          <option value="90">90 Tage</option>
+          <option value="365">1 Jahr</option>
+        </select>
+      </label>
+    </div>
+<div id="reportBody">
+<div class="cards" id="kpis"></div>
+
+  <div class="panel">
+    <h2>Energie pro Tag</h2>
+    <svg class="chart" id="dayChart" viewBox="0 0 900 200" preserveAspectRatio="none" style="height:200px"></svg>
+    <div class="legend">
+      <span><i style="background:var(--pv)"></i>Solar</span>
+      <span><i style="background:var(--home)"></i>Haus</span>
+      <span><i style="background:var(--imp)"></i>Netzbezug</span>
+      <span><i style="background:var(--exp)"></i>Einspeisung</span>
+      <span><i style="background:var(--bat)"></i>Batterie entladen</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Typischer Tagesverlauf (Mittel je Uhrzeit)</h2>
+    <svg class="chart" id="hourChart" viewBox="0 0 900 200" preserveAspectRatio="none" style="height:200px"></svg>
+    <div class="legend">
+      <span><i style="background:var(--pv)"></i>Solar</span>
+      <span><i style="background:var(--home)"></i>Haus</span>
+      <span><i style="background:var(--imp)"></i>Netz (Bezug +, Einspeisung −)</span>
+      <span><i style="background:var(--bat)"></i>Batterie (Entladen +, Laden −)</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Regelgüte</h2>
+    <svg class="chart" id="regelChart" viewBox="0 0 900 180" preserveAspectRatio="none" style="height:180px"></svg>
+    <div class="legend">
+      <span><i style="background:var(--ok)"></i>Anteil der Takte im ±20-W-Band um den Sollwert</span>
+      <span class="muted">· zählt nur Takte, in denen der Speicher tatsächlich regelt (15–1580 W)</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Stellbefehle je Gerät</h2>
+    <svg class="chart" id="befehlChart" viewBox="0 0 900 180" preserveAspectRatio="none" style="height:180px"></svg>
+    <div class="legend" id="befehlLegend"></div>
+    <div class="msg muted" id="befehlEmpty" style="display:none;margin-top:6px">Noch keine Stellbefehle erfasst – werden ab jetzt mitgezählt („Leistung gesetzt“).</div>
+  </div>
+
+  <div class="panel">
+    <h2>Störungen pro Tag</h2>
+    <svg class="chart" id="stoerChart" viewBox="0 0 900 180" preserveAspectRatio="none" style="height:180px"></svg>
+    <div class="legend">
+      <span><i style="background:#ff5c7a"></i>Nicht erreichbar</span>
+      <span><i style="background:#f6c453"></i>Takt übersprungen</span>
+      <span><i style="background:#a78bfa"></i>Watchdog</span>
+    </div>
+    <div class="msg muted" id="stoerEmpty" style="display:none;margin-top:6px">Keine Störungen im Zeitraum erfasst.</div>
+  </div>
+
+  <div class="panel">
+    <h2>Zyklusdauer pro Tag</h2>
+    <svg class="chart" id="zyklusChart" viewBox="0 0 900 180" preserveAspectRatio="none" style="height:180px"></svg>
+    <div class="legend">
+      <span><i style="background:#3fb950"></i>Ø Dauer</span>
+      <span><i style="background:#ff5c7a"></i>Längster Zyklus</span>
+      <span><i style="background:#8b98a8"></i>Intervall (gestrichelt)</span>
+      <span class="muted">· Dauer eines Regelzyklus inkl. Geräteabfrage</span>
+    </div>
+    <div class="msg muted" id="zyklusEmpty" style="display:none;margin-top:6px">Noch keine Zyklusdauer-Daten – wird ab jetzt bei jedem Zyklus gemessen.</div>
+  </div>
+
+  <div class="panel">
+    <h2>Tageswerte</h2>
+    <div style="overflow-x:auto">
+      <table id="dayTable" class="ptable">
+        <thead><tr>
+          <th>Datum</th><th>Solar</th><th>Haus</th><th>Bezug</th><th>Einspeisung</th>
+          <th>Batterie +</th><th>Batterie −</th><th>Autarkie</th><th>Regelgüte</th><th>Median-Abw.</th><th>SOC min–max</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="msg muted" id="emptyMsg" style="display:none;margin-top:8px">Noch keine Daten — die Statistik füllt sich, während der Dienst läuft.</div>
+  </div>
+  </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2>Log</h2>
+      <button class="dlbtn" onclick="downloadLog()" title="Log als Textdatei herunterladen">⬇ Log herunterladen</button>
+    </div>
+    <pre id="logbox"></pre>
+  </div>
+
+  <footer>Zendure One — M1 · eigener Regler, eigene Oberfläche · Werte live aus dem Gerät</footer>
+  </div>
+</div>
+
+<script src="/flow.js"></script>
+<script>
+let LOG_NEXT = 0;
+
+function toggleBelow(){
+  const el = document.getElementById('belowFlow');
+  el.classList.toggle('hidden');
+  try { localStorage.setItem('zo_below_hidden', el.classList.contains('hidden') ? '1' : '0'); } catch (e) {}
+  applyFocus();
+}
+function applyFocus(){
+  const hidden = document.getElementById('belowFlow').classList.contains('hidden');
+  document.body.classList.toggle('focus', hidden);
+  const flow = document.getElementById('flow');
+  if (flow) {
+    if (hidden) flow.setAttribute('fill', '');
+    else flow.removeAttribute('fill');
+  }
+}
+function fitFocus(){ applyFocus(); }
+try {
+  if (localStorage.getItem('zo_below_hidden') === '1') document.getElementById('belowFlow').classList.add('hidden');
+} catch (e) {}
+
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function w(v){ const n = Math.round(Number(v) || 0); return (n > 0 ? '+' : '') + n + ' W'; }
+function wPlain(v){ return Math.round(Number(v) || 0) + ' W'; }
+function ago(ts){ if (!ts) return '–'; const s = Math.max(0, Math.round((Date.now() - ts) / 1000)); return s < 2 ? 'jetzt' : s + ' s'; }
+function acLabel(m){ return m === 2 ? 'Export' : m === 1 ? 'Import/Idle' : '–'; }
+
+function render(st){
+  document.getElementById('verline').textContent = `${st.version} · ${st.name} · seit ${st.uptime_s} s · alle ${st.intervalMs/1000} s`;
+  const bm = document.getElementById('bMode');
+  if (st.dryRun) { bm.textContent = 'DRYRUN — schreibt nichts'; bm.className = 'badge dry'; }
+  else { bm.textContent = 'SCHARF'; bm.className = 'badge live'; }
+
+  document.getElementById('bGrid').textContent = st.grid.online ? wPlain(st.grid.power) : 'offline';
+  document.getElementById('bPv').textContent = wPlain(st.totals.pv);
+  document.getElementById('bSoc').textContent = st.totals.socAvg === null ? '–' : st.totals.socAvg + ' %';
+  document.getElementById('bSet').textContent = wPlain(st.setpoint);
+
+  document.getElementById('rCycle').textContent = st.cycleId;
+  document.getElementById('rAgo').textContent = ago(st.lastCycleAt);
+  document.getElementById('rInt').textContent = (st.intervalMs / 1000) + ' s';
+  document.getElementById('rOut').textContent = st.regulation.smoothedOutput === null ? '–' : wPlain(st.regulation.smoothedOutput);
+  document.getElementById('rChg').textContent = st.regulation.smoothedCharge === null ? '–' : wPlain(st.regulation.smoothedCharge);
+  document.getElementById('rDist').textContent = `Entladen ${st.regulation.dischargeMode} · Laden ${st.regulation.chargeMode}`;
+  document.getElementById('eGrid').textContent = st.grid.online ? w(st.grid.power) : '–';
+  document.getElementById('ePv').textContent = wPlain(st.totals.pv);
+  document.getElementById('eDis').textContent = wPlain(st.totals.discharge);
+  document.getElementById('eChg').textContent = wPlain(st.totals.charge);
+  document.getElementById('eAvail').textContent = `${st.totals.available} / ${st.totals.count}`;
+
+  const fl = document.getElementById('flow');
+  if (fl && fl.setState) fl.setState(st);
+}
+
+async function downloadLog(){
+  try {
+    const r = await fetch('/api/log?since=0');
+    const j = await r.json();
+    const text = (j.lines || []).join('\n') + '\n';
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    const d = new Date();
+    const p2 = (n) => String(n).padStart(2, '0');
+    a.href = URL.createObjectURL(blob);
+    a.download = `zendure-one-log-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.txt`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  } catch (e) {
+    alert('Log konnte nicht geladen werden: ' + e.message);
+  }
+}
+
+async function pollLog(){
+  try {
+    const r = await fetch('/api/log?since=' + LOG_NEXT);
+    const j = await r.json();
+    if (j.lines && j.lines.length){
+      const box = document.getElementById('logbox');
+      box.textContent += (box.textContent ? '\n' : '') + j.lines.join('\n');
+      LOG_NEXT = j.next;
+      box.scrollTop = box.scrollHeight;
+    }
+  } catch (e) { /* nächster Versuch */ }
+}
+
+// ---- Kiosk-Modus (Vollbild auf Klick) + Bildschirm-Wachhalter -----------------
+// Wie im WallPanel: Wake Lock API, sonst stummes Mini-Video im Hintergrund
+// (Silk/Alexa braucht dafür einen Tap — der Kiosk-Klick ist genau dieser Tap).
+const WAKE = { lock: null, video: null, tried: false };
+// Stummes Video nur auf dem Echo-Show/Silk-Browser (dort fehlt die Wake-Lock-API und der Bildschirm pennt ein)
+function isSilkBrowser(){
+  const ua = navigator.userAgent || '';
+  return /Silk|AFT[A-Z]|AmazonWebView|Kindle/i.test(ua);
+}
+async function wakeEnable(){
+  if (document.hidden) return;
+  if (navigator.wakeLock && typeof navigator.wakeLock.request === 'function') {
+    try {
+      if (!WAKE.lock) {
+        WAKE.lock = await navigator.wakeLock.request('screen');
+        WAKE.lock.addEventListener('release', () => { WAKE.lock = null; });
+      }
+      return;
+    } catch (e) { /* Fallback: Video */ }
+  }
+  if (!isSilkBrowser()) return; // Desktop/Handy: kein Video nötig
+  if (!WAKE.video) {
+    const v = document.createElement('video');
+    v.id = 'ScreenWakeLockVideo';
+    v.src = '/wakelock.mp4';
+    v.muted = true;
+    v.defaultMuted = true;
+    v.setAttribute('muted', '');
+    v.setAttribute('playsinline', '');
+    v.setAttribute('preload', 'auto');
+    v.loop = true;
+    v.style.display = 'none';
+    v.addEventListener('ended', () => { if (WAKE.video) WAKE.video.play().catch(() => {}); });
+    document.body.appendChild(v);
+    WAKE.video = v;
+  }
+  try { await WAKE.video.play(); } catch (e) { /* Autoplay noch gesperrt → nächster Klick */ }
+}
+function wakeDisable(){
+  if (WAKE.lock) { try { WAKE.lock.release(); } catch (e) {} WAKE.lock = null; }
+  if (WAKE.video) { try { WAKE.video.pause(); } catch (e) {} }
+}
+async function toggleKiosk(){
+  try {
+    if (!document.fullscreenElement) {
+      const el = document.documentElement;
+      if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    } else if (document.exitFullscreen) {
+      await document.exitFullscreen();
+    }
+  } catch (e) { /* egal — Wachhalter unten trotzdem versuchen */ }
+  wakeEnable();
+}
+(function initWake(){
+  const btn = document.getElementById('kioskBtn');
+  if (btn) btn.addEventListener('click', toggleKiosk);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wakeEnable(); });
+  document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) wakeEnable(); });
+  // erster Tap irgendwo aktiviert den Wachhalter (Silk verlangt eine Geste)
+  const once = () => { wakeEnable(); document.removeEventListener('pointerdown', once, true); };
+  document.addEventListener('pointerdown', once, true);
+  wakeEnable();
+})();
+
+function connect(){
+  const usePoll = location.search.includes('poll=1');
+  if (!usePoll && typeof EventSource !== 'undefined'){
+    const es = new EventSource('/api/events');
+    es.onmessage = (ev) => { try { render(JSON.parse(ev.data)); } catch(e){} };
+    es.onerror = () => { /* EventSource reconnectet selbst */ };
+  } else {
+    const tick = async () => { try { render(await (await fetch('/api/state')).json()); } catch(e){} };
+    tick();
+    setInterval(tick, 2000);
+  }
+}
+
+
+let STATS_TIMER = null;
+async function loadStats(){
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    const r = await fetch(`/api/stats?from=${now - 86400}&to=${now}&bucket=900`);
+    const j = await r.json();
+    if (j.ok) drawChart(j.buckets || []);
+  } catch (e) { /* nächster Versuch */ }
+}
+function drawChart(bs){
+  const svg = document.getElementById('chart');
+  if (!svg) return;
+  if (!bs.length){
+    svg.innerHTML = '<text x="10" y="24" fill="#8b98a8" font-size="12">noch keine Statistikdaten</text>';
+    return;
+  }
+  const W = 900, H = 170, padL = 56, padR = 10, padT = 10, padB = 22;
+  const dataMax = Math.max(200, ...bs.map(b => Math.max(b.pv, b.dis, Math.abs(b.grid))));
+  // runde Skala: Schritt aus 1/2/5 × 10^n
+  const rawStep = dataMax / 5;
+  const exp = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const f = rawStep / exp;
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * exp;
+  const max = Math.ceil(dataMax / step) * step;
+  const x = i => padL + (i / Math.max(1, bs.length - 1)) * (W - padL - padR);
+  const y = v => H - padB - (Math.max(0, Math.min(max, v)) / max) * (H - padT - padB);
+  const line = fn => bs.map((b, i) => `${x(i).toFixed(1)},${y(fn(b)).toFixed(1)}`).join(' ');
+  let out = '';
+  // Y-Skala + Gitter
+  for (let v = 0; v <= max + 1e-9; v += step) {
+    const yy = y(v);
+    out += `<line x1="${padL}" x2="${W - padR}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="rgba(255,255,255,${v === 0 ? '.18' : '.06'})" stroke-width="1"/>`;
+    const lbl = (v >= 10000 ? (v / 1000).toFixed(1).replace('.', ',') + 'k' : String(Math.round(v))) + (v === max ? ' W' : '');
+    out += `<text x="${padL - 6}" y="${(yy + 3.5).toFixed(1)}" fill="#8b98a8" font-size="10" text-anchor="end">${lbl}</text>`;
+  }
+  // X-Achse: Uhrzeiten (bis 6 Labels)
+  const nX = Math.min(6, bs.length);
+  const xi = new Set();
+  for (let k = 0; k < nX; k++) xi.add(Math.round(k * (bs.length - 1) / Math.max(1, nX - 1)));
+  for (const i of xi) {
+    const d = new Date(bs[i].ts * 1000);
+    const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    out += `<text x="${x(i).toFixed(1)}" y="${H - 5}" fill="#8b98a8" font-size="9" text-anchor="${i === 0 ? 'start' : i === bs.length - 1 ? 'end' : 'middle'}">${hm}</text>`;
+  }
+  out +=
+    `<polyline fill="none" stroke="#f6c453" stroke-width="1.8" points="${line(b => b.pv)}"/>` +
+    `<polyline fill="none" stroke="#ff5c7a" stroke-width="1.4" points="${line(b => Math.abs(b.grid))}"/>` +
+    `<polyline fill="none" stroke="#60a5fa" stroke-width="1.6" points="${line(b => b.dis)}"/>`;
+  svg.innerHTML = out;
+  const lg = document.getElementById('chartLegend');
+  if (lg) lg.innerHTML =
+    `<span><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#f6c453;margin-right:5px"></i>PV</span>` +
+    `<span><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff5c7a;margin-right:5px"></i>Netz (Betrag)</span>` +
+    `<span><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#60a5fa;margin-right:5px"></i>Batterie-Entladen</span>`;
+}
+
+function fmtR(v, d = 1) { return v === null || v === undefined || isNaN(v) ? '—' : Number(v).toFixed(d).replace('.', ','); }
+function pctR(v) { return v === null || v === undefined ? '—' : Math.round(v) + ' %'; }
+
+// ---- Build-Anzeige (lokal vs. GitHub-Repo) + Update-Knopf ------------------
+async function loadUpdate(force) {
+  try {
+    const r = await fetch('/api/update' + (force ? '?force=1' : ''));
+    const j = await r.json();
+    if (!j.ok) return;
+    const loc = j.local || {};
+    const rem = j.remote || null;
+    const bl = document.getElementById('buildline');
+    if (bl) {
+      const localTxt = `Build ${loc.version || '?'}${loc.commit ? ' · ' + loc.commit : ''}`;
+      const repoA = document.createElement('a');
+      repoA.href = j.repo || 'https://github.com/3IUN/zendure-one';
+      repoA.target = '_blank';
+      repoA.rel = 'noopener';
+      repoA.style.color = 'inherit';
+      repoA.textContent = rem ? `Repo ${rem.version && rem.version !== '?' ? rem.version + ' · ' : ''}${rem.commit || '—'}` : 'Repo —';
+      bl.textContent = localTxt + ' · ';
+      bl.appendChild(repoA);
+    }
+    const btn = document.getElementById('updBtn');
+    if (btn) {
+      if (j.updateAvailable) {
+        btn.hidden = false;
+        btn.textContent = '⬇ Update ' + (rem && (rem.commit || rem.version) ? (rem.commit || rem.version) : 'verfügbar');
+        btn.title = 'Neue Version auf GitHub' + (rem && rem.date ? ' (' + new Date(rem.date).toLocaleString('de-DE') + ')' : '');
+      } else {
+        btn.hidden = true;
+      }
+    }
+  } catch (e) { /* nächster Versuch */ }
+}
+async function doUpdate() {
+  const btn = document.getElementById('updBtn');
+  if (!btn || btn.disabled) return;
+  if (!confirm('Update von GitHub laden und den Dienst neu starten?')) return;
+  btn.disabled = true;
+  btn.textContent = 'Update läuft …';
+  try {
+    const r = await fetch('/api/app/update', { method: 'POST' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || ('Fehler ' + r.status));
+    if (j.changed) {
+      btn.textContent = 'Neustart …';
+      setTimeout(() => location.reload(), 5000);
+    } else {
+      btn.textContent = 'aktuell';
+      setTimeout(() => loadUpdate(true), 1500);
+    }
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = 'Update fehlgeschlagen';
+    setTimeout(() => { btn.textContent = '⬇ Update'; }, 4000);
+    alert('Update fehlgeschlagen: ' + (e && e.message ? e.message : e));
+  }
+}
+
+let LAST = null;
+async function loadReport() {
+  const days = Number(document.getElementById('range').value) || 30;
+  try {
+    const r = await fetch('/api/report?days=' + days);
+    const j = await r.json();
+    LAST = j;
+    renderReport(j);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function renderReport(j) {
+  const t = j.totals || {};
+  const rdays = (j.days || []).filter(d => d.regel_im_band_pct !== null && d.regel_im_band_pct !== undefined);
+  const avgRegel = rdays.length ? rdays.reduce((a, d) => a + Number(d.regel_im_band_pct), 0) / rdays.length : null;
+  document.getElementById('kpis').innerHTML = `
+    <div class="kpi"><span>Solar</span><b>${fmtR(t.pv_kwh)}</b><small>kWh</small></div>
+    <div class="kpi"><span>Haus</span><b>${fmtR(t.home_kwh)}</b><small>kWh</small></div>
+    <div class="kpi"><span>Netzbezug</span><b>${fmtR(t.grid_import_kwh)}</b><small>kWh</small></div>
+    <div class="kpi"><span>Einspeisung</span><b>${fmtR(t.grid_export_kwh)}</b><small>kWh</small></div>
+    <div class="kpi"><span>Batterie geladen</span><b>${fmtR(t.charge_kwh)}</b><small>kWh</small></div>
+    <div class="kpi"><span>Batterie entladen</span><b>${fmtR(t.discharge_kwh)}</b><small>kWh</small></div>
+    <div class="kpi"><span>Autarkie</span><b>${pctR(t.autarky_pct)}</b></div>
+    <div class="kpi"><span>Regelgüte</span><b>${pctR(avgRegel)}</b><small>im ±20 W</small></div>`;
+  drawRegel(j.days || []);
+  drawDays(j.days || []);
+  drawHours(j.hourly || []);
+  drawBefehl(j);
+  drawStoer(j);
+  drawZyklus(j);
+  drawTable(j.days || []);
+}
+
+function drawDayLines(svgId, days, series, opts) {
+  opts = opts || {};
+  const svg = document.getElementById(svgId);
+  if (!svg) return;
+  const W = 900, H = 180, padL = 44, padR = 8, padT = 10, padB = 22;
+  const n = days.length;
+  if (!n) { svg.innerHTML = ''; return; }
+  let dataMax = 0;
+  for (const s of series) for (const v of s.values) if (v !== null && v !== undefined && isFinite(v)) dataMax = Math.max(dataMax, Number(v));
+  if (opts.minMax) dataMax = Math.max(dataMax, opts.minMax);
+  const niceStep = (raw) => {
+    const e = Math.pow(10, Math.floor(Math.log10(Math.max(1e-9, raw))));
+    const f = raw / e;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e;
+  };
+  let yStep = niceStep(Math.max(opts.intFmt ? 1 : 0.001, dataMax / 5));
+  if (opts.intFmt) yStep = Math.max(1, Math.ceil(yStep));
+  const max = Math.max(yStep, Math.ceil(dataMax / yStep) * yStep);
+  const y = v => H - padB - (Math.max(0, Math.min(max, v)) / max) * (H - padT - padB);
+  const x = i => padL + (n === 1 ? (W - padL - padR) / 2 : (i / (n - 1)) * (W - padL - padR));
+  let out = '';
+  for (let val = 0; val <= max + 1e-9; val += yStep) {
+    const yy = y(val);
+    out += `<line x1="${padL}" x2="${W - padR}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="rgba(255,255,255,.06)" stroke-width="1"/>`;
+    out += `<text x="${padL - 5}" y="${(yy + 3).toFixed(1)}" fill="#8b98a8" font-size="10" text-anchor="end">${opts.intFmt ? Math.round(val) : val.toFixed(1)}</text>`;
+  }
+  const step = Math.max(1, Math.ceil(n / 10));
+  days.forEach((d, i) => {
+    if (i % step === 0) out += `<text x="${x(i).toFixed(1)}" y="${H - 6}" fill="#8b98a8" font-size="9" text-anchor="middle">${esc(d.date.slice(8, 10) + '.' + d.date.slice(5, 7))}</text>`;
+  });
+  for (const s of series) {
+    const segs = [];
+    let pts = [];
+    for (let i = 0; i < n; i++) {
+      const v = s.values[i];
+      if (v === null || v === undefined || !isFinite(v)) { if (pts.length) { segs.push(pts); pts = []; } continue; }
+      pts.push([x(i), y(Number(v))]);
+    }
+    if (pts.length) segs.push(pts);
+    for (const seg of segs) {
+      if (seg.length === 1) {
+        out += `<circle cx="${seg[0][0].toFixed(1)}" cy="${seg[0][1].toFixed(1)}" r="2.5" fill="${s.color}"/>`;
+        continue;
+      }
+      out += `<polyline points="${seg.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}" fill="none" stroke="${s.color}" stroke-width="1.8" stroke-linejoin="round"${s.dashed ? ' stroke-dasharray="5 4"' : ''}/>`;
+      if (!s.dashed && n <= 45) for (const p of seg) out += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.2" fill="${s.color}"/>`;
+    }
+  }
+  svg.innerHTML = out;
+}
+
+function drawBefehl(j) {
+  const days = j.days || [];
+  const devs = j.devices || [];
+  const colors = ['#22d3ee', '#60a5fa', '#a78bfa', '#f6c453', '#7ee787', '#ff5c7a'];
+  let any = false;
+  const series = devs.map((dv, i) => ({
+    name: dv.label || dv.id,
+    color: colors[i % colors.length],
+    values: days.map(d => {
+      const v = d.stellbefehle ? Number(d.stellbefehle[dv.id] || 0) : 0;
+      if (v) any = true;
+      return v;
+    }),
+  }));
+  drawDayLines('befehlChart', days, series, { intFmt: true });
+  const lg = document.getElementById('befehlLegend');
+  if (lg) lg.innerHTML = series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
+  const em = document.getElementById('befehlEmpty');
+  if (em) em.style.display = any ? 'none' : 'block';
+}
+
+function drawStoer(j) {
+  const days = j.days || [];
+  const pick = (k) => days.map(d => (d.stoerungen ? Number(d.stoerungen[k] || 0) : 0));
+  const ser = [
+    { name: 'Nicht erreichbar', color: '#ff5c7a', values: pick('nicht_erreichbar') },
+    { name: 'Takt übersprungen', color: '#f6c453', values: pick('takt_uebersprungen') },
+    { name: 'Watchdog', color: '#a78bfa', values: pick('watchdog') },
+  ];
+  const total = ser.reduce((a, s) => a + s.values.reduce((x, y) => x + y, 0), 0);
+  drawDayLines('stoerChart', days, ser, { intFmt: true });
+  const em = document.getElementById('stoerEmpty');
+  if (em) em.style.display = total > 0 ? 'none' : 'block';
+}
+
+function drawZyklus(j) {
+  const days = j.days || [];
+  const any = days.some(d => d.zyklus_avg_ms !== null && d.zyklus_avg_ms !== undefined);
+  const ser = [
+    { name: 'Ø', color: '#3fb950', values: days.map(d => d.zyklus_avg_ms ?? null) },
+    { name: 'max', color: '#ff5c7a', values: days.map(d => d.zyklus_max_ms ?? null) },
+  ];
+  if (j.intervalMs) ser.push({ name: 'Intervall', color: '#8b98a8', dashed: true, values: days.map(() => j.intervalMs) });
+  drawDayLines('zyklusChart', days, ser, { intFmt: true, minMax: j.intervalMs || 0 });
+  const em = document.getElementById('zyklusEmpty');
+  if (em) em.style.display = any ? 'none' : 'block';
+}
+
+function drawDays(days) {
+  const svg = document.getElementById('dayChart');
+  const W = 900, H = 200, padL = 44, padR = 6, padT = 8, padB = 22;
+  if (!days.length) { svg.innerHTML = ''; return; }
+  const max = Math.max(1, ...days.map(d => Math.max(d.pv_kwh, d.home_kwh, d.grid_import_kwh, d.grid_export_kwh, d.discharge_kwh)));
+  const n = days.length;
+  const slot = (W - padL - padR) / n;
+  const bw = Math.max(2, Math.min(10, slot / 5 - 1));
+  const y = v => H - padB - (v / max) * (H - padT - padB);
+  let out = '';
+  // Y-Achse
+  for (let g = 0; g <= 4; g++) {
+    const val = max * g / 4, yy = y(val);
+    out += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" stroke="rgba(255,255,255,.06)" stroke-width="1"/>`;
+    out += `<text x="${padL - 5}" y="${yy + 3}" fill="#8b98a8" font-size="10" text-anchor="end">${val.toFixed(1)}</text>`;
+  }
+  const cols = [['pv_kwh', '#f6c453'], ['home_kwh', '#7ee787'], ['grid_import_kwh', '#ff5c7a'], ['grid_export_kwh', '#34d399'], ['discharge_kwh', '#60a5fa']];
+  days.forEach((d, i) => {
+    const x0 = padL + i * slot;
+    cols.forEach(([key, color], k) => {
+      const v = d[key] || 0;
+      if (v <= 0) return;
+      const bx = x0 + 1 + k * (bw + 1);
+      out += `<rect x="${bx.toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, H - padB - y(v)).toFixed(1)}" fill="${color}" rx="1"/>`;
+    });
+    if (i % Math.max(1, Math.ceil(n / 10)) === 0) {
+      out += `<text x="${(x0 + slot / 2).toFixed(1)}" y="${H - 6}" fill="#8b98a8" font-size="9" text-anchor="middle">${esc(d.date.slice(8, 10) + '.' + d.date.slice(5, 7))}</text>`;
+    }
+  });
+  svg.innerHTML = out;
+}
+
+function drawHours(hs) {
+  const svg = document.getElementById('hourChart');
+  const W = 900, H = 200, padL = 44, padR = 6, padT = 8, padB = 22;
+  if (!hs.length || !hs.some(h => h.n > 0)) { svg.innerHTML = '<text x="44" y="24" fill="#8b98a8" font-size="11">noch keine Daten</text>'; return; }
+  const vals = hs.flatMap(h => [h.pv, h.home, h.grid, h.discharge, -h.charge]);
+  let max = Math.max(1, ...vals), min = Math.min(0, ...vals);
+  const y = v => H - padB - ((v - min) / (max - min || 1)) * (H - padT - padB);
+  const x = h => padL + (h / 23) * (W - padL - padR);
+  let out = '';
+  for (let g = 0; g <= 4; g++) {
+    const val = min + (max - min) * g / 4, yy = y(val);
+    out += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" stroke="rgba(255,255,255,.06)" stroke-width="1"/>`;
+    out += `<text x="${padL - 5}" y="${yy + 3}" fill="#8b98a8" font-size="10" text-anchor="end">${Math.round(val)}</text>`;
+  }
+  out += `<line x1="${padL}" x2="${W - padR}" y1="${y(0)}" y2="${y(0)}" stroke="rgba(255,255,255,.18)" stroke-dasharray="3 3" stroke-width="1"/>`;
+  for (let h = 0; h < 24; h += 3) {
+    out += `<text x="${x(h).toFixed(1)}" y="${H - 6}" fill="#8b98a8" font-size="9" text-anchor="middle">${h}:00</text>`;
+  }
+  const series = [[h => h.pv, '#f6c453'], [h => h.home, '#7ee787'], [h => h.grid, '#ff5c7a'], [h => (h.discharge - h.charge), '#60a5fa']];
+  for (const [fn, color] of series) {
+    const pts = hs.map(h => `${x(h.hour).toFixed(1)},${y(fn(h)).toFixed(1)}`).join(' ');
+    out += `<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/>`;
+  }
+  svg.innerHTML = out;
+}
+
+function drawRegel(days) {
+  const svg = document.getElementById('regelChart');
+  const data = days.filter(d => d.regel_im_band_pct !== null && d.regel_im_band_pct !== undefined);
+  if (!data.length) {
+    svg.innerHTML = '<text x="30" y="26" fill="#8b98a8" font-size="11">Noch keine Regelgüte-Daten (Takte mit aktivem Speicher seit dem Update)</text>';
+    return;
+  }
+  const W = 900, H = 180, padL = 40, padR = 6, padT = 8, padB = 22;
+  const n = data.length;
+  const slot = (W - padL - padR) / n;
+  const bw = Math.max(3, Math.min(14, slot - 2));
+  const y = v => H - padB - (v / 100) * (H - padT - padB);
+  let out = '';
+  for (let g = 0; g <= 4; g++) {
+    const val = 100 * g / 4, yy = y(val);
+    out += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" stroke="rgba(255,255,255,.06)" stroke-width="1"/>`;
+    out += `<text x="${padL - 5}" y="${yy + 3}" fill="#8b98a8" font-size="10" text-anchor="end">${val}</text>`;
+  }
+  data.forEach((d, i) => {
+    const x0 = padL + i * slot + (slot - bw) / 2;
+    const v = Math.max(0, Math.min(100, Number(d.regel_im_band_pct)));
+    out += `<rect x="${x0.toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - padB - y(v)).toFixed(1)}" fill="#3fb950" rx="2" opacity="0.85"/>`;
+    if (i % Math.max(1, Math.ceil(n / 10)) === 0) {
+      out += `<text x="${(x0 + bw / 2).toFixed(1)}" y="${H - 6}" fill="#8b98a8" font-size="9" text-anchor="middle">${esc(d.date.slice(8, 10) + '.' + d.date.slice(5, 7))}</text>`;
+    }
+  });
+  svg.innerHTML = out;
+}
+
+function drawTable(days) {
+  const tb = document.querySelector('#dayTable tbody');
+  if (!days.length) {
+    tb.innerHTML = '';
+    document.getElementById('emptyMsg').style.display = 'block';
+    return;
+  }
+  document.getElementById('emptyMsg').style.display = 'none';
+  tb.innerHTML = days.slice().reverse().map(d => `
+    <tr>
+      <td>${esc(d.date.slice(8, 10) + '.' + d.date.slice(5, 7) + '.')}</td>
+      <td>${fmtR(d.pv_kwh, 2)}</td>
+      <td>${fmtR(d.home_kwh, 2)}</td>
+      <td>${fmtR(d.grid_import_kwh, 2)}</td>
+      <td>${fmtR(d.grid_export_kwh, 2)}</td>
+      <td>${fmtR(d.discharge_kwh, 2)}</td>
+      <td>${fmtR(d.charge_kwh, 2)}</td>
+      <td>${pctR(d.autarky_pct)}</td>
+      <td>${d.regel_im_band_pct === null || d.regel_im_band_pct === undefined ? '—' : Math.round(d.regel_im_band_pct) + ' %'}</td>
+      <td>${d.regel_median_abw_w === null || d.regel_median_abw_w === undefined ? '—' : fmtR(d.regel_median_abw_w, 0) + ' W'}</td>
+      <td>${d.soc_min === null ? '—' : Math.round(d.soc_min) + '–' + Math.round(d.soc_max) + ' %'}</td>
+    </tr>`).join('');
+}
+
+// Bericht ein-/ausklappen, Zustand merken
+(function(){
+  const body = document.getElementById('reportBody');
+  const caret = document.getElementById('reportCaret');
+  const btn = document.getElementById('reportToggle');
+  if (!body || !btn) return;
+  const apply = (open) => {
+    body.style.display = open ? '' : 'none';
+    if (caret) caret.textContent = open ? '▾' : '▸';
+  };
+  let open = true;
+  try { const st = localStorage.getItem('zo_report_open'); if (st === '0') open = false; } catch(e){}
+  apply(open);
+  btn.addEventListener('click', () => {
+    open = !open;
+    apply(open);
+    try { localStorage.setItem('zo_report_open', open ? '1' : '0'); } catch(e){}
+  });
+})();
+
+loadReport();
+setInterval(loadReport, 60000);
+
+applyFocus();
+window.addEventListener('resize', () => fitFocus());
+try {
+  const wrapEl = document.querySelector('.wrap');
+  if (wrapEl && typeof ResizeObserver !== 'undefined') new ResizeObserver(() => fitFocus()).observe(wrapEl);
+} catch (e) {}
+
+loadStats();
+setInterval(loadStats, 60000);
+loadUpdate();
+setInterval(() => loadUpdate(), 30 * 60000);
+connect();
+pollLog();
+setInterval(pollLog, 1500);
+setInterval(() => { const el = document.getElementById('rAgo'); if (el) el.textContent = el.textContent; }, 1000);
+</script>
+</body>
+</html>

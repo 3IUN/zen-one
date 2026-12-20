@@ -1,0 +1,46 @@
+{
+  "port": 8080,
+  "dryRun": true,
+  "grid": {
+    "type": "shelly3em",
+    "ip": "<SMARTMETER-IP>",
+    "emId": 0
+  },
+  "devices": [
+    {
+      "id": "speicher-1",
+      "label": "Speicher 1",
+      "ip": "<SOLARFLOW-IP>",
+      "minSoc": 10,
+      "maxSoc": 100,
+      "dischargeAllowed": true,
+      "reverse": true,
+      "maxInputPower": 2400,
+      "maxOutput": 2400,
+      "inputLimit": 0,
+      "gridOffMode": 0
+    }
+  ],
+  "regulation": {
+    "intervalMs": 4000,
+    "setpoint": 0,
+    "hysteresis": 12,
+    "dampingFactor": 0.65,
+    "jumpFactor": 0.9,
+    "discharge": { "concentrateBelow": 600, "spreadAbove": 800 },
+    "charge": { "concentrateBelow": 600, "spreadAbove": 800 },
+    "concentrateHoldMinutes": 3,
+    "rebalance": { "socMargin": 6 },
+    "dischargeStartupPower": 40,
+    "dischargeStopPower": 30,
+    "reverseStartupPower": 40,
+    "reverseStopPower": 30,
+    "gridReverseMode": "dynamic",
+    "chargeResetMargin": 10,
+    "dischargeResetMargin": 3,
+    "dischargeFixed": 0,
+    "directionChangeHoldCycles": 4,
+    "standbySmartModeZero": false,
+    "idleSkip": { "enabled": true, "cyclesUnchanged": 4, "maxSkipSeconds": 44 }
+  }
+}

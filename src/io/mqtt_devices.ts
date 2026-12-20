@@ -1,0 +1,531 @@
+// MQTT-Geräte (Hyper, Hub, AIO, Ace, SolarFlow über MQTT) — Port der
+// Befehlsübersetzung aus dem Zendure-MQTT-Add-on (MIT), ohne paho-Abhängigkeit.
+//
+// Topics (wie bei Zendure):
+//   eingehend:  /<prodkey>/<deviceId>/properties/report   (+ energy, register, time-sync …)
+//   ausgehend:  iot/<prodkey>/<deviceId>/properties/write
+//               iot/<prodkey>/<deviceId>/function/invoke
+//               iot/<prodkey>/<deviceId>/register/replay, time-sync/reply …
+
+import type { BrokerConfig, DeviceConfig } from "../core/types.ts";
+import { parseDeviceReport, type DeviceReport } from "./device_http.ts";
+import { MqttClient } from "./mqtt_client.ts";
+
+export const PROD_KIND: Record<string, string> = {
+  gda3tb: "hyper",
+  b3dxda: "hyper",
+  ja72u0: "hyper",
+  "73bktv": "hub",
+  a8yh63: "hub",
+  ywf7hv: "aio",
+  "8bm93h": "ace",
+};
+
+export function deviceKind(dc: Pick<DeviceConfig, "kind" | "prodkey">): string {
+  const k = String(dc.kind || "").trim().toLowerCase();
+  if (k) return k;
+  const pk = String(dc.prodkey || "").trim().toLowerCase();
+  if (pk && PROD_KIND[pk]) return PROD_KIND[pk];
+  return "solarflow";
+}
+
+interface MqttDeviceState {
+  sn: string;
+  props: Record<string, unknown>;
+  ts: number;
+}
+
+export interface MqttHubOptions {
+  /** aktuelle Broker-Config (darf sich zur Laufzeit ändern) */
+  broker: () => BrokerConfig;
+  /** aktuelle Geräte-Config */
+  devices: () => DeviceConfig[];
+  dryRun: () => boolean;
+  log: (msg: string) => void;
+  /** Nur für Tests: eigener Publish-Weg */
+  publish?: (topic: string, payload: string) => boolean;
+  connected?: () => boolean;
+  /** Report älter als das gilt als offline (ms) */
+  staleMs?: number;
+  /** ACE-Standalone: Mindestabstand zwischen inputLimit-Writes (ms) */
+  aceWriteIntervalMs?: number;
+}
+
+function keyOf(prod: string, dev: string): string {
+  return `${String(prod).trim().toLowerCase()}/${String(dev).trim()}`;
+}
+
+function zoneOffsetString(now: Date): string {
+  const min = -now.getTimezoneOffset();
+  const sign = min >= 0 ? "+" : "-";
+  const a = Math.abs(min);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${sign}${p(Math.floor(a / 60))}:${p(a % 60)}`;
+}
+
+export class MqttHub {
+  private opts: MqttHubOptions;
+  private client: MqttClient | null = null;
+  private states = new Map<string, MqttDeviceState>();
+  private msgSeq = 0;
+  private lastMsgId = new Map<string, number>();
+  private autoModelAt = new Map<string, number>();
+  private hemsUp = new Map<string, boolean>();
+  private ace = new Map<string, { lastTarget: number | null; lastAt: number; pending: number | null; timer: ReturnType<typeof setTimeout> | null }>();
+  private cfgTimer: ReturnType<typeof setInterval> | null = null;
+  private brokerKey = "";
+  private started = false;
+
+  constructor(opts: MqttHubOptions) {
+    this.opts = opts;
+  }
+
+  get connected(): boolean {
+    if (this.opts.connected) return this.opts.connected();
+    return !!this.client?.isConnected;
+  }
+
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    this.applyBroker();
+    // Broker-Änderungen aus dem Konfigurator übernehmen
+    this.cfgTimer = setInterval(() => this.applyBroker(), 5000);
+    this.cfgTimer.unref?.();
+  }
+
+  stop(): void {
+    this.started = false;
+    if (this.cfgTimer) clearInterval(this.cfgTimer);
+    this.cfgTimer = null;
+    this.client?.stop();
+    this.client = null;
+    for (const a of this.ace.values()) if (a.timer) clearTimeout(a.timer);
+    this.ace.clear();
+  }
+
+  private applyBroker(): void {
+    if (this.opts.publish) return; // Testmodus: kein echter Client
+    const b = this.opts.broker() || { host: "", port: 1883, user: "", password: "" };
+    const key = JSON.stringify([b.host, b.port, b.user, b.password]);
+    if (key === this.brokerKey) return;
+    this.brokerKey = key;
+    if (this.client) {
+      this.client.stop();
+      this.client = null;
+    }
+    if (!b.host) return;
+    this.opts.log(`MQTT verbinde ${b.host}:${b.port} …`);
+    const c = new MqttClient({
+      host: b.host,
+      port: b.port,
+      username: b.user || undefined,
+      password: b.password || undefined,
+      clientId: `zendure-one-${Math.random().toString(16).slice(2, 6)}`,
+    });
+    c.on("connect", () => {
+      this.opts.log("MQTT verbunden");
+      c.subscribe("#");
+    });
+    c.on("close", () => this.opts.log("MQTT getrennt — Reconnect läuft"));
+    c.on("error", (e: unknown) => this.opts.log(`MQTT Fehler: ${e instanceof Error ? e.message : String(e)}`));
+    c.on("message", (topic: string, payload: string) => {
+      try {
+        this.handleMessage(topic, payload);
+      } catch (e) {
+        this.opts.log(`MQTT Nachricht Fehler (${topic}): ${e instanceof Error ? e.message : String(e)}`);
+      }
+    });
+    this.client = c;
+    c.start();
+  }
+
+  private publish(topic: string, payload: string): boolean {
+    if (this.opts.publish) return this.opts.publish(topic, payload);
+    try {
+      this.client?.publish(topic, payload);
+      return true;
+    } catch (e) {
+      this.opts.log(`MQTT publish ${topic}: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+  }
+
+  private topic(dc: DeviceConfig, tail: string): string {
+    return `iot/${dc.prodkey || ""}/${dc.deviceId || ""}/${tail}`;
+  }
+
+  private publishCmd(dc: DeviceConfig, tail: string, command: Record<string, unknown>): boolean {
+    if (!this.connected) throw new Error("MQTT nicht verbunden");
+    this.msgSeq += 1;
+    const msgId = this.msgSeq;
+    const body = { ...command, messageId: msgId, timestamp: Math.floor(Date.now() / 1000), deviceId: dc.deviceId || "" };
+    const ok = this.publish(this.topic(dc, tail), JSON.stringify(body));
+    if (ok) this.lastMsgId.set(dc.id, msgId);
+    return ok;
+  }
+
+  private publishRaw(dc: DeviceConfig, tail: string, obj: Record<string, unknown>): boolean {
+    return this.publish(this.topic(dc, tail), JSON.stringify(obj));
+  }
+
+  // ---- eingehende Nachrichten ---------------------------------------------
+
+  /** Verarbeitet eine eingehende MQTT-Nachricht (public für Tests). */
+  handleMessage(topic: string, payloadStr: string): void {
+    const parts = topic.replace(/^\/+/, "").split("/");
+    if (parts.length < 3) return;
+    const prod = parts[0];
+    const dev = parts[1];
+    const sub = parts.slice(2).join("/");
+    const allowed = [
+      "properties/report",
+      "properties/read/reply",
+      "properties/energy",
+      "register",
+      "time-sync",
+      "function/invoke/reply",
+    ];
+    if (!allowed.includes(sub)) return;
+
+    let payload: any;
+    try {
+      payload = JSON.parse(payloadStr);
+    } catch {
+      return;
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
+
+    const key = keyOf(prod, dev);
+    // Gerät nur anlegen, wenn es konfiguriert ist (oder Topic zu einem bekannten Gerät passt)
+    const dc = this.findDevice(prod, dev);
+
+    if (sub === "register") {
+      if (!dc) return;
+      const tok = payload?.params?.token;
+      this.publishRaw(dc, "register/replay", {
+        token: tok,
+        result: 0,
+        params: { result: 0, token: tok, userId: this.userId() },
+      });
+      this.opts.log(`${dc.label}: register beantwortet`);
+      return;
+    }
+    if (sub === "time-sync") {
+      if (!dc) return;
+      this.publishRaw(dc, "time-sync/reply", {
+        zoneOffset: zoneOffsetString(new Date()),
+        timestamp: Math.floor(Date.now() / 1000),
+        userId: this.userId(),
+        messageId: payload.messageId ?? "none",
+      });
+      return;
+    }
+    if (sub === "function/invoke/reply") {
+      if (dc && payload.messageId === this.lastMsgId.get(dc.id)) {
+        this.opts.log(`${dc.label}: Befehl bestätigt (messageId ${payload.messageId})`);
+      }
+      return;
+    }
+    if (!dc) return;
+
+    let st = this.states.get(key);
+    if (!st) {
+      st = { sn: "", props: {}, ts: 0 };
+      this.states.set(key, st);
+    }
+
+    if (sub === "properties/energy") {
+      const pe = (payload.properties || {}) as Record<string, unknown>;
+      if (pe.chargePower !== undefined) st.props.gridInputPower = pe.chargePower;
+      if (pe.outputPower !== undefined) st.props.outputHomePower = pe.outputPower;
+      st.ts = Date.now();
+      return;
+    }
+
+    const props = payload.properties;
+    if (!props || typeof props !== "object") return;
+    st.props = { ...st.props, ...(props as Record<string, unknown>) };
+    if (payload.sn) st.sn = String(payload.sn);
+    st.ts = Date.now();
+
+    // Hyper: Geräteautomatik (autoModel != 0) überstimmt die Grenzen → auf 0 setzen
+    if (deviceKind(dc) === "hyper" && Number((props as any).autoModel || 0) !== 0) {
+      const last = this.autoModelAt.get(key) ?? 0;
+      if (Date.now() - last > 60000) {
+        this.autoModelAt.set(key, Date.now());
+        if (this.opts.dryRun()) {
+          this.opts.log(`[DRYRUN] ${dc.label}: autoModel wäre 0 (war ${(props as any).autoModel}) — nicht gesendet`);
+        } else {
+          try {
+            this.publishCmd(dc, "properties/write", { properties: { autoModel: 0 } });
+            this.opts.log(`${dc.label}: autoModel war ${(props as any).autoModel} → auf 0 gesetzt`);
+          } catch (e) {
+            this.opts.log(`${dc.label}: autoModel nicht gesetzt (${e instanceof Error ? e.message : String(e)})`);
+          }
+        }
+      }
+    }
+  }
+
+  private findDevice(prod: string, dev: string): DeviceConfig | undefined {
+    const p = prod.toLowerCase();
+    return this.opts.devices().find((d) => {
+      if (d.transport !== "mqtt") return false;
+      if (String(d.deviceId || "") !== dev) return false;
+      return String(d.prodkey || "").toLowerCase() === p;
+    });
+  }
+
+  private userId(): number {
+    const v = Number((this.opts.broker() as any)?.userId ?? 38555);
+    return Number.isFinite(v) ? v : 38555;
+  }
+
+  // ---- Lesen (Report aus dem Zustandscache) --------------------------------
+
+  read(dc: DeviceConfig): DeviceReport {
+    const st = this.states.get(keyOf(dc.prodkey || "", dc.deviceId || ""));
+    const staleMs = this.opts.staleMs ?? 90000;
+    if (!st) throw new Error("kein MQTT-Report empfangen");
+    if (Date.now() - st.ts > staleMs) throw new Error(`MQTT-Report zu alt (${Math.round((Date.now() - st.ts) / 1000)} s)`);
+    const fallback = dc.sn || dc.deviceId || null;
+    return parseDeviceReport({ sn: st.sn || fallback, properties: st.props }, fallback);
+  }
+
+  // ---- Schreiben --------------------------------------------------------------
+
+  /** zenSDK-Write ({acMode/outputLimit/inputLimit/...}) → gerätespezifischer MQTT-Befehl. */
+  write(dc: DeviceConfig, props: Record<string, number>): void {
+    if (!this.connected) throw new Error("MQTT nicht verbunden");
+    const kind = deviceKind(dc);
+    const stProps = this.states.get(keyOf(dc.prodkey || "", dc.deviceId || ""))?.props ?? {};
+    const hasLimits = ["acMode", "outputLimit", "inputLimit"].some((k) => k in props);
+
+    if (hasLimits) {
+      if (kind === "solarflow") {
+        // Standard/SolarFlow über MQTT: Props möglichst unverändert durchreichen
+        const p: Record<string, number> = {};
+        for (const k of ["acMode", "outputLimit", "inputLimit", "smartMode"] as const) {
+          if (k in props) p[k] = props[k];
+        }
+        if (!("acMode" in p)) {
+          const w = this.powerWatts(props, stProps);
+          p.acMode = w > 0 ? 2 : 1;
+          p.outputLimit = Math.max(0, w);
+          p.inputLimit = Math.max(0, -w);
+        }
+        this.publishCmd(dc, "properties/write", { properties: p });
+        return;
+      }
+      this.sendPower(dc, this.powerWatts(props, stProps));
+      return;
+    }
+
+    // sonstige Eigenschaften (minSoc, socSet, gridReverse, gridOffMode …) 1:1
+    this.publishCmd(dc, "properties/write", { properties: props });
+    if (kind === "hyper" && ("minSoc" in props || "socSet" in props)) {
+      const t = setTimeout(() => {
+        try {
+          this.publishCmd(dc, "function/invoke", { function: "fetchHems", arguments: {} });
+        } catch {
+          /* egal */
+        }
+      }, 2000);
+      t.unref?.();
+    }
+  }
+
+  /** Aus (evtl. unvollständigen) acMode/outputLimit/inputLimit den Setzpunkt in W ableiten. */
+  private powerWatts(props: Record<string, number>, last: Record<string, unknown>): number {
+    const iv = (v: unknown, def = 0): number => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.trunc(n) : def;
+    };
+    const haveAc = "acMode" in props;
+    const haveOut = "outputLimit" in props;
+    const haveIn = "inputLimit" in props;
+    if (haveAc) {
+      const ac = iv(props.acMode, 1);
+      if (ac === 2) return iv(props.outputLimit, iv(last.outputLimit, 0));
+      return -iv(props.inputLimit, iv(last.inputLimit, 0));
+    }
+    if (haveOut && !haveIn) return iv(props.outputLimit);
+    if (haveIn && !haveOut) return -iv(props.inputLimit);
+    const out = iv(props.outputLimit);
+    const inp = iv(props.inputLimit);
+    return out || -inp;
+  }
+
+  private autoOff(dc: DeviceConfig): boolean {
+    return this.publishCmd(dc, "function/invoke", {
+      function: "deviceAutomation",
+      deviceKey: dc.deviceId || "",
+      arguments: [
+        {
+          autoModelProgram: 0,
+          autoModelValue: { chargingType: 0, chargingPower: 0, freq: 0, outPower: 0 },
+          msgType: 1,
+          autoModel: 0,
+        },
+      ],
+    });
+  }
+
+  private deviceAutomation(
+    dc: DeviceConfig,
+    program: number,
+    value: Record<string, unknown> | number,
+    autoModel: number,
+  ): boolean {
+    return this.publishCmd(dc, "function/invoke", {
+      function: "deviceAutomation",
+      deviceKey: dc.deviceId || "",
+      arguments: [{ autoModelProgram: program, autoModelValue: value, msgType: 1, autoModel }],
+    });
+  }
+
+  private boundAce(dc: DeviceConfig): DeviceConfig | undefined {
+    const hubSn = this.states.get(keyOf(dc.prodkey || "", dc.deviceId || ""))?.sn || dc.sn || "";
+    if (!hubSn) return undefined;
+    return this.opts.devices().find((x) => {
+      if (x === dc || deviceKind(x) !== "ace") return false;
+      const st = this.states.get(keyOf(x.prodkey || "", x.deviceId || ""));
+      const bindSn = String(st?.props?.bindSn ?? "");
+      return bindSn && bindSn === hubSn && bindSn !== "-1";
+    });
+  }
+
+  private aceIsPaired(dc: DeviceConfig): boolean {
+    const st = this.states.get(keyOf(dc.prodkey || "", dc.deviceId || ""));
+    const b = String(st?.props?.bindSn ?? "").trim();
+    return !!b && b !== "-1";
+  }
+
+  /** Setzpunkt (W, + entladen / − laden) in den gerätespezifischen Befehl übersetzen. */
+  private sendPower(dc: DeviceConfig, watts: number): void {
+    const kind = deviceKind(dc);
+    const w = Math.round(watts);
+
+    if (kind === "hyper") {
+      if (w < 0) {
+        this.deviceAutomation(
+          dc,
+          1,
+          { chargingType: 1, price: 2, chargingPower: -w, prices: Array(24).fill(1), outPower: 0, freq: 0 },
+          8,
+        );
+      } else if (w > 0) {
+        this.deviceAutomation(dc, 2, { chargingType: 0, chargingPower: 0, freq: 0, outPower: w }, 8);
+      } else {
+        this.autoOff(dc);
+      }
+      return;
+    }
+
+    if (kind === "aio") {
+      if (w < 0) {
+        this.opts.log(`${dc.label}: AIO — AC-Laden nicht unterstützt → Standby`);
+        this.autoOff(dc);
+        return;
+      }
+      if (w === 0) {
+        this.autoOff(dc);
+        return;
+      }
+      this.deviceAutomation(dc, 2, { chargingType: 0, chargingPower: 0, freq: 0, outPower: w }, 8);
+      return;
+    }
+
+    if (kind === "ace") {
+      if (this.aceIsPaired(dc)) {
+        if (w < 0) this.deviceAutomation(dc, 2, { chargingType: 1, chargingPower: -w, freq: 0, outPower: 0 }, 8);
+        else if (w > 0) this.deviceAutomation(dc, 2, { chargingType: 0, chargingPower: 0, freq: 0, outPower: w }, 8);
+        else this.autoOff(dc);
+        return;
+      }
+      // Standalone: autoModel 0 + direkter inputLimit-Write (50-W-Schritte, 30-s-Throttle)
+      const target = (w < 0 ? Math.floor(-w / 50) * 50 : 0) | 0;
+      const key = keyOf(dc.prodkey || "", dc.deviceId || "");
+      const iv = this.opts.aceWriteIntervalMs ?? 30000;
+      let slot = this.ace.get(key);
+      if (!slot) {
+        slot = { lastTarget: null, lastAt: 0, pending: null, timer: null };
+        this.ace.set(key, slot);
+      }
+      if (slot.lastTarget === target && slot.pending === null) return;
+      const remaining = iv - (Date.now() - slot.lastAt);
+      if (slot.lastTarget !== null && remaining > 0) {
+        slot.pending = target;
+        if (!slot.timer) {
+          const hs = slot;
+          slot.timer = setTimeout(() => {
+            hs.timer = null;
+            const t = hs.pending;
+            hs.pending = null;
+            if (t === null || hs.lastTarget === t) return;
+            try {
+              this.writeAceStandalone(dc, t);
+            } catch (e) {
+              this.opts.log(`${dc.label}: ACE inputLimit fehlgeschlagen (${e instanceof Error ? e.message : String(e)})`);
+            }
+          }, remaining);
+          slot.timer.unref?.();
+        }
+        this.opts.log(`${dc.label}: inputLimit ${target} W vorgemerkt (nächster Write in ${Math.ceil(remaining / 1000)} s)`);
+        return;
+      }
+      this.writeAceStandalone(dc, target);
+      return;
+    }
+
+    if (kind === "hub") {
+      if (w < 0) {
+        const ace = this.boundAce(dc);
+        if (ace) {
+          this.sendPower(ace, w);
+          return;
+        }
+        this.autoOff(dc);
+        return;
+      }
+      if (w === 0) {
+        this.autoOff(dc);
+        return;
+      }
+      // Zahl (kein Objekt) wie Zendure-HA hub2000
+      this.deviceAutomation(dc, 2, w, 8);
+      return;
+    }
+
+    if (kind === "legacy") {
+      if (w === 0) {
+        this.autoOff(dc);
+        return;
+      }
+      this.deviceAutomation(
+        dc,
+        2,
+        { chargingType: w < 0 ? 1 : 0, chargingPower: Math.max(0, -w), freq: 0, outPower: Math.max(0, w) },
+        8,
+      );
+      return;
+    }
+
+    // Fallback: zenSDK-artig
+    this.publishCmd(dc, "properties/write", {
+      properties: { acMode: w > 0 ? 2 : 1, outputLimit: Math.max(0, w), inputLimit: Math.max(0, -w) },
+    });
+  }
+
+  private writeAceStandalone(dc: DeviceConfig, target: number): void {
+    const key = keyOf(dc.prodkey || "", dc.deviceId || "");
+    this.autoOff(dc);
+    this.publishCmd(dc, "properties/write", { properties: { inputLimit: target } });
+    const slot = this.ace.get(key) ?? { lastTarget: null, lastAt: 0, pending: null, timer: null };
+    slot.lastTarget = target;
+    slot.lastAt = Date.now();
+    slot.pending = null;
+    this.ace.set(key, slot);
+  }
+}

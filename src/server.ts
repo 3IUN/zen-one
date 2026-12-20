@@ -1,0 +1,390 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { extname, join, normalize, sep } from "node:path";
+import { normalizeConfig, saveConfig } from "./config.ts";
+import { prepare } from "./core/regulation.ts";
+import { sunTimes, timelineSegments } from "./core/schedule.ts";
+import type { AppConfig } from "./core/types.ts";
+import { cloudDeviceList } from "./io/cloud.ts";
+import { readDeviceReport } from "./io/device_http.ts";
+import { readGrid } from "./io/grid.ts";
+import type { Regulator } from "./regulator.ts";
+import { checkUpdate, runUpdate } from "./update.ts";
+import { APP_NAME, VERSION } from "./version.ts";
+
+const STARTED_AT = Date.now();
+let UPDATE_CACHE: { at: number; data: Awaited<ReturnType<typeof checkUpdate>> } | null = null;
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".mp4": "video/mp4",
+};
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  const data = JSON.stringify(body);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(data),
+    "Cache-Control": "no-store",
+  });
+  res.end(data);
+}
+
+function sendFile(res: ServerResponse, path: string): void {
+  const body = readFileSync(path);
+  res.writeHead(200, {
+    "Content-Type": MIME[extname(path).toLowerCase()] ?? "application/octet-stream",
+    "Content-Length": body.length,
+    "Cache-Control": "no-store",
+  });
+  res.end(body);
+}
+
+async function readJsonBody(req: IncomingMessage, limit = 512 * 1024): Promise<any> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    const buf = c as Buffer;
+    size += buf.length;
+    if (size > limit) throw new Error("Anfrage zu groß");
+    chunks.push(buf);
+  }
+  if (!chunks.length) return {};
+  const text = Buffer.concat(chunks).toString("utf8").trim();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error("Ungültiges JSON");
+  }
+}
+
+function isAuthed(req: IncomingMessage, cfg: AppConfig): boolean {
+  const ui = cfg.ui;
+  if (!ui || ui.auth === false || !ui.password) return true;
+  const h = req.headers.authorization;
+  if (!h || !h.startsWith("Basic ")) return false;
+  const decoded = Buffer.from(h.slice(6), "base64").toString("utf8");
+  return decoded === `${ui.user}:${ui.password}`;
+}
+
+/** Passwort maskieren: "***" bedeutet „unverändert lassen“ beim Speichern. */
+function maskConfig(cfg: AppConfig): AppConfig {
+  const c = structuredClone(cfg);
+  if (c.ui.password) c.ui.password = "***";
+  if (c.broker.password) c.broker.password = "***";
+  if (c.notify.signal.apikey) c.notify.signal.apikey = "***";
+  if (c.notify.whatsapp.apikey) c.notify.whatsapp.apikey = "***";
+  return c;
+}
+
+function restoreSecrets(incoming: AppConfig, previous: AppConfig): void {
+  if (incoming.ui.password === "***") incoming.ui.password = previous.ui.password;
+  if (incoming.broker.password === "***") incoming.broker.password = previous.broker.password;
+  if (incoming.notify.signal.apikey === "***") incoming.notify.signal.apikey = previous.notify.signal.apikey;
+  if (incoming.notify.whatsapp.apikey === "***") incoming.notify.whatsapp.apikey = previous.notify.whatsapp.apikey;
+}
+
+/**
+ * HTTP-Server: API + statische Auslieferung des Dashboards.
+ * Ohne Regulator (Tests) liefert /api/state nur Basisinfos.
+ */
+export function createApp(webDir: string, regulator?: Regulator): Server {
+  const webRoot = normalize(webDir);
+
+  return createServer((req: IncomingMessage, res: ServerResponse) => {
+    void handle(req, res).catch((err) => {
+      if (!res.headersSent) sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      else res.end();
+    });
+  });
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const pathname = url.pathname;
+
+    // ---- Auth (nur wenn ein Passwort gesetzt ist) -------------------------
+    // Gilt für die komplette Oberfläche und alle APIs (außer /api/health).
+    if (regulator && pathname !== "/api/health" && !isAuthed(req, regulator.cfg)) {
+      res.writeHead(401, {
+        "Content-Type": "application/json; charset=utf-8",
+        "WWW-Authenticate": 'Basic realm="Zendure One"',
+      });
+      res.end(JSON.stringify({ ok: false, error: "auth required" }));
+      return;
+    }
+
+    if (pathname === "/api/health") {
+      return sendJson(res, 200, { ok: true, name: APP_NAME, version: VERSION });
+    }
+
+    // Build-Info + Update-Prüfung gegen das GitHub-Repo (Cache 10 Minuten)
+    if (pathname === "/api/update") {
+      const force = url.searchParams.get("force") === "1";
+      if (!force && UPDATE_CACHE && Date.now() - UPDATE_CACHE.at < 10 * 60 * 1000) {
+        return sendJson(res, 200, UPDATE_CACHE.data);
+      }
+      try {
+        const info = await checkUpdate();
+        UPDATE_CACHE = { at: Date.now(), data: info };
+        return sendJson(res, 200, info);
+      } catch (e) {
+        if (UPDATE_CACHE) return sendJson(res, 200, { ...UPDATE_CACHE.data, stale: true });
+        return sendJson(res, 200, { ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+
+    if (pathname === "/api/state") {
+      if (regulator) return sendJson(res, 200, regulator.getSnapshot());
+      return sendJson(res, 200, {
+        ok: true,
+        name: APP_NAME,
+        version: VERSION,
+        uptime_s: Math.round((Date.now() - STARTED_AT) / 1000),
+        dryRun: true,
+        stage: "M0",
+      });
+    }
+
+    if (pathname === "/api/log") {
+      const since = Number(url.searchParams.get("since") ?? 0) || 0;
+      if (regulator) return sendJson(res, 200, regulator.getLogs(since));
+      return sendJson(res, 200, { lines: [], next: 0 });
+    }
+
+    if (pathname === "/api/stats") {
+      if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
+      const now = Math.floor(Date.now() / 1000);
+      let from = Number(url.searchParams.get("from") ?? "") || now - 86400;
+      let to = Number(url.searchParams.get("to") ?? "") || now;
+      let bucket = Number(url.searchParams.get("bucket") ?? "") || 300;
+      // Missbrauchsgrenzen: mindestens 15 s Bucket, höchstens 366 Tage Zeitraum
+      if (!Number.isFinite(from) || !Number.isFinite(to)) { from = now - 86400; to = now; }
+      if (to < from) [from, to] = [to, from];
+      if (to - from > 366 * 86400) { to = from + 366 * 86400; }
+      if (!Number.isFinite(bucket) || bucket < 15) bucket = 15;
+      if (bucket > 86400) bucket = 86400;
+      const r = regulator.statsRange(from, to, bucket);
+      return sendJson(res, 200, {
+        ok: true,
+        from,
+        to,
+        bucket,
+        buckets: r?.buckets ?? [],
+        energy: r?.energy ?? null,
+      });
+    }
+
+    if (pathname === "/api/report") {
+      if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
+      const days = Number(url.searchParams.get("days") ?? "") || 30;
+      const r = regulator.report(days);
+      return sendJson(res, 200, {
+        ok: true,
+        days: r?.days ?? [],
+        hourly: r?.hourly ?? [],
+        totals: r?.totals ?? null,
+        devices: r?.devices ?? [],
+        intervalMs: r?.intervalMs ?? null,
+      });
+    }
+
+    if (pathname === "/api/schedule/timeline") {
+      if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
+      const dayParam = url.searchParams.get("day");
+      const day = dayParam ? new Date(dayParam + "T12:00:00") : new Date();
+      const segments = timelineSegments(regulator.cfg.schedule, day, regulator.cfg.location);
+      const st = sunTimes(day, regulator.cfg.location ?? null);
+      return sendJson(res, 200, {
+        ok: true,
+        segments,
+        location: regulator.cfg.location ?? null,
+        sun: st ? { sunrise: st.sunrise, sunset: st.sunset } : null,
+      });
+    }
+
+    if (pathname === "/api/events") {
+      if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
+      });
+      const send = () => {
+        res.write(`data: ${JSON.stringify(regulator.getSnapshot())}\n\n`);
+      };
+      send();
+      const unsub = regulator.onUpdate(send);
+      const ping = setInterval(() => res.write(": ping\n\n"), 15000);
+      req.on("close", () => {
+        unsub();
+        clearInterval(ping);
+      });
+      return;
+    }
+
+    // ---- Konfiguration -----------------------------------------------------
+    if (pathname === "/api/config") {
+      if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
+      if (req.method === "GET") {
+        return sendJson(res, 200, { ok: true, config: maskConfig(regulator.cfg) });
+      }
+      if (req.method === "PUT" || req.method === "POST") {
+        const body = await readJsonBody(req);
+        const raw = body && typeof body === "object" && !Array.isArray(body) && "config" in body ? body.config : body;
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+          return sendJson(res, 400, { ok: false, error: "config-Objekt erwartet" });
+        }
+        const next = normalizeConfig(raw);
+        restoreSecrets(next, regulator.cfg);
+        saveConfig(next);
+        regulator.updateConfig(prepare(next));
+        return sendJson(res, 200, { ok: true, config: maskConfig(regulator.cfg) });
+      }
+      return sendJson(res, 405, { ok: false, error: "method not allowed" });
+    }
+
+    // ---- Aktionen ------------------------------------------------------------
+    if (pathname === "/api/actions/dryrun") {
+      if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
+      if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });
+      const body = await readJsonBody(req);
+      const value = body?.value === true;
+      regulator.setDryRun(value);
+      saveConfig(regulator.cfg);
+      return sendJson(res, 200, { ok: true, dryRun: regulator.cfg.dryRun });
+    }
+
+    // Manuelle Steuerung je Gerät (Schalter wie im Surfer-Dashboard)
+    if (pathname === "/api/device/control") {
+      if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
+      if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });
+      const body = await readJsonBody(req);
+      const index = Number(body?.index);
+      if (!Number.isInteger(index) || index < 0 || index >= regulator.cfg.devices.length) {
+        return sendJson(res, 400, { ok: false, error: "Gerät nicht gefunden" });
+      }
+      const patch: { dischargeAllowed?: boolean; reverse?: boolean; inputLimit?: number } = {};
+      if (typeof body?.dischargeAllowed === "boolean") patch.dischargeAllowed = body.dischargeAllowed;
+      if (typeof body?.reverse === "boolean") patch.reverse = body.reverse;
+      if (body?.inputLimit !== undefined) patch.inputLimit = Number(body.inputLimit);
+      try {
+        const control = await regulator.setDeviceControl(index, patch);
+        saveConfig(regulator.cfg);
+        return sendJson(res, 200, { ok: true, control });
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+
+    // Manuelles Laden starten/beenden (beide Schalter aus + Ladeleistung)
+    if (pathname === "/api/device/manual") {
+      if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
+      if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });
+      const body = await readJsonBody(req);
+      const index = Number(body?.index);
+      if (!Number.isInteger(index) || index < 0 || index >= regulator.cfg.devices.length) {
+        return sendJson(res, 400, { ok: false, error: "Gerät nicht gefunden" });
+      }
+      const action = String(body?.action ?? "");
+      try {
+        let control;
+        if (action === "start") control = await regulator.startManual(index, Number(body?.inputLimit ?? body?.limit));
+        else if (action === "stop") control = await regulator.stopManual(index);
+        else return sendJson(res, 400, { ok: false, error: "action start|stop erwartet" });
+        saveConfig(regulator.cfg);
+        return sendJson(res, 200, { ok: true, control });
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+
+    if (pathname === "/api/test/grid") {
+      if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });
+      const body = await readJsonBody(req);
+      try {
+        const grid = normalizeConfig({ ...(regulator?.cfg ?? {}), grid: body?.grid ?? regulator?.cfg.grid }).grid;
+        const power = await readGrid(grid, 4000);
+        return sendJson(res, 200, { ok: true, power: Math.round(power * 10) / 10 });
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+
+    if (pathname === "/api/test/device") {
+      if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });
+      const body = await readJsonBody(req);
+      const ip = String(body?.ip ?? "").trim();
+      if (!ip) return sendJson(res, 400, { ok: false, error: "ip fehlt" });
+      try {
+        const r = await readDeviceReport(ip, 4000);
+        return sendJson(res, 200, { ok: true, device: r });
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+
+    if (pathname === "/api/cloud/devices") {
+      if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });
+      const body = await readJsonBody(req);
+      const token = String(body?.apptoken ?? "").trim();
+      if (!token) return sendJson(res, 400, { ok: false, error: "apptoken fehlt" });
+      try {
+        const devices = await cloudDeviceList(token);
+        return sendJson(res, 200, { ok: true, devices });
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+
+    if (pathname === "/api/app/restart") {
+      if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });
+      sendJson(res, 200, { ok: true });
+      if (regulator) setTimeout(() => process.exit(0), 300);
+      return;
+    }
+
+    if (pathname === "/api/app/update") {
+      if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });
+      try {
+        const r = runUpdate();
+        sendJson(res, 200, { ok: true, ...r });
+        if (r.changed) setTimeout(() => process.exit(0), 800);
+        return;
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+
+    if (pathname.startsWith("/api/")) {
+      return sendJson(res, 404, { ok: false, error: "not found" });
+    }
+
+    // Statische Dateien aus web/ (nur GET/HEAD, kein Path-Traversal)
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      return sendJson(res, 405, { ok: false, error: "method not allowed" });
+    }
+    let rel: string;
+    try {
+      rel = decodeURIComponent(pathname === "/" ? "index.html" : pathname.replace(/^\/+/, ""));
+    } catch {
+      return sendJson(res, 400, { ok: false, error: "bad path" });
+    }
+    const full = normalize(join(webRoot, rel));
+    if (full !== webRoot && !full.startsWith(webRoot + sep)) {
+      return sendJson(res, 404, { ok: false, error: "not found" });
+    }
+    if (!existsSync(full) || !statSync(full).isFile()) {
+      return sendJson(res, 404, { ok: false, error: "not found" });
+    }
+    return sendFile(res, full);
+  }
+}

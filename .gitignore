@@ -1,0 +1,17 @@
+# Daten (laufend)
+data/
+data-shadow/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Editor / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/

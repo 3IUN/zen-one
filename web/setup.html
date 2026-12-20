@@ -1,0 +1,1069 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/favicon-180.png">
+<title>Zendure One — Konfigurator</title>
+<style>
+  :root { color-scheme: dark; --bg:#0e1116; --card:#171c24; --card2:#1c2330; --line:#2a3340; --fg:#e6edf3; --mut:#8b98a8; --ok:#3fb950; --warn:#e3b341; --bad:#f85149; --acc:#58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 22px 18px 60px; }
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  h1 { font-size:22px; margin:0; }
+  a { color: var(--acc); text-decoration:none; }
+  .sub { color: var(--mut); font-size:13px; }
+  .tabs { display:flex; gap:8px; margin:10px 0 16px; }
+  .tab { background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:999px; padding:6px 14px; cursor:pointer; font-size:13px; }
+  .tab.on { background:var(--acc); color:#08131f; border-color:transparent; font-weight:700; }
+  .steps { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
+  .steps span { font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid var(--line); color:var(--mut); }
+  .steps span.on { background:var(--card2); color:var(--fg); border-color:var(--acc); }
+  .steps span.done { color:var(--ok); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px; margin-bottom:14px; }
+  .card h2 { font-size:16px; margin:0 0 10px; }
+  label { display:block; font-size:12px; color:var(--mut); margin:8px 0; }
+  input[type=text], input[type=number], input[type=password], select, textarea {
+    width:100%; margin-top:4px; background:#0b0f14; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; font-size:14px;
+  }
+  textarea { min-height:70px; font-family: ui-monospace, monospace; font-size:12px; }
+  input[type=checkbox] { margin-right:6px; }
+  label.chk { display:flex; align-items:center; gap:4px; color:var(--fg); font-size:13px; }
+  .grid2 { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:4px 12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px; }
+  button { background:var(--acc); color:#08131f; border:none; border-radius:8px; padding:8px 14px; cursor:pointer; font-weight:600; font-size:13px; }
+  button.sec { background:var(--card2); color:var(--fg); border:1px solid var(--line); font-weight:500; }
+  button.danger { background:transparent; border:1px solid var(--line); color:var(--bad); font-weight:500; }
+  .msg { font-size:12px; color:var(--mut); }
+  .msg.ok { color:var(--ok); } .msg.err { color:var(--bad); }
+  .dev { border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin:10px 0; background:var(--card2); }
+  .dev .devhead { display:flex; justify-content:space-between; align-items:center; font-size:13px; margin-bottom:4px; }
+  .hidden { display:none !important; }
+  pre.summary { background:#0b0f14; border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:12px; overflow:auto; white-space:pre-wrap; }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid var(--line); }
+  .badge.dry { background:var(--warn); color:#0b1019; border-color:transparent; font-weight:700; }
+  .badge.live { background:var(--ok); color:#0b1019; border-color:transparent; font-weight:700; }
+  .clist label { display:flex; gap:8px; align-items:center; color:var(--fg); }
+  footer.nav { position:sticky; bottom:0; background:linear-gradient(transparent, var(--bg) 40%); padding:14px 0 4px; display:flex; gap:8px; justify-content:space-between; }
+
+  details.sec-det > summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; user-select:none; }
+  details.sec-det > summary::-webkit-details-marker { display:none; }
+  details.sec-det > summary h2 { margin:0; font-size:16px; }
+  details.sec-det > summary:after { content:'▾'; margin-left:auto; color:var(--mut); transition:transform .15s; }
+  details.sec-det:not([open]) > summary:after { transform:rotate(-90deg); }
+  details.sec-det[open] > summary { margin-bottom:10px; }
+  .tlbar { position:relative; height:30px; border-radius:8px; background:#0b0f14; border:1px solid var(--line); overflow:hidden; }
+  .tlseg { position:absolute; top:0; bottom:0; border-right:1px solid rgba(0,0,0,.4); }
+  .tlseg.m-zero { background:#34d399; } .tlseg.m-fixed { background:#f6c453; } .tlseg.m-charge { background:#60a5fa; } .tlseg.m-locked { background:#4b5563; }
+  .tlnow { position:absolute; top:0; bottom:0; width:2px; background:#fff; box-shadow:0 0 4px rgba(255,255,255,.6); }
+  .tlsun { position:absolute; top:0; bottom:0; width:0; border-left:1px dashed #f6c453; opacity:.9; }
+  .wtimebox { display:flex; gap:6px; align-items:center; }
+  .wtimebox select { flex:0 0 auto; width:auto; }
+  .wtimebox input[type="time"] { flex:1 1 auto; min-width:80px; }
+  .wtimebox input[hidden] { display:none; }
+  .tllegend { display:flex; gap:12px; flex-wrap:wrap; margin-top:6px; font-size:11px; color:var(--mut); }
+  .tllegend i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:4px; vertical-align:middle; }
+  .dev.wmode-fixed .wcharge, .dev.wmode-charge .wfixed, .dev.wmode-zero .wfixed, .dev.wmode-zero .wcharge, .dev.wmode-locked .wfixed, .dev.wmode-locked .wcharge { display:none; }
+  .rbtn { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:50%; background:var(--acc); color:#08131f; font-weight:700; font-size:14px; line-height:1; text-decoration:none; box-shadow:0 0 0 1px rgba(88,166,255,.35); transition:transform .15s ease, box-shadow .15s ease; }
+  .rbtn:hover { transform:scale(1.08); box-shadow:0 0 0 1px rgba(88,166,255,.6), 0 0 12px rgba(88,166,255,.45); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Zendure One — Konfigurator</h1>
+      <div class="sub">Einrichtung &amp; Einstellungen</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <span class="badge" id="modeBadge">…</span>
+      <a class="rbtn" href="/" title="Zur Übersicht (Dashboard)" aria-label="Dashboard">D</a>
+    </div>
+  </header>
+
+  <div class="tabs" id="tabs">
+    <button class="tab" data-mode="wizard" onclick="setMode('wizard')">Assistent</button>
+    <button class="tab" data-mode="settings" onclick="setMode('settings')">Einstellungen</button>
+  </div>
+
+  <div class="steps" id="stepsNav">
+    <span data-s="1">1 Netzmessung</span><span data-s="2">2 Geräte</span><span data-s="3">3 MQTT (optional)</span><span data-s="4">4 Benachrichtigungen</span><span data-s="5">5 Regelung &amp; Speichern</span>
+  </div>
+
+  <!-- 1 Netzmessung -->
+  <section class="card fsec" id="sec1">
+    <h2>Netzmessung</h2>
+    <label>Typ
+      <select id="grid-type" onchange="gridTypeChanged()">
+        <option value="shelly3em">Shelly Pro 3EM (RPC)</option>
+        <option value="http_json">beliebiger Zähler (http_json)</option>
+      </select>
+    </label>
+    <div id="grid-shelly" class="grid2">
+      <label>IP des 3EM <input type="text" id="grid-ip" placeholder="192.168.x.x"></label>
+      <label>EM-ID <input type="number" id="grid-emid" value="0"></label>
+    </div>
+    <div id="grid-json" class="grid2 hidden">
+      <label>Smartmeter-Vorlage
+        <select id="grid-preset" onchange="gridPresetChanged()"></select>
+      </label>
+      <label>IP / Hostname <input type="text" id="grid-json-host" placeholder="192.168.x.x" oninput="gridHostChanged()"></label>
+      <label>URL <input type="text" id="grid-url" placeholder="http://192.168.x.x/v1/json"></label>
+      <label>Feld (Punkt-Pfad) <input type="text" id="grid-field" value="total_power"></label>
+      <label class="chk"><input type="checkbox" id="grid-invert"> Vorzeichen umkehren</label>
+      <div class="sub" id="grid-preset-hint" style="grid-column:1 / -1"></div>
+    </div>
+    <div class="row"><button class="sec" onclick="testGrid()">Testen</button><span class="msg" id="gridTest"></span></div>
+  </section>
+
+  <!-- 2 Geräte -->
+  <section class="card fsec" id="sec2">
+    <h2>Geräte (SolarFlow / Speicher)</h2>
+    <div class="row" style="margin-top:0">
+      <label class="chk" style="margin:0"><input type="radio" name="devsrc" value="manual" checked onchange="devSrcChanged()"> Händisch eintragen</label>
+      <label class="chk" style="margin:0"><input type="radio" name="devsrc" value="cloud" onchange="devSrcChanged()"> Über Zendure-Cloud (apptoken)</label>
+    </div>
+
+    <div id="cloudPanel" class="hidden" style="margin-top:10px">
+      <label>apptoken (base64 — aus der Zendure-HA-Integration bzw. der App)
+        <textarea id="cloud-token" placeholder="…"></textarea>
+      </label>
+      <div class="row"><button class="sec" onclick="cloudFetch()">Geräte holen</button><span class="msg" id="cloudMsg"></span></div>
+      <div id="cloudList" class="clist"></div>
+      <div class="row"><button class="sec hidden" id="cloudApply" onclick="cloudApply()">Ausgewählte übernehmen</button></div>
+    </div>
+
+    <div id="devList" style="margin-top:10px"></div>
+    <div class="row"><button class="sec" onclick="addDevice()">+ Gerät hinzufügen</button></div>
+  </section>
+
+  <!-- 3 MQTT -->
+  <section class="card fsec" id="sec3">
+    <h2>MQTT <span class="sub">(optional)</span></h2>
+    <p class="sub">Für MQTT-Geräte (Hyper, Hub, AIO, Ace): Broker eintragen — Z-One verbindet sich selbst, abonniert die Geräte-Topics und übernimmt die Befehlsübersetzung. Ohne MQTT-Geräte einfach überspringen.</p>
+    <div class="grid2">
+      <label>Broker Host <input type="text" id="broker-host" placeholder="192.168.x.x"></label>
+      <label>Port <input type="number" id="broker-port" value="1883"></label>
+      <label>Benutzer <input type="text" id="broker-user"></label>
+      <label>Passwort <input type="password" id="broker-pass"></label>
+      <label>User-ID (register/time-sync) <input type="number" id="broker-userid" value="38555"></label>
+    </div>
+  </section>
+
+  <!-- 4 Benachrichtigungen -->
+  <section class="card fsec" id="sec4">
+    <h2>Benachrichtigungen <span class="sub">(optional)</span></h2>
+    <div class="grid2">
+      <label>Signal Telefonnummer <input type="text" id="sig-phone" placeholder="+49…"></label>
+      <label>Signal API-Key <input type="password" id="sig-apikey"></label>
+      <label>WhatsApp Telefonnummer <input type="text" id="wa-phone" placeholder="+49…"></label>
+      <label>WhatsApp API-Key <input type="password" id="wa-apikey"></label>
+      <label>Webhook URL <input type="text" id="wh-url" placeholder="http://192.168.x.x:8123/api/webhook/…"></label>
+    </div>
+  </section>
+
+  <!-- 5 Regelung + Speichern -->
+  <section class="card fsec" id="sec5">
+    <h2>Regelung</h2>
+    <div class="grid2">
+      <label>Intervall (ms) <input type="number" id="reg-interval" value="4000" min="3000"></label>
+      <label>Sollwert / Setpoint (W) <input type="number" id="reg-setpoint" value="0" min="-40" max="40"></label>
+      <label>Hysterese (W) <input type="number" id="reg-hysteresis" value="12" min="5" max="40"></label>
+      <label>Dämpfung (0.4–0.8) <input type="number" id="reg-damping" step="0.01" value="0.65"></label>
+      <label>Entladen: spreadAbove (W) <input type="number" id="reg-dis-spread" value="800"></label>
+      <label>Entladen: concentrateBelow (W) <input type="number" id="reg-dis-conc" value="600"></label>
+      <label>Laden: spreadAbove (W) <input type="number" id="reg-chg-spread" value="800"></label>
+      <label>Laden: concentrateBelow (W) <input type="number" id="reg-chg-conc" value="600"></label>
+      <label>Entladen Start (W) <input type="number" id="reg-dis-start" value="40"></label>
+      <label>Entladen Stop (W) <input type="number" id="reg-dis-stop" value="30"></label>
+      <label>Laden Start (W) <input type="number" id="reg-rev-start" value="40"></label>
+      <label>Laden Stop (W) <input type="number" id="reg-rev-stop" value="30"></label>
+      <label>Laden: Reset-Marge (%) <input type="number" id="reg-chg-reset" value="10"></label>
+      <label>Entladen: Reset-Marge (%) <input type="number" id="reg-dis-reset" value="3"></label>
+      <label>SOC-Ausgleich (%-Punkte) <input type="number" id="reg-socmargin" value="6"></label>
+      <label>Richtungs-Cooldown (Zyklen) <input type="number" id="reg-cooldown" value="4"></label>
+      <label>gridReverse-Modus
+        <select id="reg-gridrev">
+          <option value="dynamic">dynamic</option><option value="always1">always1</option><option value="always2">always2</option>
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" id="reg-idle"> Sparmodus (idleSkip)</label>
+    </div>
+
+    <div id="summaryBox" class="hidden" style="margin-top:12px">
+      <h2 style="font-size:14px;margin:6px 0 6px">Zusammenfassung</h2>
+      <pre class="summary" id="summary"></pre>
+      <label class="chk"><input type="checkbox" id="dryRunStart" checked> <b>dryRun an</b> — Regler rechnet nur, schreibt nichts (empfohlen)</label>
+    </div>
+  </section>
+
+  <!-- Standort (nur Einstellungen) -->
+  <section class="card fsec settings-only" id="sec-loc">
+    <h2>Standort</h2>
+    <div class="grid2">
+      <label>Breite (lat) <input type="number" id="loc-lat" step="0.0001" placeholder="z. B. 52.52"></label>
+      <label>Länge (lon) <input type="number" id="loc-lon" step="0.0001" placeholder="z. B. 13.405"></label>
+    </div>
+    <div class="msg">Wird für Sonnenauf-/-untergang (Zeitplan, Kälte-Weckruf), die Hintergrund-Animation und die PV-Prognose genutzt.</div>
+  </section>
+
+  <!-- 6 Zeitplan & Watchdog (nur Einstellungen) -->
+  <section class="card fsec settings-only" id="sec6">
+    <h2>Zeitplan</h2>
+    <div class="row" style="margin-top:0">
+      <label class="chk" style="margin:0"><input type="checkbox" id="sched-enabled"> Zeitplan aktiv</label>
+      <label style="margin:0">Außerhalb der Fenster
+        <select id="sched-outside">
+          <option value="locked">Entladen gesperrt (locked)</option>
+          <option value="zero">normale Regelung (zero)</option>
+        </select>
+      </label>
+    </div>
+
+    <div style="margin-top:10px">
+      <div id="schedTimeline" class="tlbar" title="Was heute wann gilt"></div>
+      <div class="tllegend">
+        <span><i style="background:#34d399"></i>zero — Nulleinspeisung</span>
+        <span><i style="background:#f6c453"></i>fixed — feste Leistung</span>
+        <span><i style="background:#60a5fa"></i>charge — Netz-Laden</span>
+        <span><i style="background:#4b5563"></i>locked — Entladen gesperrt</span>
+        <span id="tlSunInfo" style="color:#f6c453"></span>
+      </div>
+    </div>
+
+    <div id="schedList" style="margin-top:10px"></div>
+    <div class="row"><button class="sec" onclick="addWindow()">+ Zeitfenster</button></div>
+    <div class="sub">Für „Sonnenaufgang“/„Sonnenuntergang“ muss in der Sektion „Standort“ eine Breite/Länge eingetragen sein; Versatz in Minuten gilt für beide.</div>
+
+    <h2 style="margin-top:18px">minSoc-Reserve je Monat</h2>
+    <label class="chk"><input type="checkbox" id="ms-enabled"> monatliche Reserve aktiv (minSoc je Monat)</label>
+    <div id="msGrid" class="grid2" style="margin-top:4px"></div>
+
+  </section>
+
+  <!-- 7 Watchdog & Tagesübersicht (nur Einstellungen) -->
+  <section class="card fsec settings-only" id="sec7">
+    <h2>Watchdog &amp; Tagesübersicht</h2>
+    <div class="grid2">
+      <label>Offline-Warnung nach Zyklen <input type="number" id="wd-offline" min="1"></label>
+      <label>Pack-Warnspannung (V) <input type="number" id="wd-minvolt" step="0.01"></label>
+      <label>Pack-Resetspannung (V) <input type="number" id="wd-resetvolt" step="0.01"></label>
+      <label class="chk"><input type="checkbox" id="wd-daily"> Tagesübersicht senden</label>
+      <label>Uhrzeit (HH:MM) <input type="text" id="wd-time" placeholder="08:00"></label>
+    </div>
+  </section>
+
+  <!-- 8 Auto-Kalibrierung (nur Einstellungen) -->
+  <section class="card fsec settings-only" id="sec8">
+    <h2>Auto-Kalibrierung</h2>
+    <label class="chk"><input type="checkbox" id="cal-enabled"> Auto-Kalibrierung aktiv</label>
+    <div class="grid2">
+      <label>Startzeit (HH:MM) <input type="text" id="cal-start" placeholder="01:00"></label>
+      <label class="chk"><input type="checkbox" id="cal-sun"> Start bei Sonnenuntergang (braucht Standort)</label>
+      <label class="chk"><input type="checkbox" id="cal-serial"> nacheinander (ein Gerät nach dem anderen)</label>
+    </div>
+    <div id="calList" style="margin-top:6px"></div>
+    <div class="msg" style="margin-top:6px">Lädt ein Gerät mit maxInputPower bis 100 % — fällig alle X Tage seit der letzten Vollladung (lastFull). Zeitplan/Entladen pausieren für dieses Gerät, solange es kalibriert. Abbruch nach 12 h ohne 100 %.</div>
+  </section>
+
+  <!-- Kälte-Weckruf -->
+  <section class="card fsec settings-only" id="sec-cold">
+    <h2>Kälte-Weckruf</h2>
+    <label class="chk"><input type="checkbox" id="ck-enabled"> Kälte-Weckruf aktiv</label>
+    <div class="grid2">
+      <label>Ladeleistung (W) <input type="number" id="ck-power" min="50" max="2400" step="10"></label>
+      <label>Höchstens (Stunden) <input type="number" id="ck-hours" min="1" max="8"></label>
+      <label>Versatz nach Sonnenaufgang (min) <input type="number" id="ck-offset" min="0" max="120" step="5"></label>
+    </div>
+    <div id="ckList" style="margin-top:6px"></div>
+    <div class="msg" style="margin-top:6px">Im Kälteschutz (Gerät meldet Fehler und kühlstes Pack unter 10 °C) wird das Gerät kurz aus dem Netz geladen, damit Heizung und PV wieder anlaufen — höchstens 2×/Tag, 30 min Pause, Start zwischen Sonnenaufgang+Versatz und Sonnenuntergang. Braucht Standort (lat/lon) für die Sonnenzeiten.</div>
+  </section>
+
+  <!-- 9 PV-Prognose (nur Einstellungen) -->
+  <section class="card fsec settings-only" id="sec9">
+    <h2>PV-Prognose</h2>
+    <div class="grid2">
+      <label>Quelle
+        <select id="fc-source">
+          <option value="forecastsolar">Forecast.Solar (öffentliche API, ohne Key)</option>
+          <option value="solcast">Solcast (Hobby-API, Key + Site-ID)</option>
+          <option value="none">aus</option>
+        </select>
+      </label>
+      <label>Abfrage-Intervall (Minuten) <input type="number" id="fc-interval" min="15" value="60"></label>
+      <label>Dachneigung (Grad) <input type="number" id="fc-tilt" value="30"></label>
+      <label>Azimut (Grad) <input type="number" id="fc-azimuth" value="0"></label>
+      <label>Anlagengröße (kWp) <input type="number" id="fc-kwp" step="0.001" value="0"></label>
+    </div>
+    <div class="grid2">
+      <label>Solcast API-Key <input type="password" id="fc-solcast-key"></label>
+      <label>Solcast Site-ID <input type="text" id="fc-solcast-site"></label>
+    </div>
+    <div class="msg">Forecast.Solar braucht den Standort (lat/lon) aus der Sektion „Standort“. Solcast braucht Key + Site-ID (Hobby-API).</div>
+  </section>
+
+  <footer class="nav">
+    <div class="row" style="margin:0">
+      <button class="sec" id="btnBack" onclick="stepBack()">Zurück</button>
+      <button id="btnNext" onclick="stepNext()">Weiter</button>
+    </div>
+    <div class="row" style="margin:0">
+      <button class="sec" onclick="exportConfig()">Export</button>
+      <label class="chk" style="margin:0"><input type="file" id="importFile" accept="application/json" style="display:none" onchange="importConfig(event)"><button class="sec" onclick="document.getElementById('importFile').click()">Import</button></label>
+      <button class="sec" onclick="restartApp()">Neustart</button>
+      <button onclick="save()">Speichern</button>
+    </div>
+  </footer>
+  <div class="msg" id="saveMsg"></div>
+  <div class="row">
+    <button class="sec" id="btnDryToggle" onclick="toggleDryRun()">dryRun umschalten</button>
+    <span class="msg" id="dryMsg"></span>
+  </div>
+</div>
+
+<script>
+let CFG = null;
+let MODE = 'wizard';
+let STEP = 1;
+let CLOUD = [];
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function num(v, d){ const n = Number(v); return Number.isFinite(n) ? n : d; }
+
+// Smartmeter-Vorlagen (http_json): Abrufpfad, Feld, Vorzeichen
+const GRID_PRESETS = [
+  { id:'custom', label:'– eigenes JSON (manuell) –', path:'', field:'', invert:false, note:'' },
+  { id:'ecotracker', label:'EcoTracker (everHome)', path:'/v1/json', field:'power', invert:false, note:'W · + Bezug / − Einspeisung' },
+  { id:'zendure_3ct', label:'Zendure Smart Meter 3CT (zenSDK)', path:'/properties/report', field:'total_power', invert:false, note:'W · + Bezug / − Einspeisung · Phasen: a_/b_/c_aprt_power' },
+  { id:'zendure_d0', label:'Zendure Smart Meter D0 (zenSDK)', path:'/properties/report', field:'total_power', invert:false, note:'W · + Bezug / − Einspeisung (Zählerstand liefert das Gerät per REST nicht)' },
+  { id:'homewizard', label:'HomeWizard P1 (WLAN-Dongle)', path:'/api/v1/data', field:'active_power_w', invert:false, note:'W · + Bezug / − Einspeisung' },
+  { id:'shelly3em_g1', label:'Shelly 3EM (Gen1)', path:'/status', field:'total_power', invert:false, note:'W · + Bezug / − Einspeisung' },
+  { id:'shelly_em_g1', label:'Shelly EM (Gen1)', path:'/status', field:'total_power', invert:false, note:'W · + Bezug / − Einspeisung' },
+  { id:'shelly_pro_em', label:'Shelly Pro/Plus EM (RPC)', path:'/rpc/EM1.GetStatus?id=0', field:'total_act_power', invert:false, note:'W · + Bezug / − Einspeisung' },
+  { id:'tasmota', label:'Tasmota Smart Meter (ENERGY)', path:'/cm?cmnd=Status%2010', field:'StatusSNS.ENERGY.Power', invert:false, note:'W · + Bezug / − Einspeisung' },
+  { id:'tasmota_sml', label:'Tasmota SML / Hichi (SML)', path:'/cm?cmnd=Status%2010', field:'StatusSNS.SML.Power_curr', invert:false, note:'Feldname je Tasmota-Konfiguration (z. B. StatusSNS.SML.Power_curr oder StatusSNS.<Zähler>.P) — mit „Testen“ prüfen' },
+  { id:'fronius_pf', label:'Fronius (Smart Meter über PowerFlow)', path:'/solar_api/v1/GetPowerFlowRealtimeData.fcgi', field:'Body.Data.Site.P_Grid', invert:false, note:'W · + Bezug / − Einspeisung' },
+  { id:'fronius_meter', label:'Fronius Smart Meter (Meter-Realtime)', path:'/solar_api/v1/GetMeterRealtimeData.cgi?Scope=Device&DeviceId=0', field:'Body.Data.0.PowerReal_P_Sum', invert:false, note:'W · Vorzeichen je Anlage — ggf. „Vorzeichen umkehren“ setzen' },
+];
+
+function gridPresetById(id){ return GRID_PRESETS.find(p => p.id === id) || GRID_PRESETS[0]; }
+function gridHostFromUrl(u){ const m = /^https?:\/\/([^\/]+)/.exec(String(u || '').trim()); return m ? m[1] : ''; }
+
+function fillGridPresetSelect(){
+  const sel = $('grid-preset');
+  if (!sel || sel.options.length) return;
+  sel.innerHTML = GRID_PRESETS.map(p => `<option value="${p.id}">${esc(p.label)}</option>`).join('');
+}
+function detectGridPreset(url, field){
+  const u = String(url || '');
+  const f = String(field || '');
+  const hit = GRID_PRESETS.find(p => p.id !== 'custom' && p.field === f && u.includes(p.path));
+  return hit ? hit.id : 'custom';
+}
+function gridPresetHint(){
+  const p = gridPresetById($('grid-preset').value);
+  const el = $('grid-preset-hint');
+  if (!el) return;
+  if (p.id === 'custom'){ el.innerHTML = 'Eigenes JSON: URL und Punkt-Pfad zum Leistungswert eintragen (z. B. <code>data.power</code>).'; return; }
+  const host = $('grid-json-host').value.trim() || '192.168.x.x';
+  el.innerHTML = `Abruf: <code>GET http://${esc(host)}${esc(p.path)}</code> · Feld: <code>${esc(p.field)}</code> · ${esc(p.note)} ` +
+    `<button class="sec" type="button" onclick="applyGridPreset()" style="padding:2px 10px;font-size:12px">Pfad übernehmen</button>`;
+}
+function gridPresetChanged(){
+  gridPresetHint();
+}
+function applyGridPreset(){
+  const p = gridPresetById($('grid-preset').value);
+  if (p.id === 'custom') return;
+  const host = $('grid-json-host').value.trim() || '192.168.1.50';
+  $('grid-url').value = 'http://' + host + p.path;
+  $('grid-field').value = p.field;
+  $('grid-invert').checked = !!p.invert;
+  gridPresetHint();
+  $('gridTest').textContent = 'Vorlage übernommen — mit „Testen“ prüfen.';
+  $('gridTest').className = 'msg';
+}
+function gridHostChanged(){
+  const p = gridPresetById($('grid-preset').value);
+  if (p.id !== 'custom' && $('grid-url').value.trim()){
+    $('grid-url').value = 'http://' + ($('grid-json-host').value.trim() || '192.168.x.x') + p.path;
+  }
+  gridPresetHint();
+}
+
+async function api(path, opts){
+  const r = await fetch(path, opts);
+  let j = null; try { j = await r.json(); } catch(e){}
+  if (!r.ok) throw new Error((j && (j.error || j.message)) ? ('HTTP ' + r.status + ': ' + (j.error || j.message)) : ('HTTP ' + r.status));
+  return j;
+}
+
+async function load(){
+  CFG = (await api('/api/config')).config;
+  renderAll();
+}
+
+// ---------- Rendering -------------------------------------------------------
+
+function renderAll(){
+  // Grid
+  $('grid-type').value = CFG.grid.type;
+  $('grid-ip').value = CFG.grid.ip || '';
+  $('grid-emid').value = CFG.grid.emId ?? 0;
+  $('grid-url').value = CFG.grid.url || '';
+  $('grid-field').value = CFG.grid.field || 'total_power';
+  $('grid-invert').checked = !!CFG.grid.invert;
+  fillGridPresetSelect();
+  $('grid-json-host').value = CFG.grid.type === 'http_json' ? gridHostFromUrl(CFG.grid.url) : '';
+  $('grid-preset').value = CFG.grid.type === 'http_json' ? detectGridPreset(CFG.grid.url, CFG.grid.field) : 'custom';
+  gridPresetHint();
+  gridTypeChanged();
+
+  renderDevices();
+  devSrcChanged();
+
+  $('broker-host').value = CFG.broker.host || '';
+  $('broker-port').value = CFG.broker.port ?? 1883;
+  $('broker-user').value = CFG.broker.user || '';
+  $('broker-pass').value = CFG.broker.password || '';
+  $('broker-userid').value = CFG.broker.userId ?? 38555;
+
+  $('sig-phone').value = CFG.notify.signal.phone || '';
+  $('sig-apikey').value = CFG.notify.signal.apikey || '';
+  $('wa-phone').value = CFG.notify.whatsapp.phone || '';
+  $('wa-apikey').value = CFG.notify.whatsapp.apikey || '';
+  $('wh-url').value = CFG.notify.webhook.url || '';
+
+  const r = CFG.regulation;
+  $('reg-interval').value = r.intervalMs;
+  $('reg-setpoint').value = r.setpoint;
+  $('reg-hysteresis').value = r.hysteresis;
+  $('reg-damping').value = r.dampingFactor;
+  $('reg-dis-spread').value = r.discharge.spreadAbove;
+  $('reg-dis-conc').value = r.discharge.concentrateBelow;
+  $('reg-chg-spread').value = r.charge.spreadAbove;
+  $('reg-chg-conc').value = r.charge.concentrateBelow;
+  $('reg-dis-start').value = r.dischargeStartupPower;
+  $('reg-dis-stop').value = r.dischargeStopPower;
+  $('reg-rev-start').value = r.reverseStartupPower;
+  $('reg-rev-stop').value = r.reverseStopPower;
+  $('reg-chg-reset').value = r.chargeResetMargin;
+  $('reg-dis-reset').value = r.dischargeResetMargin;
+  $('reg-socmargin').value = r.rebalance.socMargin;
+  $('reg-cooldown').value = r.directionChangeHoldCycles;
+  $('reg-gridrev').value = r.gridReverseMode;
+  $('reg-idle').checked = !!r.idleSkip.enabled;
+
+  $('sched-enabled').checked = !!(CFG.schedule && CFG.schedule.enabled);
+  $('sched-outside').value = CFG.schedule && CFG.schedule.outside === 'zero' ? 'zero' : 'locked';
+  $('ms-enabled').checked = !!(CFG.schedule && CFG.schedule.minSoc && CFG.schedule.minSoc.enabled);
+  $('loc-lat').value = CFG.location ? CFG.location.lat : '';
+  $('loc-lon').value = CFG.location ? CFG.location.lon : '';
+  renderWindows();
+  renderTimeline();
+  renderMinSocGrid();
+  const fc = CFG.forecast || {};
+  $('fc-source').value = fc.source || 'forecastsolar';
+  $('fc-interval').value = fc.intervalMin ?? 60;
+  $('fc-tilt').value = fc.tilt ?? 30;
+  $('fc-azimuth').value = fc.azimuth ?? 0;
+  $('fc-kwp').value = fc.kwp ?? 0;
+  $('fc-solcast-key').value = fc.solcastKey || '';
+  $('fc-solcast-site').value = fc.solcastSite || '';
+  const cb = CFG.calib || {};
+  $('cal-enabled').checked = cb.enabled === true;
+  $('cal-start').value = cb.start || '01:00';
+  $('cal-sun').checked = cb.sun === true;
+  $('cal-serial').checked = cb.serial === true;
+  renderCalibList();
+  const ck = CFG.coldKick || {};
+  $('ck-enabled').checked = ck.enabled === true;
+  $('ck-power').value = ck.inputLimit ?? 50;
+  $('ck-hours').value = ck.maxHours ?? 4;
+  $('ck-offset').value = ck.sunOffset ?? 60;
+  renderColdList();
+  const wd = CFG.watchdog || {};
+  $('wd-offline').value = wd.offlineCycles ?? 3;
+  $('wd-minvolt').value = wd.packMinVolt ?? 2.9;
+  $('wd-resetvolt').value = wd.packResetVolt ?? 3.1;
+  $('wd-daily').checked = wd.dailySummary !== false;
+  $('wd-time').value = wd.dailySummaryTime || '08:00';
+
+  applyMode();
+}
+
+function gridTypeChanged(){
+  const t = $('grid-type').value;
+  $('grid-shelly').classList.toggle('hidden', t !== 'shelly3em');
+  $('grid-json').classList.toggle('hidden', t !== 'http_json');
+}
+
+function renderDevices(){
+  const el = $('devList');
+  if (!CFG.devices.length){
+    el.innerHTML = '<div class="msg">Noch keine Geräte.</div>';
+    return;
+  }
+  el.innerHTML = CFG.devices.map((d, i) => {
+    const mq = d.transport === 'mqtt';
+    return `
+    <div class="dev" data-id="${esc(d.id)}">
+      <div class="devhead"><b>${esc(d.label || d.id || ('Gerät ' + (i + 1)))}</b>
+        <span class="sub">${mq ? 'MQTT · ' + esc(d.prodkey || '?') + ' / ' + esc(d.deviceId || '?') + ' · ' + esc(d.kind || 'solarflow') : 'HTTP'}</span>
+        <button class="danger" onclick="removeDevice(${i})">entfernen</button></div>
+      <div class="grid2">
+        <input type="hidden" data-f="transport" value="${mq ? 'mqtt' : 'http'}">
+        <input type="hidden" data-f="prodkey" value="${esc(d.prodkey || '')}">
+        <input type="hidden" data-f="deviceId" value="${esc(d.deviceId || '')}">
+        <input type="hidden" data-f="kind" value="${esc(d.kind || '')}">
+        <input type="hidden" data-f="sn" value="${esc(d.sn || '')}">
+        <label>Label <input type="text" data-f="label" value="${esc(d.label)}"></label>
+        ${mq ? '' : `<label>IP <input type="text" data-f="ip" value="${esc(d.ip)}"></label>`}
+        <label>min SOC % <input type="number" data-f="minSoc" value="${d.minSoc}"></label>
+        <label>max SOC % <input type="number" data-f="maxSoc" value="${d.maxSoc}"></label>
+        <label>max Entladen (W) <input type="number" data-f="maxOutput" value="${d.maxOutput}"></label>
+        <label>max Laden (W) <input type="number" data-f="maxInputPower" value="${d.maxInputPower}"></label>
+        <label>Kapazität (kWh) <input type="number" step="0.01" data-f="capacityKwh" value="${d.capacityKwh ?? 0}"></label>
+        <label>Off-Grid-Steckdose
+          <select data-f="gridOffMode">
+            <option value="0" ${d.gridOffMode === 0 ? 'selected' : ''}>Ein — dauerhaft an</option>
+            <option value="1" ${d.gridOffMode === 1 ? 'selected' : ''}>Öko — bei Leerlauf aus</option>
+            <option value="2" ${d.gridOffMode === 2 ? 'selected' : ''}>Aus — stromlos</option>
+          </select></label>
+        <label class="chk"><input type="checkbox" data-f="reverse" ${d.reverse ? 'checked' : ''}> Laden erlauben</label>
+        <label class="chk"><input type="checkbox" data-f="dischargeAllowed" ${d.dischargeAllowed ? 'checked' : ''}> Entladen erlauben</label>
+      </div>
+      ${mq ? '' : `<div class="row"><button class="sec" onclick="testDevice(${i})">Testen</button><span class="msg"></span></div>`}
+    </div>`;
+  }).join('');
+}
+
+function applyMode(){
+  for (const t of document.querySelectorAll('#tabs .tab')) t.classList.toggle('on', t.dataset.mode === MODE);
+  $('stepsNav').classList.toggle('hidden', MODE !== 'wizard');
+  for (let i = 1; i <= 5; i++) $('sec' + i).classList.toggle('hidden', MODE === 'wizard' && i !== STEP);
+  document.querySelectorAll('.fsec.settings-only').forEach((el) => el.classList.toggle('hidden', MODE === 'wizard'));
+  if (MODE === 'wizard') {
+    const curSec = $('sec' + STEP);
+    const d = curSec && curSec.querySelector(':scope > details.sec-det');
+    if (d) d.open = true;
+  }
+  for (const sp of document.querySelectorAll('#stepsNav span')){
+    const s = Number(sp.dataset.s);
+    sp.classList.toggle('on', s === STEP);
+    sp.classList.toggle('done', s < STEP);
+  }
+  $('summaryBox').classList.toggle('hidden', !(MODE === 'wizard' && STEP === 5));
+  $('btnBack').classList.toggle('hidden', MODE !== 'wizard' || STEP === 1);
+  $('btnNext').classList.toggle('hidden', MODE !== 'wizard');
+  $('btnNext').textContent = STEP === 5 ? 'Fertig — Speichern & starten' : 'Weiter';
+  if (MODE === 'wizard' && STEP === 5) renderSummary();
+}
+
+function renderSummary(){
+  if (!CFG) return;
+  const c = collectForm();
+  const lines = [];
+  lines.push('Netzmessung: ' + (c.grid.type === 'shelly3em' ? `Shelly 3EM @ ${c.grid.ip} (EM ${c.grid.emId})` : `http_json ${c.grid.url} [${c.grid.field}]`));
+  lines.push('Geräte: ' + c.devices.length);
+  for (const d of c.devices) lines.push(`  · ${d.label} — ${d.transport === 'mqtt' ? `MQTT ${d.prodkey || '?'}/${d.deviceId || '?'}` : d.ip} · SOC ${d.minSoc}–${d.maxSoc}% · max ${d.maxOutput}/${d.maxInputPower} W · entladen ${d.dischargeAllowed ? 'ja' : 'nein'} · laden ${d.reverse ? 'ja' : 'nein'}`);
+  lines.push('MQTT-Broker: ' + (c.broker.host ? `${c.broker.host}:${c.broker.port}` : '(nicht gesetzt)'));
+  lines.push('Benachrichtigungen: ' + (c.notify.signal.phone || c.notify.whatsapp.phone || c.notify.webhook.url ? 'konfiguriert' : '(keine)'));
+  lines.push(`Regelung: Intervall ${c.regulation.intervalMs} ms · Setpoint ${c.regulation.setpoint} W · Hysterese ${c.regulation.hysteresis} W`);
+  $('summary').textContent = lines.join('\n');
+}
+
+// ---------- Formular einlesen ----------------------------------------------
+
+function collectForm(){
+  const c = structuredClone(CFG);
+  const gt = $('grid-type').value;
+  c.grid = gt === 'http_json'
+    ? { type: 'http_json', url: $('grid-url').value.trim(), field: $('grid-field').value.trim() || 'total_power', invert: $('grid-invert').checked }
+    : { type: 'shelly3em', ip: $('grid-ip').value.trim(), emId: num($('grid-emid').value, 0) };
+
+  c.devices = [...document.querySelectorAll('#devList .dev')].map((row, i) => {
+    const f = (name) => row.querySelector(`[data-f="${name}"]`);
+    const fv = (name) => (f(name) ? f(name).value : '');
+    const mq = fv('transport') === 'mqtt';
+    return {
+      id: row.dataset.id || ('dev' + i),
+      label: f('label').value.trim() || ('Gerät ' + (i + 1)),
+      ip: f('ip') ? f('ip').value.trim() : '',
+      ...(mq ? { transport: 'mqtt', prodkey: fv('prodkey'), deviceId: fv('deviceId'), kind: fv('kind'), sn: fv('sn') } : {}),
+      minSoc: num(f('minSoc').value, 10),
+      maxSoc: num(f('maxSoc').value, 100),
+      maxOutput: num(f('maxOutput').value, 2400),
+      maxInputPower: num(f('maxInputPower').value, 2400),
+      capacityKwh: num(f('capacityKwh').value, 0),
+      gridOffMode: num(f('gridOffMode').value, 0),
+      reverse: f('reverse').checked,
+      dischargeAllowed: f('dischargeAllowed').checked,
+      inputLimit: 0,
+    };
+  });
+
+  c.broker = { host: $('broker-host').value.trim(), port: num($('broker-port').value, 1883), user: $('broker-user').value.trim(), password: $('broker-pass').value, userId: num($('broker-userid').value, 38555) };
+  c.notify = {
+    signal: { phone: $('sig-phone').value.trim(), apikey: $('sig-apikey').value },
+    whatsapp: { phone: $('wa-phone').value.trim(), apikey: $('wa-apikey').value },
+    webhook: { url: $('wh-url').value.trim() },
+  };
+  c.regulation = {
+    ...c.regulation,
+    intervalMs: num($('reg-interval').value, 4000),
+    setpoint: num($('reg-setpoint').value, 0),
+    hysteresis: num($('reg-hysteresis').value, 12),
+    dampingFactor: num($('reg-damping').value, 0.65),
+    discharge: { concentrateBelow: num($('reg-dis-conc').value, 600), spreadAbove: num($('reg-dis-spread').value, 800) },
+    charge: { concentrateBelow: num($('reg-chg-conc').value, 600), spreadAbove: num($('reg-chg-spread').value, 800) },
+    dischargeStartupPower: num($('reg-dis-start').value, 40),
+    dischargeStopPower: num($('reg-dis-stop').value, 30),
+    reverseStartupPower: num($('reg-rev-start').value, 40),
+    reverseStopPower: num($('reg-rev-stop').value, 30),
+    chargeResetMargin: num($('reg-chg-reset').value, 10),
+    dischargeResetMargin: num($('reg-dis-reset').value, 3),
+    rebalance: { ...c.regulation.rebalance, socMargin: num($('reg-socmargin').value, 6) },
+    directionChangeHoldCycles: num($('reg-cooldown').value, 4),
+    gridReverseMode: $('reg-gridrev').value,
+    idleSkip: { ...c.regulation.idleSkip, enabled: $('reg-idle').checked },
+  };
+  const schedRows = [...document.querySelectorAll('#schedList .dev')];
+  const schedule = {
+    enabled: $('sched-enabled').checked,
+    outside: $('sched-outside').value === 'zero' ? 'zero' : 'locked',
+    windows: schedRows.map((row) => {
+      const f = (n) => row.querySelector(`[data-wf="${n}"]`);
+      const mode = f('mode').value;
+      const w = {
+        id: row.dataset.id || ('w' + Math.random().toString(36).slice(2, 8)),
+        label: f('label').value.trim(),
+        days: [...row.querySelectorAll('[data-day]')].filter((x) => x.checked).map((x) => Number(x.dataset.day)),
+        from: (f('fromKind') && f('fromKind').value !== 'time')
+          ? f('fromKind').value
+          : ((f('fromTime') && f('fromTime').value) || '00:00'),
+        to: (f('toKind') && f('toKind').value !== 'time')
+          ? f('toKind').value
+          : ((f('toTime') && f('toTime').value) || '00:00'),
+        mode,
+      };
+      const fo = f('fromOffset').value, too = f('toOffset').value;
+      if (fo !== '' && Number.isFinite(Number(fo))) w.fromOffset = Number(fo);
+      if (too !== '' && Number.isFinite(Number(too))) w.toOffset = Number(too);
+      if (mode === 'fixed') w.power = num(f('power').value, 800);
+      if (mode === 'charge') {
+        const socRaw = f('soc').value;
+        if (socRaw !== '' && Number.isFinite(Number(socRaw))) w.soc = Number(socRaw);
+        const cpRaw = f('chargePower').value;
+        if (cpRaw !== '' && Number.isFinite(Number(cpRaw))) w.chargePower = Number(cpRaw);
+      }
+      const devBoxes = [...row.querySelectorAll('[data-wdev]')];
+      if (devBoxes.length) {
+        const sel = devBoxes.filter((x) => x.checked).map((x) => x.dataset.wdev);
+        if (sel.length !== devBoxes.length) w.devices = sel; // alle angehakt = alle Geräte (kein Feld nötig)
+      }
+      return w;
+    }),
+    excluded: [...document.querySelectorAll('#schedExcluded input[type=checkbox]')].filter((x) => x.checked).map((x) => x.dataset.ex),
+    minSoc: {
+      enabled: $('ms-enabled').checked,
+      values: [...document.querySelectorAll('#msGrid input[data-ms]')].map((x) => num(x.value, 15)),
+    },
+  };
+  c.schedule = schedule;
+  const latRaw = $('loc-lat').value.trim(), lonRaw = $('loc-lon').value.trim();
+  if (latRaw !== '' && lonRaw !== '' && Number.isFinite(Number(latRaw)) && Number.isFinite(Number(lonRaw))) {
+    c.location = { lat: Number(latRaw), lon: Number(lonRaw) };
+  } else {
+    c.location = null;
+  }
+  const calRows = [...document.querySelectorAll('#calList .calrow')];
+  c.calib = {
+    enabled: $('cal-enabled').checked,
+    start: $('cal-start').value.trim() || '01:00',
+    sun: $('cal-sun').checked,
+    serial: $('cal-serial').checked,
+    devices: calRows.map((row) => ({
+      id: row.dataset.cid,
+      on: row.querySelector('[data-cl="on"]').checked,
+      days: num(row.querySelector('[data-cl="days"]').value, 14),
+    })),
+  };
+  c.coldKick = {
+    enabled: $('ck-enabled').checked,
+    inputLimit: num($('ck-power').value, 50),
+    maxHours: num($('ck-hours').value, 4),
+    sunOffset: num($('ck-offset').value, 60),
+    devices: [...document.querySelectorAll('#ckList input[data-ck]')].filter((x) => x.checked).map((x) => x.dataset.ck),
+  };
+  c.forecast = {
+    source: $('fc-source').value,
+    intervalMin: num($('fc-interval').value, 60),
+    tilt: num($('fc-tilt').value, 30),
+    azimuth: num($('fc-azimuth').value, 0),
+    kwp: num($('fc-kwp').value, 0),
+    solcastKey: $('fc-solcast-key').value,
+    solcastSite: $('fc-solcast-site').value.trim(),
+  };
+  c.watchdog = {
+    offlineCycles: num($('wd-offline').value, 3),
+    packMinVolt: num($('wd-minvolt').value, 2.9),
+    packResetVolt: num($('wd-resetvolt').value, 3.1),
+    dailySummary: $('wd-daily').checked,
+    dailySummaryTime: $('wd-time').value.trim() || '08:00',
+  };
+
+  CFG = c;
+  return c;
+}
+
+// ---------- Zeitplan ---------------------------------------------------------
+
+const DAYS = [['Mo', 1], ['Di', 2], ['Mi', 3], ['Do', 4], ['Fr', 5], ['Sa', 6], ['So', 0]];
+const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+
+function winModeChanged(sel){
+  const row = sel.closest('.dev');
+  if (!row) return;
+  row.classList.remove('wmode-zero', 'wmode-fixed', 'wmode-charge', 'wmode-locked');
+  row.classList.add('wmode-' + sel.value);
+}
+
+function winKindChanged(sel){
+  const box = sel.closest('.wtimebox') || sel.parentNode;
+  const t = box && box.querySelector('input[type="time"]');
+  if (t) t.hidden = sel.value !== 'time';
+}
+
+function isSunKind(v){ return v === 'sunrise' || v === 'sunset'; }
+function hhmm(v){
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || '').trim());
+  return m ? String(Math.min(23, Number(m[1]))).padStart(2, '0') + ':' + m[2] : '00:00';
+}
+
+function sunSelectHtml(kind, name){
+  const opt = (v, label) => `<option value="${v}" ${kind === v ? 'selected' : ''}>${label}</option>`;
+  return opt('time', 'Uhrzeit') + opt('sunrise', 'Sonnenaufgang') + opt('sunset', 'Sonnenuntergang');
+}
+
+function renderWindows(){
+  const el = $('schedList');
+  const ws = (CFG.schedule && CFG.schedule.windows) || [];
+  if (!ws.length){ el.innerHTML = '<div class="msg">Keine Zeitfenster.</div>'; return; }
+  el.innerHTML = ws.map((w, i) => {
+    const kf = isSunKind(w.from) ? w.from : 'time';
+    const kt = isSunKind(w.to) ? w.to : 'time';
+    const tf = kf === 'time' ? hhmm(w.from || '22:00') : '22:00';
+    const tt = kt === 'time' ? hhmm(w.to || '06:00') : '06:00';
+    return `
+    <div class="dev wmode-${esc(w.mode || 'zero')}" data-id="${esc(w.id)}">
+      <div class="devhead"><b>Fenster ${i + 1}</b><button class="danger" onclick="removeWindow(${i})">entfernen</button></div>
+      <div class="grid2">
+        <label>Label <input type="text" data-wf="label" value="${esc(w.label || '')}"></label>
+        <label>Modus
+          <select data-wf="mode" onchange="winModeChanged(this)">
+            <option value="zero" ${w.mode === 'zero' ? 'selected' : ''}>zero — Nulleinspeisung</option>
+            <option value="fixed" ${w.mode === 'fixed' ? 'selected' : ''}>fixed — feste Entladeleistung</option>
+            <option value="charge" ${w.mode === 'charge' ? 'selected' : ''}>charge — Netz-Laden</option>
+            <option value="locked" ${w.mode === 'locked' ? 'selected' : ''}>locked — Entladen gesperrt</option>
+          </select></label>
+        <label>Von <span class="wtimebox"><select data-wf="fromKind" onchange="winKindChanged(this)">${sunSelectHtml(kf)}</select><input type="time" data-wf="fromTime" value="${tf}" ${kf === 'time' ? '' : 'hidden'}></span></label>
+        <label>Bis <span class="wtimebox"><select data-wf="toKind" onchange="winKindChanged(this)">${sunSelectHtml(kt)}</select><input type="time" data-wf="toTime" value="${tt}" ${kt === 'time' ? '' : 'hidden'}></span></label>
+        <label>Versatz von (min) <input type="number" data-wf="fromOffset" placeholder="0" value="${w.fromOffset ?? ''}"></label>
+        <label>Versatz bis (min) <input type="number" data-wf="toOffset" placeholder="0" value="${w.toOffset ?? ''}"></label>
+        <label class="wfixed">Leistung (W) <input type="number" data-wf="power" value="${w.power ?? ''}"></label>
+        <label class="wcharge">Ziel-SOC (%) <input type="number" data-wf="soc" min="1" max="99" value="${w.soc ?? ''}"></label>
+        <label class="wcharge">Ladeleistung (W) <input type="number" data-wf="chargePower" value="${w.chargePower ?? ''}"></label>
+      </div>
+      <div class="row">${DAYS.map(([n, d]) => `<label class="chk" style="margin:0"><input type="checkbox" data-day="${d}" ${(w.days || []).includes(d) ? 'checked' : ''}>${n}</label>`).join('')}</div>
+      <div class="row"><span class="sub" style="margin-right:4px">Geräte:</span>${(CFG.devices || []).map((d) => `<label class="chk" style="margin:0"><input type="checkbox" data-wdev="${esc(d.id)}" ${(!w.devices || w.devices.includes(d.id)) ? 'checked' : ''}> ${esc(d.label || d.id)}</label>`).join('') || '<span class="msg">—</span>'}</div>
+    </div>`;
+  }).join('');
+}
+
+function addWindow(){
+  collectForm();
+  CFG.schedule = CFG.schedule || { enabled: false, outside: 'locked', windows: [], excluded: [], minSoc: { enabled: false, values: Array(12).fill(15) } };
+  CFG.schedule.windows.push({ id: 'w' + Date.now(), label: 'Zeitfenster', days: [1, 2, 3, 4, 5], from: '22:00', to: '06:00', mode: 'zero' });
+  renderWindows();
+}
+function removeWindow(i){
+  collectForm();
+  CFG.schedule.windows.splice(i, 1);
+  renderWindows();
+}
+
+function renderMinSocGrid(){
+  const el = $('msGrid');
+  const vals = (CFG.schedule && CFG.schedule.minSoc && CFG.schedule.minSoc.values) || Array(12).fill(15);
+  el.innerHTML = MONTHS.map((m, i) => `<label>${m} <input type="number" data-ms="${i}" min="10" max="95" value="${vals[i] ?? 15}"></label>`).join('');
+}
+
+function renderCalibList(){
+  const el = $('calList');
+  if (!el) return;
+  const cur = (CFG.calib && CFG.calib.devices) || [];
+  if (!CFG.devices.length){ el.innerHTML = '<span class="msg">Keine Geräte.</span>'; return; }
+  el.innerHTML = CFG.devices.map((d) => {
+    const c = cur.find((x) => x.id === d.id) || { on: false, days: 14 };
+    return `<div class="calrow row" data-cid="${esc(d.id)}" style="margin-top:4px">
+      <label class="chk" style="margin:0"><input type="checkbox" data-cl="on" ${c.on ? 'checked' : ''}> ${esc(d.label || d.id)}</label>
+      <label style="margin:0">alle <input type="number" data-cl="days" min="1" max="60" value="${c.days ?? 14}" style="width:80px;display:inline-block"> Tage</label>
+    </div>`;
+  }).join('');
+}
+
+function renderColdList(){
+  const el = $('ckList');
+  if (!el) return;
+  const cur = (CFG.coldKick && CFG.coldKick.devices) || [];
+  if (!CFG.devices.length){ el.innerHTML = '<span class="msg">Keine Geräte.</span>'; return; }
+  el.innerHTML = `<div class="row">` + CFG.devices.map((d) =>
+    `<label class="chk" style="margin:0 12px 0 0"><input type="checkbox" data-ck="${esc(d.id)}" ${cur.includes(d.id) ? 'checked' : ''}> ${esc(d.label || d.id)}</label>`
+  ).join('') + `</div>`;
+}
+
+async function renderTimeline(){
+  const el = $('schedTimeline');
+  if (!el) return;
+  try {
+    const j = await api('/api/schedule/timeline');
+    const segs = j.segments || [];
+    const sun = j.sun || null;
+    const fmtSun = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    const info = $('tlSunInfo');
+    if (info) info.textContent = sun ? `☀ Sonnenaufgang ${fmtSun(sun.sunrise)} · Sonnenuntergang ${fmtSun(sun.sunset)}` : '';
+    if (!segs.length){ el.innerHTML = '<div class="msg" style="padding:6px 10px">Zeitplan aus — keine Abschnitte</div>'; return; }
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const sunMarks = sun
+      ? `<div class="tlsun" style="left:${(sun.sunrise / 1440 * 100).toFixed(3)}%" title="Sonnenaufgang ${fmtSun(sun.sunrise)}"></div>` +
+        `<div class="tlsun" style="left:${(sun.sunset / 1440 * 100).toFixed(3)}%" title="Sonnenuntergang ${fmtSun(sun.sunset)}"></div>`
+      : '';
+    el.innerHTML = segs.map((s) => `<div class="tlseg m-${esc(s.mode)}" style="left:${(s.from / 1440 * 100).toFixed(3)}%;width:${((s.to - s.from) / 1440 * 100).toFixed(3)}%" title="${esc(s.mode)} ${String(Math.floor(s.from / 60)).padStart(2, '0')}:${String(s.from % 60).padStart(2, '0')}–${String(Math.floor(s.to / 60)).padStart(2, '0')}:${String(s.to % 60).padStart(2, '0')}"></div>`).join('')
+      + sunMarks
+      + `<div class="tlnow" style="left:${(nowMin / 1440 * 100).toFixed(3)}%" title="jetzt"></div>`;
+  } catch (e) { el.innerHTML = ''; }
+}
+
+// ---------- Klappbare Sektionen ----------------------------------------------
+
+function makeCollapsible(){
+  document.querySelectorAll('section.fsec').forEach((sec) => {
+    if (sec.querySelector(':scope > details.sec-det')) return;
+    const h2 = sec.querySelector(':scope > h2');
+    if (!h2) return;
+    const det = document.createElement('details');
+    det.className = 'sec-det';
+    det.open = false; // Standard: zugeklappt
+    const sum = document.createElement('summary');
+    sum.appendChild(h2.cloneNode(true));
+    h2.remove();
+    const kids = [...sec.childNodes];
+    det.appendChild(sum);
+    for (const k of kids) { if (k !== h2 && !(k.nodeType === 1 && k.matches('details.sec-det'))) det.appendChild(k); }
+    sec.appendChild(det);
+  });
+}
+
+// ---------- Navigation -------------------------------------------------------
+
+function setMode(m){
+  MODE = m; STEP = 1;
+  if (m === 'settings') collectForm();
+  applyMode();
+}
+function stepNext(){
+  collectForm();
+  if (STEP < 5){ STEP++; applyMode(); }
+  else save();
+}
+function stepBack(){ collectForm(); if (STEP > 1){ STEP--; applyMode(); } }
+
+// ---------- Aktionen ---------------------------------------------------------
+
+async function testGrid(){
+  collectForm();
+  $('gridTest').textContent = 'teste …'; $('gridTest').className = 'msg';
+  try {
+    const j = await api('/api/test/grid', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ grid: CFG.grid }) });
+    if (j.ok){
+      const p = j.power;
+      $('gridTest').textContent = `OK — ${Math.round(p)} W (${p >= 0 ? 'Bezug' : 'Einspeisung'})`;
+      $('gridTest').className = 'msg ok';
+    } else { $('gridTest').textContent = 'Fehler: ' + j.error; $('gridTest').className = 'msg err'; }
+  } catch(e){ $('gridTest').textContent = 'Fehler: ' + e.message; $('gridTest').className = 'msg err'; }
+}
+
+async function testDevice(i){
+  collectForm();
+  const row = [...document.querySelectorAll('#devList .dev')].find(r => r.dataset.id === CFG.devices[i].id) || document.querySelectorAll('#devList .dev')[i];
+  const out = row ? row.querySelector('.msg') : null;
+  const ip = CFG.devices[i].ip;
+  if (out){ out.textContent = 'teste …'; out.className = 'msg'; }
+  try {
+    const j = await api('/api/test/device', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ ip }) });
+    if (j.ok){
+      const d = j.device;
+      if (out){ out.textContent = `OK — SOC ${d.soc}% · SN ${d.serial || '?'} · acMode ${d.acMode} · ${Math.round(d.zenPower)} W`; out.className = 'msg ok'; }
+    } else if (out){ out.textContent = 'Fehler: ' + j.error; out.className = 'msg err'; }
+  } catch(e){ if (out){ out.textContent = 'Fehler: ' + e.message; out.className = 'msg err'; } }
+}
+
+function addDevice(){
+  collectForm();
+  const n = CFG.devices.length + 1;
+  CFG.devices.push({ id: 'dev' + Date.now(), label: 'Gerät ' + n, ip: '', minSoc: 10, maxSoc: 100, maxOutput: 2400, maxInputPower: 2400, gridOffMode: 0, reverse: true, dischargeAllowed: true, inputLimit: 0 });
+  renderDevices();
+}
+function removeDevice(i){
+  collectForm();
+  CFG.devices.splice(i, 1);
+  renderDevices();
+}
+
+function devSrcChanged(){
+  const sel = document.querySelector('input[name="devsrc"]:checked');
+  const cloud = sel && sel.value === 'cloud';
+  $('cloudPanel').classList.toggle('hidden', !cloud);
+}
+
+async function cloudFetch(){
+  const tok = $('cloud-token').value.trim();
+  if (!tok){ $('cloudMsg').textContent = 'apptoken fehlt'; $('cloudMsg').className = 'msg err'; return; }
+  $('cloudMsg').textContent = 'hole Geräteliste …'; $('cloudMsg').className = 'msg';
+  try {
+    const j = await api('/api/cloud/devices', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ apptoken: tok }) });
+    if (!j.ok){ $('cloudMsg').textContent = 'Fehler: ' + j.error; $('cloudMsg').className = 'msg err'; return; }
+    CLOUD = j.devices || [];
+    $('cloudMsg').textContent = CLOUD.length + ' Gerät(e) gefunden — Namen/IP prüfen, dann übernehmen.';
+    $('cloudMsg').className = 'msg ok';
+    $('cloudList').innerHTML = CLOUD.map((d, i) => {
+      const http = d.transport === 'http';
+      return `<div class="dev" data-c="${i}">
+        <div class="devhead"><label class="chk" style="margin:0"><input type="checkbox" data-cb="${i}" checked> <b>${esc(d.model || d.product || d.prodkey)}</b></label>
+          <span class="sub">${esc(d.sn)} · ${esc(d.kind)} · ${d.transport === 'mqtt' ? 'MQTT' : 'HTTP'}${d.online ? ' · online' : ' · offline'}</span></div>
+        <div class="grid2">
+          <label>Name <input type="text" data-cf="name" value="${esc(d.name || '')}"></label>
+          <label>IP <input type="text" data-cf="ip" value="${esc(d.ip || '')}"></label>
+          <label>max Entladen (W) <input type="number" data-cf="maxOutput" value="${d.maxOutput}"></label>
+          <label>max Laden (W) <input type="number" data-cf="maxInputPower" value="${d.maxInputPower}"></label>
+        </div>
+      </div>`;
+    }).join('');
+    $('cloudApply').classList.toggle('hidden', !CLOUD.length);
+  } catch(e){ $('cloudMsg').textContent = 'Fehler: ' + e.message; $('cloudMsg').className = 'msg err'; }
+}
+
+function cloudApply(){
+  collectForm();
+  const rows = [...document.querySelectorAll('#cloudList .dev')];
+  let added = 0;
+  for (const row of rows){
+    const cb = row.querySelector('input[type=checkbox]');
+    if (!cb || !cb.checked) continue;
+    const d = CLOUD[Number(row.dataset.c)];
+    const f = (n) => row.querySelector(`[data-cf="${n}"]`).value;
+    const id = String(d.deviceId || ('dev' + Date.now())).toLowerCase();
+    if (CFG.devices.some(x => x.id === id)) continue;
+    CFG.devices.push({
+      id,
+      label: f('name').trim() || d.model || 'Gerät',
+      ip: f('ip').trim(),
+      ...(d.transport === 'mqtt' ? { transport: 'mqtt', prodkey: d.prodkey || '', deviceId: d.deviceId || '', kind: d.kind || '', sn: d.sn || '' } : {}),
+      minSoc: 10, maxSoc: 100,
+      maxOutput: num(f('maxOutput'), d.maxOutput || 2400),
+      maxInputPower: num(f('maxInputPower'), d.maxInputPower || 2400),
+      gridOffMode: 0, reverse: true, dischargeAllowed: true, inputLimit: 0,
+    });
+    added++;
+  }
+  renderDevices();
+  $('cloudApply').classList.add('hidden');
+  if (added) $('cloudMsg').textContent = added + ' Gerät(e) in die Liste übernommen — oben noch Name/IP prüfen und speichern.';
+}
+
+async function save(){
+  collectForm();
+  const dryStart = $('dryRunStart');
+  try {
+    const body = { config: CFG };
+    if (MODE === 'wizard' && STEP === 5) body.config.dryRun = dryStart.checked;
+    await api('/api/config', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    $('saveMsg').textContent = 'Gespeichert ✓ — Regler läuft mit der neuen Konfiguration.';
+    $('saveMsg').className = 'msg ok';
+    await load();
+    await refreshModeBadge();
+    if (MODE === 'wizard'){ MODE = 'settings'; applyMode(); }
+  } catch(e){ $('saveMsg').textContent = 'Fehler: ' + e.message; $('saveMsg').className = 'msg err'; }
+}
+
+async function toggleDryRun(){
+  try {
+    const st = await api('/api/state');
+    const j = await api('/api/actions/dryrun', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ value: !st.dryRun }) });
+    $('dryMsg').textContent = j.dryRun ? 'dryRun ist AN (schreibt nichts)' : 'dryRun ist AUS — Regler ist scharf!';
+    $('dryMsg').className = 'msg ' + (j.dryRun ? 'ok' : 'err');
+    await refreshModeBadge();
+  } catch(e){ $('dryMsg').textContent = 'Fehler: ' + e.message; $('dryMsg').className = 'msg err'; }
+}
+
+async function refreshModeBadge(){
+  try {
+    const st = await api('/api/state');
+    const b = $('modeBadge');
+    b.textContent = st.dryRun ? 'DRYRUN' : 'SCHARF';
+    b.className = 'badge ' + (st.dryRun ? 'dry' : 'live');
+    $('btnDryToggle').textContent = st.dryRun ? 'dryRun ausschalten (scharf)' : 'dryRun einschalten';
+  } catch(e){ /* egal */ }
+}
+
+function exportConfig(){
+  collectForm();
+  const blob = new Blob([JSON.stringify(CFG, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'zendure-one-config.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+async function importConfig(ev){
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  try {
+    const text = await f.text();
+    const cfg = JSON.parse(text);
+    await api('/api/config', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ config: cfg }) });
+    $('saveMsg').textContent = 'Import erfolgreich ✓'; $('saveMsg').className = 'msg ok';
+    await load();
+  } catch(e){ $('saveMsg').textContent = 'Import-Fehler: ' + e.message; $('saveMsg').className = 'msg err'; }
+  ev.target.value = '';
+}
+
+async function restartApp(){
+  if (!confirm('Zendure One neu starten?')) return;
+  try { await api('/api/app/restart', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' }); } catch(e){}
+  $('saveMsg').textContent = 'Neustart läuft … Seite in ein paar Sekunden neu laden.'; $('saveMsg').className = 'msg';
+}
+
+(async function init(){
+  try {
+    await load();
+    makeCollapsible();
+    await refreshModeBadge();
+    MODE = CFG.devices.length && CFG.grid && (CFG.grid.ip || CFG.grid.url) ? 'settings' : 'wizard';
+    STEP = 1;
+    applyMode();
+  } catch(e){
+    document.body.insertAdjacentHTML('afterbegin', '<div class="card" style="color:var(--bad)">Konfigurator konnte nicht laden: ' + esc(e.message) + '</div>');
+  }
+})();
+</script>
+</body>
+</html>

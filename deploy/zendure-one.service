@@ -1,0 +1,17 @@
+[Unit]
+Description=Zendure One (Regler, Dashboard, Konfigurator)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Platzhalter beim Installieren ersetzen:
+User=<USER>
+WorkingDirectory=<INSTALL_DIR>
+ExecStart=/usr/bin/env node <INSTALL_DIR>/src/main.ts
+Environment=ZENDURE_DATA_DIR=<INSTALL_DIR>/data
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

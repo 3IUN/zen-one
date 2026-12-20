@@ -1,0 +1,1176 @@
+/* Zendure One — Energiefluss (2D, „Original-Optik“)
+ *
+ * Eigene, von Home Assistant gelöste Umsetzung in einer Web-Component <zo-flow>.
+ * Die 2D-Grafik (Aufbau, Farben, Kacheln, Ring, Flusslinien, Fußzeile) orientiert
+ * sich an der energy-cockpit-Flow-Karte (c) 2026 Musicmaker3112 (MIT).
+ * Kein hass-Objekt, keine ha-*-Elemente: alle Werte kommen aus unserem
+ * /api/state-Snapshot; Klick auf eine Kachel öffnet unser Detail-Fenster.
+ *
+ *   const el = document.querySelector('zo-flow');
+ *   el.setState(snapshot);
+ */
+
+const FLOW_CSS = `
+:host{display:block;font-size:17.5px;--ov:255,255,255;--bg0:#070b14;--bg1:#121b30;--bg2:#172440;--panel:#0c1322;--txt:#e8eefc;--mut:139,151,179;--stroke:rgba(255,255,255,.08);--glass:rgba(255,255,255,.035);--pv:255,197,61;--imp:255,92,122;--exp:52,211,153;--bat:96,165,250;--chg:56,189,248;--dis:96,165,250;--home:34,211,238;color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+.wrap{padding:22px;position:relative;border-radius:24px;background:radial-gradient(120% 80% at 50% 0%,var(--bg1) 0%,var(--bg0) 65%);border:1px solid rgba(var(--ov),.06);overflow:hidden}
+.wrap:before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(40% 30% at 18% 18%,rgba(var(--pv),.11),transparent 70%),radial-gradient(40% 35% at 85% 40%,rgba(var(--bat),.09),transparent 70%),radial-gradient(35% 30% at 50% 45%,rgba(var(--home),.10),transparent 70%)}
+header{display:flex;align-items:center;flex-wrap:wrap;margin:0 0 20px;position:relative;z-index:2}
+header>*{margin:3px 0 3px 8px}
+.title{font-size:1.05em;font-weight:650;display:flex;align-items:center;margin:3px auto 3px 0;letter-spacing:.01em}
+.live{width:8px;height:8px;border-radius:50%;background:rgb(var(--exp));margin-right:10px;position:relative}
+.live:after{content:'';position:absolute;inset:0;border-radius:50%;background:rgb(var(--exp));opacity:0;animation:ping 2s infinite}
+@keyframes ping{0%{transform:scale(1);opacity:.7}100%{transform:scale(3.5);opacity:0}}
+.clock{font-variant-numeric:tabular-nums;color:var(--txt);font-weight:650;margin-left:4px;font-size:1.45em;letter-spacing:.01em}
+.pill{font-size:.74em;color:rgb(var(--mut));padding:6px 11px;border-radius:999px;background:var(--glass);border:1px solid var(--stroke)}
+.pill b{color:var(--txt);font-weight:650;font-variant-numeric:tabular-nums;margin-left:4px}
+.pill.pd:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:middle;position:relative;top:-1px;background:rgb(var(--c));box-shadow:0 0 0 1px rgba(var(--c),.35)}
+.stage{position:relative;z-index:1}
+svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:0}
+.track{fill:none;stroke:rgba(var(--ov),.07);stroke-width:2}
+.link{opacity:0;transition:opacity .8s ease}
+.link.on{opacity:1}
+.flow{fill:none;stroke:rgb(var(--c));stroke-width:4.5;stroke-linecap:round;stroke-dasharray:0 18;opacity:0;transition:opacity .6s;animation:dash var(--d,1s) linear infinite}
+.link.on .flow{opacity:1}
+.link.on .track{stroke:rgba(var(--c),.28)}
+.link.rev .flow{animation-direction:reverse}
+@keyframes dash{from{stroke-dashoffset:0}to{stroke-dashoffset:-18}}
+.layout{position:relative;z-index:1;display:grid;grid-template-columns:1fr minmax(170px,1.15fr) 1fr;grid-template-areas:"pv hub bat" "grid hub bat";grid-gap:24px 34px;align-items:center}
+.node{position:relative;padding:15px 16px;border-radius:22px;background:linear-gradient(180deg,rgba(12,19,34,.46) 0%,rgba(12,19,34,.76) 42%,rgba(12,19,34,.94) 100%);border:1px solid var(--stroke);cursor:pointer;transition:border-color .5s,box-shadow .5s,transform .25s,opacity .5s;min-width:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.node:active{transform:scale(.98)}
+.node.on{border-color:rgba(var(--c),.6);box-shadow:0 0 22px -8px rgba(var(--c),.45)}
+.node:not(.on){border-color:rgba(var(--ov),.05)}
+.node:not(.on) .val,.node:not(.on) .n-top{opacity:.7}
+.pv{grid-area:pv}.grid{grid-area:grid}.bat{grid-area:bat}
+.bats{grid-area:bat;display:flex;flex-direction:column;justify-content:center;gap:18px;min-width:0}
+.bats .bat{grid-area:auto}
+.n-top{display:flex;align-items:center;color:rgb(var(--mut));font-size:.7em;text-transform:uppercase;letter-spacing:.1em;font-weight:650}
+.ico{width:32px;height:32px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:rgba(var(--c),.16);color:rgb(var(--c));flex:none;margin-right:9px}
+.ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.val{margin-top:12px;display:flex;align-items:baseline}
+.num{font-size:1.95em;font-weight:750;letter-spacing:-.025em;font-variant-numeric:tabular-nums;line-height:1;color:var(--txt);transition:color .5s}
+.node.on .num{color:rgb(var(--c))}
+.unit{font-size:.85em;color:rgb(var(--mut));font-weight:650;margin-left:5px}
+.tag{display:inline-flex;margin-top:9px;font-size:.64em;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 9px;border-radius:999px;background:rgba(var(--c),.15);color:rgb(var(--c))}
+.tag:empty{display:none}
+.sub{margin-top:9px;font-size:.74em;color:rgb(var(--mut));line-height:1.55}
+.sub:empty{display:none}
+.sub .sr{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:12px}
+.sub .sr b{color:var(--txt);font-weight:650;font-variant-numeric:tabular-nums;margin-left:auto}
+.soc{margin-top:13px;position:relative;height:12px;border-radius:999px;background:rgba(var(--ov),.12);box-shadow:inset 0 0 0 1px rgba(var(--ov),.08);overflow:hidden}
+.soc-fill{position:absolute;top:0;left:0;bottom:0;width:0;border-radius:inherit;background:linear-gradient(90deg,rgba(var(--sc,var(--c)),.65),rgb(var(--sc,var(--c))));box-shadow:0 0 8px rgba(var(--sc,var(--c)),.45);transition:width 1.2s cubic-bezier(.2,.8,.2,1)}
+.bat.charging .soc-fill:after{content:'';position:absolute;top:0;bottom:0;left:0;width:38%;background:linear-gradient(90deg,transparent,rgba(var(--ov),.3),transparent);animation:shine 2.8s ease-in-out infinite}
+@keyframes shine{from{transform:translateX(-110%)}to{transform:translateX(275%)}}
+.soc-low,.soc-high{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(-45deg,rgba(var(--ov),.22) 0 3px,rgba(var(--ov),.06) 3px 6px);pointer-events:none}
+.soc-low{left:0;border-right:1px solid rgba(var(--ov),.5)}
+.soc-high{right:0;border-left:1px solid rgba(var(--ov),.5)}
+.soc-row{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px;margin-top:7px;font-size:.74em;color:rgb(var(--mut))}
+.soc-row b{color:var(--txt);font-weight:650;font-variant-numeric:tabular-nums;margin-left:auto}
+.avail{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px;margin-top:6px;font-size:.74em;color:#8fe3a8}
+.avail b{color:#8fe3a8;font-weight:700;font-variant-numeric:tabular-nums;margin-left:auto}
+.hub-wrap{grid-area:hub;display:flex;flex-direction:column;align-items:center}
+.hub{position:relative;width:100%;max-width:250px}
+.hub:before{content:'';display:block;padding-top:100%}
+.hub svg.ring{position:absolute;top:0;left:0;width:100%;height:100%;transform:rotate(-90deg);overflow:visible}
+.ring-bg{fill:none;stroke:rgba(var(--ov),.06);stroke-width:6}
+.orbit{fill:none;stroke:rgba(var(--ov),.22);stroke-width:1.1;stroke-linecap:round;stroke-dasharray:0 4;transform-origin:60px 60px;animation:spin 40s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.seg{fill:none;stroke:currentColor;stroke-width:6;stroke-linecap:round;stroke-dasharray:0 100;opacity:0;transition:opacity .6s,stroke-dasharray 1.2s cubic-bezier(.2,.8,.2,1),stroke-dashoffset 1.2s cubic-bezier(.2,.8,.2,1)}
+.core{position:absolute;top:14%;left:14%;right:14%;bottom:14%;border-radius:50%;background:radial-gradient(circle at 50% 28%,var(--bg2),var(--bg0) 72%);border:1px solid rgba(var(--ov),.08);box-shadow:0 0 0 1px rgba(var(--home),.35),inset 0 1px 0 rgba(var(--ov),.07);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer}
+.core .hico{display:flex;align-items:center;justify-content:center;width:50px;height:50px;border-radius:16px;margin-bottom:6px;color:rgb(var(--home));background:rgba(var(--home),.16)}
+.core .hico svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.core .val{margin:0}
+.core .num{font-size:2.15em;color:rgb(var(--home))}
+.hub-lbl{font-size:.62em;letter-spacing:.16em;text-transform:uppercase;color:rgb(var(--mut));font-weight:650;margin-top:7px}
+.mix{display:flex;font-size:.7em;color:rgb(var(--mut));flex-wrap:wrap;justify-content:center;margin-top:44px;transform:translateY(56px)}
+.mix span{display:flex;align-items:center;margin:0 6px}
+.mix i{width:7px;height:7px;border-radius:50%;background:rgb(var(--c));box-shadow:0 0 0 1px rgba(var(--c),.35);margin-right:5px}
+.mix b{color:var(--txt);font-variant-numeric:tabular-nums;font-weight:600;margin-left:4px}
+footer{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;padding-top:18px;border-top:1px solid var(--stroke);position:relative}
+.stat{flex:1 1 auto;min-width:max-content;display:flex;flex-direction:column;padding:11px 13px;border-radius:15px;background:linear-gradient(150deg,rgba(var(--c,var(--ov)),.11),rgba(var(--c,var(--ov)),.015) 62%);border:1px solid rgba(var(--c,var(--ov)),.2)}
+.stat span{font-size:.62em;color:rgb(var(--mut));text-transform:uppercase;letter-spacing:.09em;font-weight:650;display:flex;align-items:center;margin-bottom:5px}
+.stat span i{flex:none;width:6px;height:6px;border-radius:50%;background:rgb(var(--c));margin-right:6px}
+.stat b{font-size:1.1em;font-variant-numeric:tabular-nums;font-weight:700;margin-top:auto}
+.stat small{color:rgb(var(--mut));font-weight:500;font-size:.65em;margin-left:3px}
+
+:host([fill]){height:100%}
+:host([fill]) .wrap{height:100%;padding:0}
+:host([fill]) .content{position:absolute;top:0;left:0;width:100%;padding:22px;transform-origin:top left}
+
+.sky-clouds,.sky-fog,.sky-flash,.sky-wx{position:absolute;inset:0;pointer-events:none}
+.sky-clouds{overflow:hidden;z-index:2}
+.sky-clouds .layer{position:absolute;inset:0}
+.cloud{position:absolute;border-radius:50%;filter:blur(18px);background:radial-gradient(closest-side,rgba(175,192,222,.62),rgba(175,192,222,.42) 45%,rgba(175,192,222,0) 76%),radial-gradient(closest-side,rgba(140,162,200,.5),rgba(140,162,200,0) 74%);background-position:0 55%,65% 45%;background-size:68% 78%,72% 66%;background-repeat:no-repeat}
+.sky-fog{z-index:3}
+.sky-wx{z-index:4}
+.sky-flash{z-index:5}
+@keyframes cloudmove{from{transform:translateX(-130%)}to{transform:translateX(300%)}}
+.sky-fog{opacity:0;transition:opacity 1.8s;background:linear-gradient(180deg,transparent 8%,rgba(195,210,235,.2) 30%,rgba(195,210,235,.08) 52%,rgba(195,210,235,.24) 80%,transparent 100%)}
+.sky-fog.on{opacity:1;animation:fogdrift 12s ease-in-out infinite alternate}
+@keyframes fogdrift{from{transform:translateY(-8%)}to{transform:translateY(8%)}}
+.sky-wx{width:100%;height:100%;opacity:0;transition:opacity 1.2s}
+.sky-wx.on{opacity:1}
+.sky-flash{background:rgba(205,220,255,.45);opacity:0;transition:opacity .45s}
+dialog.det{color:var(--txt);background:linear-gradient(180deg,rgba(12,19,34,.92),rgba(12,19,34,.98)),var(--bg1);border:1px solid rgba(var(--c,var(--ov)),.55);border-radius:22px;padding:0;width:min(520px,92vw);box-shadow:0 0 28px -6px rgba(var(--c,var(--ov)),.55),0 20px 60px rgba(0,0,0,.55)}
+dialog.det::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(2px)}
+.det-h{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid rgba(var(--c,var(--ov)),.3);font-weight:650;color:rgb(var(--c,var(--ov)))}
+.det-x{background:none;border:0;color:rgb(var(--mut));font-size:20px;cursor:pointer;line-height:1}
+.det-b{padding:12px 16px 16px;font-size:.85em}
+.det-row{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid rgba(var(--ov),.06)}
+.det-row span{color:rgb(var(--mut))}
+.det-row b{font-variant-numeric:tabular-nums}
+.det-sub{margin:12px 0 4px;font-size:.72em;text-transform:uppercase;letter-spacing:.08em;color:rgb(var(--mut));font-weight:650}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 8px}
+.ctl-b{font:inherit;font-size:.76em;font-weight:650;padding:7px 12px;border-radius:999px;border:1px solid rgba(var(--ov),.16);background:rgba(var(--ov),.04);color:var(--txt);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.ctl-b:disabled{opacity:.5;cursor:default}
+.ctl-b.on{border-color:rgba(52,211,153,.55);background:rgba(52,211,153,.13);color:#7ee787}
+.ctl-b.off{border-color:rgba(255,92,122,.45);background:rgba(255,92,122,.12);color:#ff8ba0}
+.ctl-b.act{border-color:rgba(56,189,248,.55);background:rgba(56,189,248,.13);color:#7dd3fc}
+.ctl-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0}
+.ctl-w{width:88px;font:inherit;font-size:.8em;font-variant-numeric:tabular-nums;padding:7px 9px;border-radius:10px;border:1px solid rgba(var(--ov),.16);background:rgba(0,0,0,.28);color:var(--txt)}
+.ctl-hint{font-size:.72em;color:rgb(var(--mut));line-height:1.45;margin:2px 0 6px}
+.ctl-msg{font-size:.74em;color:#ff8ba0;margin:4px 0 6px}
+.dchart{width:100%;height:130px;display:block;margin-top:2px}
+table.packs{width:100%;border-collapse:collapse;font-size:.78em}
+table.packs th{text-align:left;color:rgb(var(--mut));font-weight:600;padding:3px 4px}
+table.packs td{padding:3px 4px;border-top:1px solid rgba(var(--ov),.06);font-variant-numeric:tabular-nums}
+.sky{position:absolute;inset:0;pointer-events:none;z-index:0;overflow:hidden;border-radius:inherit}
+.sky-sun{position:absolute;z-index:1;width:60px;height:60px;border-radius:50%;background:radial-gradient(circle,#fff4c7 0%,#ffd06a 55%,#ff9d45 100%);box-shadow:0 0 46px 16px rgba(255,190,90,.32);opacity:0;transition:opacity 1s,left .8s,top .8s}
+.sky-moon{position:absolute;z-index:1;width:54px;height:54px;opacity:0;transition:opacity 1s,left .8s,top .8s}
+.sky-moon svg{width:100%;height:100%;overflow:visible}
+.sky-moon .moon-bg{fill:rgba(233,229,210,.08)}
+.sky-moon .moon-lit{fill:#e9e5d2;filter:drop-shadow(0 0 9px rgba(233,229,210,.45))}
+@media (max-width:640px){.wrap{padding:14px 12px}.layout{gap:14px 12px;grid-template-columns:1fr minmax(120px,1fr) 1fr}.num{font-size:1.4em}.core .num{font-size:1.5em}}
+`;
+
+const ICON_PV = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>';
+const ICON_GRID = '<svg viewBox="0 0 24 24"><path d="M8 3l4 5 4-5M9 9h6M8.5 9v12M15.5 9v12M6 21h12M9.5 13h5M9.5 17h5"/></svg>';
+const ICON_BAT = '<svg viewBox="0 0 24 24"><rect x="3" y="8" width="16" height="9" rx="2"/><path d="M21 11v3"/><path d="M6.5 11v3M9.5 11v3"/></svg>';
+const ICON_HOME = '<svg viewBox="0 0 24 24"><path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 10.5V20h13v-9.5"/><path d="M12.8 12.2l-2.6 3.6h2.2l-.6 2.7 2.9-3.9h-2.2z"/></svg>';
+
+function fmtW(v) {
+  const n = Math.round(Math.abs(Number(v) || 0));
+  if (n >= 10000) return { num: (n / 1000).toFixed(1).replace('.', ','), unit: 'kW' };
+  return { num: String(n), unit: 'W' };
+}
+function fmtKwh(v) {
+  if (v === null || v === undefined || !isFinite(Number(v))) return '—';
+  return (Math.round(Number(v) * 100) / 100).toFixed(2).replace('.', ',');
+}
+function fmtPct(v) {
+  if (v === null || v === undefined || !isFinite(v)) return '—';
+  return Math.max(0, Math.min(100, Math.round(v))) + ' %';
+}
+function fmtClock() {
+  return new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+}
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+class ZoFlow extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._built = false;
+    this._devs = -1;
+    this._anim = {};
+    this._raf = null;
+  }
+
+  setState(st) {
+    if (!st) return;
+    this._st = st;
+    const n = (st.devices || []).length;
+    if (!this._built || this._devs !== n) this._build();
+    this._update();
+  }
+
+  _$(s) { return this.shadowRoot.querySelector(s); }
+  _$$(s) { return [...this.shadowRoot.querySelectorAll(s)]; }
+
+  _build() {
+    this._anim = {};
+    this._wxKey = null;
+    this._cloudKey = null;
+    if (this._raf) { cancelAnimationFrame(this._raf); this._raf = null; }
+    const st = this._st;
+    const devices = st.devices || [];
+    this._devs = devices.length;
+
+    const bats = devices.map((d, i) => `
+      <div class="node bat" data-k="bat${i}" data-i="${i}" style="--c:var(--bat)">
+        <div class="n-top"><span class="ico">${ICON_BAT}</span><span class="lbl">${escHtml(d.label)}</span></div>
+        <div class="val"><span class="num">—</span><span class="unit">W</span></div>
+        <div class="tag"></div>
+        <div class="soc"><div class="soc-fill"></div><div class="soc-low"></div><div class="soc-high"></div></div>
+        <div class="soc-row"><span>Ladestand</span><b class="soc-txt">—</b></div>
+        <div class="avail"><span>verfügbar</span><b class="avail-kwh">—</b></div>
+      </div>`).join('');
+
+    const links = ['pv', 'grid', ...devices.map((_, i) => 'bat' + i)];
+
+    this.shadowRoot.innerHTML = `
+      <style>${FLOW_CSS}</style>
+      <div class="wrap">
+        <div class="sky" aria-hidden="true">
+          <div class="sky-sun"></div>
+          <div class="sky-moon"><svg viewBox="-22 -22 44 44"><circle class="moon-bg" r="18"></circle><path class="moon-lit" d=""></path></svg></div>
+          <div class="sky-clouds"></div>
+          <div class="sky-fog"></div>
+          <canvas class="sky-wx"></canvas>
+          <div class="sky-flash"></div>
+        </div>
+        <div class="content">
+        <header>
+          <div class="title"><span class="live"></span><span class="clock"></span></div>
+          <div class="pill pd" style="--c:var(--home)">Autarkie<b data-p="aut">—</b></div>
+          <div class="pill pd" style="--c:var(--exp)">Eigenverbrauch<b data-p="self">—</b></div>
+        </header>
+        <div class="stage">
+          <svg class="links">${links.map((k) => `<g class="link" data-l="${k}" style="--c:var(--pv)"><path class="track"/><path class="flow"/></g>`).join('')}</svg>
+          <div class="layout">
+            <div class="node pv" data-k="pv" style="--c:var(--pv)">
+              <div class="n-top"><span class="ico">${ICON_PV}</span><span class="lbl">Solar</span></div>
+              <div class="val"><span class="num">—</span><span class="unit">W</span></div>
+              <div class="tag"></div>
+              <div class="sub"></div>
+            </div>
+            <div class="node grid" data-k="grid" style="--c:var(--imp)">
+              <div class="n-top"><span class="ico">${ICON_GRID}</span><span class="lbl">Netz</span></div>
+              <div class="val"><span class="num">—</span><span class="unit">W</span></div>
+              <div class="tag"></div>
+              <div class="sub"></div>
+            </div>
+            <div class="bats">${bats}</div>
+            <div class="hub-wrap">
+              <div class="hub">
+                <svg class="ring" viewBox="0 0 120 120">
+                  <circle class="orbit" cx="60" cy="60" r="58.5"/>
+                  <circle class="ring-bg" cx="60" cy="60" r="52"/>
+                  <circle class="seg" data-g="pv" cx="60" cy="60" r="52" pathLength="100" style="color:rgb(var(--pv))"/>
+                  <circle class="seg" data-g="bat" cx="60" cy="60" r="52" pathLength="100" style="color:rgb(var(--dis))"/>
+                  <circle class="seg" data-g="grid" cx="60" cy="60" r="52" pathLength="100" style="color:rgb(var(--imp))"/>
+                </svg>
+                <div class="core" data-k="hub">
+                  <span class="hico">${ICON_HOME}</span>
+                  <div class="val"><span class="num">—</span><span class="unit">W</span></div>
+                  <div class="hub-lbl">Verbrauch</div>
+                </div>
+              </div>
+              <div class="mix">
+                <span style="--c:var(--pv)"><i></i>Solar<b data-m="pv">—</b></span>
+                <span style="--c:var(--bat)"><i></i>Batterie<b data-m="bat">—</b></span>
+                <span style="--c:var(--imp)"><i></i>Netz<b data-m="grid">—</b></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <footer>
+          <div class="stat" data-s="imp" style="--c:var(--imp)"><span><i></i>Bezug heute</span><b>—</b></div>
+          <div class="stat" data-s="exp" style="--c:var(--exp)"><span><i></i>Einspeisung heute</span><b>—</b></div>
+          <div class="stat" data-s="batc" style="--c:var(--chg)"><span><i></i>Batterie geladen</span><b>—</b></div>
+          <div class="stat" data-s="batd" style="--c:var(--dis)"><span><i></i>Batterie entladen</span><b>—</b></div>
+          <div class="stat" data-s="home" style="--c:var(--home)"><span><i></i>Haus heute</span><b>—</b></div>
+        </footer>
+        </div>
+      </div>
+      <dialog class="det">
+        <div class="det-h"><span class="det-t">Details</span><button class="det-x" aria-label="Schließen">×</button></div>
+        <div class="det-b"></div>
+      </dialog>`;
+
+    this._built = true;
+
+    // Klicks: Kacheln/Hub → Detail-Fenster
+    this._$$('.node').forEach((el) => el.addEventListener('click', () => this._openDetail(el.dataset.k)));
+    const core = this._$('.core');
+    if (core) core.addEventListener('click', () => this._openDetail('hub'));
+    const dlg = this._$('dialog.det');
+    if (dlg) {
+      dlg.querySelector('.det-x').addEventListener('click', () => dlg.close());
+      dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+      dlg.addEventListener('close', () => this._stopDetailRefresh());
+      const detBody = dlg.querySelector('.det-b');
+      if (detBody) detBody.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+        if (btn) this._ctlClick(btn);
+      });
+    }
+    this._fitFill();
+    this._layout();
+  }
+
+  _setNum(sel, v) {
+    const el = this._$(sel);
+    if (!el) return;
+    const target = Math.abs(Number(v) || 0);
+    const n = el.querySelector('.num');
+    const u = el.querySelector('.unit');
+    const f = fmtW(target);
+    let a = this._anim[sel];
+    if (!a) a = this._anim[sel] = { cur: target, target: null };
+    const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (calm || Math.abs(target - a.cur) < Math.max(50, Math.abs(a.cur) * 0.15)) {
+      a.cur = target;
+      a.target = null;
+      if (n && n.textContent !== f.num) n.textContent = f.num;
+      if (u && u.textContent !== f.unit) u.textContent = f.unit;
+      return;
+    }
+    a.from = a.cur;
+    a.target = target;
+    a.t0 = performance.now();
+    a.numEl = n;
+    a.unitEl = u;
+    if (!this._raf) this._raf = requestAnimationFrame((t) => this._tickAnim(t));
+  }
+
+  _tickAnim(now) {
+    this._raf = null;
+    let running = false;
+    for (const a of Object.values(this._anim)) {
+      if (a.target === null || a.target === undefined || a.t0 === undefined) continue;
+      const p = Math.min(1, (now - a.t0) / 900);
+      const e = 1 - Math.pow(1 - p, 3);
+      a.cur = a.from + (a.target - a.from) * e;
+      const f = fmtW(a.cur);
+      if (a.numEl && a.numEl.textContent !== f.num) a.numEl.textContent = f.num;
+      if (a.unitEl && a.unitEl.textContent !== f.unit) a.unitEl.textContent = f.unit;
+      if (p < 1) running = true;
+      else { a.cur = a.target; a.target = null; }
+    }
+    if (running) this._raf = requestAnimationFrame((t) => this._tickAnim(t));
+  }
+
+  _update() {
+    const st = this._st;
+    const pv = Number(st.totals?.pv) || 0;
+    const gridOk = !!st.grid?.online;
+    const grid = gridOk ? Number(st.grid.power) || 0 : 0;
+    const dis = Number(st.totals?.discharge) || 0;
+    const chg = Number(st.totals?.charge) || 0;
+    const imp = Math.max(0, grid);
+    const exp = Math.max(0, -grid);
+    const home = Math.max(0, pv + imp + dis - exp - chg);
+    const t = st.today || null;
+
+    const clk = this._$('.clock');
+    if (clk) clk.textContent = fmtClock();
+
+    // PV
+    const pvNode = this._$('.node.pv');
+    this._setNum('.node.pv', pv);
+    pvNode.classList.toggle('on', pv > 20);
+    pvNode.querySelector('.tag').textContent = pv > 20 ? 'Erzeugung' : 'Inaktiv';
+    const fc = st.forecast || null;
+    let pvSubHtml = t ? `<div class="sr"><span>heute</span><b>${fmtKwh(t.pv_kwh)} kWh</b></div>` : '';
+    if (fc && fc.today_kwh !== null && fc.today_kwh !== undefined) {
+      pvSubHtml += `<div class="sr"><span>Prognose</span><b>${fmtKwh(fc.today_kwh)} kWh</b></div>`;
+    }
+    if (fc && fc.tomorrow_kwh !== null && fc.tomorrow_kwh !== undefined) {
+      pvSubHtml += `<div class="sr"><span>Prognose morgen</span><b>${fmtKwh(fc.tomorrow_kwh)} kWh</b></div>`;
+    }
+    pvNode.querySelector('.sub').innerHTML = pvSubHtml;
+
+    // Netz
+    const gridNode = this._$('.node.grid');
+    gridNode.style.setProperty('--c', gridOk ? (grid >= 0 ? 'var(--imp)' : 'var(--exp)') : 'var(--mut)');
+    if (gridOk && Math.abs(grid) > 20) {
+      this._setNum('.node.grid', Math.abs(grid));
+      gridNode.classList.add('on');
+      gridNode.querySelector('.tag').textContent = grid >= 0 ? 'Bezug' : 'Einspeisung';
+    } else {
+      this._setNum('.node.grid', 0);
+      gridNode.classList.remove('on');
+      gridNode.querySelector('.tag').textContent = gridOk ? 'Inaktiv' : 'Offline';
+    }
+    gridNode.querySelector('.sub').innerHTML = t
+      ? `<div class="sr"><span>Bezug</span><b>${fmtKwh(t.grid_import_kwh)} kWh</b></div><div class="sr"><span>Einspeisung</span><b>${fmtKwh(t.grid_export_kwh)} kWh</b></div>`
+      : '';
+
+    // Batterien
+    (st.devices || []).forEach((d, i) => {
+      const node = this._$(`.node.bat[data-k="bat${i}"]`);
+      if (!node) return;
+      const chgP = Number(d.outputPackPower) || 0;
+      const disP = Number(d.outputHomePower) || 0;
+      const p = disP - chgP;
+      const charging = p < -20;
+      const discharging = p > 20;
+      node.classList.toggle('on', d.available && (charging || discharging));
+      node.classList.toggle('charging', charging);
+      node.style.setProperty('--c', charging ? 'var(--chg)' : discharging ? 'var(--dis)' : 'var(--bat)');
+      if (d.available) this._setNum(`.node.bat[data-k="bat${i}"]`, Math.abs(p));
+      else {
+        const selB = `.node.bat[data-k="bat${i}"]`;
+        this._anim[selB] = { cur: 0, target: null };
+        const n = node.querySelector('.num'); if (n) n.textContent = '–';
+        const u = node.querySelector('.unit'); if (u) u.textContent = '';
+      }
+      node.querySelector('.tag').textContent = !d.available ? 'Offline' : charging ? 'Ladung' : discharging ? 'Entladung' : 'Inaktiv';
+      const fill = node.querySelector('.soc-fill');
+      if (fill) fill.style.width = Math.max(0, Math.min(100, d.soc || 0)) + '%';
+      const lowEl = node.querySelector('.soc-low');
+      const highEl = node.querySelector('.soc-high');
+      if (lowEl) lowEl.style.width = Math.max(0, Math.min(100, d.minSoc || 0)) + '%';
+      if (highEl) highEl.style.width = Math.max(0, Math.min(100, 100 - (d.maxSoc ?? 100))) + '%';
+      const socB = node.querySelector('.soc-txt');
+      if (socB) socB.textContent = d.available ? `${d.soc} %` : '–';
+      const avB = node.querySelector('.avail-kwh');
+      if (avB) {
+        const cap = Number(d.capacityKwh) || 0;
+        const avail = cap > 0 ? Math.max(0, ((d.soc - (d.minSoc ?? 0)) / 100) * cap) : null;
+        avB.textContent = d.available ? (avail === null ? '—' : fmtKwh(avail) + ' kWh') : '–';
+      }
+    });
+
+    // Hub
+    this._setNum('.hub-wrap .hub .core', home);
+    // Ring-Anteile: nur der Solar-Anteil, der tatsächlich im Haus ankommt
+    // (pvHome = pv − Einspeisung − Akku-Laden), wie im Original
+    const pvHome = Math.max(0, Math.min(pv, pv - exp - chg));
+    const supply = pvHome + dis + imp;
+    const segs = { pv: supply > 0 ? pvHome / supply : 0, bat: supply > 0 ? dis / supply : 0, grid: supply > 0 ? imp / supply : 0 };
+    // Ring-Segmente wie im Original: kleine Lücken zwischen den Segmenten, runde Enden
+    let start = 0;
+    for (const k of ['pv', 'bat', 'grid']) {
+      const seg = this._$(`.seg[data-g="${k}"]`);
+      if (!seg) continue;
+      const len = Math.max(0, segs[k] * 100);
+      const full = len > 99.5;
+      const gap = full || len < 0.5 ? 0 : Math.min(3, len - 0.05);
+      const vis = Math.max(0, len - gap);
+      seg.style.strokeDasharray = `${vis.toFixed(2)} ${(100 - vis).toFixed(2)}`;
+      seg.style.strokeDashoffset = `${(-(start + gap / 2)).toFixed(2)}`;
+      seg.style.opacity = len < 0.5 ? '0' : '1';
+      start += len;
+    }
+    for (const k of ['pv', 'bat', 'grid']) {
+      const b = this._$(`.mix b[data-m="${k}"]`);
+      if (b) b.textContent = supply > 0 ? Math.round((segs[k] * 100)) + ' %' : '—';
+    }
+    // Farbe von Zahl + Haussymbol im Kreis nach Stromherkunft: > 50 % Solar → gelb, Batterie → blau, Netz → rot
+    const coreNum = this._$('.hub-wrap .hub .core .num');
+    const hico = this._$('.hub-wrap .hub .core .hico');
+    let srcVar = '';
+    if (supply > 0) {
+      if (segs.pv > 0.5) srcVar = '--pv';
+      else if (segs.bat > 0.5) srcVar = '--dis';
+      else if (segs.grid > 0.5) srcVar = '--imp';
+    }
+    const col = srcVar ? `rgb(var(${srcVar}))` : '';
+    if (coreNum && coreNum.style.color !== col) coreNum.style.color = col;
+    if (hico) {
+      const bg = srcVar ? `rgba(var(${srcVar}),.16)` : '';
+      if (hico.style.color !== col) hico.style.color = col;
+      if (hico.style.background !== bg) hico.style.background = bg;
+    }
+
+    // Pills
+    const aut = home > 0 ? (1 - imp / home) * 100 : null;
+    const self = pv > 0 ? (1 - exp / pv) * 100 : null;
+    const pAut = this._$('[data-p="aut"]');
+    const pSelf = this._$('[data-p="self"]');
+    if (pAut) pAut.textContent = aut === null ? '—' : fmtPct(aut);
+    if (pSelf) pSelf.textContent = self === null ? '—' : fmtPct(self);
+
+    // Fußzeile (heute)
+    const setStat = (key, text) => {
+      const b = this._$(`.stat[data-s="${key}"] b`);
+      if (b) b.textContent = text;
+    };
+    if (t) {
+      setStat('imp', fmtKwh(t.grid_import_kwh) + ' kWh');
+      setStat('exp', fmtKwh(t.grid_export_kwh) + ' kWh');
+      setStat('batc', fmtKwh(t.charge_kwh) + ' kWh');
+      setStat('batd', fmtKwh(t.discharge_kwh) + ' kWh');
+      setStat('home', fmtKwh(t.home_kwh) + ' kWh');
+    }
+
+    // Links
+    for (const g of this._$$('g.link')) {
+      const k = g.dataset.l;
+      let on = false, rev = false, color = 'var(--pv)', power = 0;
+      if (k === 'pv') { on = pv > 20; power = pv; color = 'var(--pv)'; }
+      else if (k === 'grid') { on = Math.abs(grid) > 20; power = Math.abs(grid); rev = grid < 0; color = grid >= 0 ? 'var(--imp)' : 'var(--exp)'; }
+      else if (k.startsWith('bat')) {
+        const i = Number(k.slice(3));
+        const d = (st.devices || [])[i] || {};
+        const chgP = Number(d.outputPackPower) || 0;
+        const disP = Number(d.outputHomePower) || 0;
+        const p = disP - chgP;
+        on = Math.abs(p) > 20;
+        power = Math.abs(p); rev = p < 0;
+        if (p < 0) {
+          // Farbquelle der Akku-Linie beim Laden: Solar (gelb), sonst Netzstrom (rot), sonst neutral (blau)
+          if (pv > 0 && pv >= chgP) color = 'var(--pv)';
+          else if (grid > 0) color = 'var(--imp)';
+          else color = 'var(--chg)';
+        } else {
+          color = 'var(--dis)';
+        }
+      }
+      g.classList.toggle('on', on);
+      g.classList.toggle('rev', on && rev);
+      g.style.setProperty('--c', color);
+      g.style.setProperty('--d', Math.max(0.35, Math.min(2.6, 900 / Math.max(power, 60))).toFixed(2) + 's');
+    }
+
+    this._updateSky();
+    this._applyWeather(st && st.weather);
+    this._layout();
+  }
+
+  _updateSky() {
+    const st = this._st;
+    const sunEl = this._$('.sky-sun');
+    const moonEl = this._$('.sky-moon');
+    if (!sunEl || !moonEl) return;
+    const sun = st && st.sun;
+    if (!sun) { sunEl.style.opacity = '0'; moonEl.style.opacity = '0'; return; }
+    const now = new Date();
+    const tod = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+    const SR = sun.sunrise, SS = sun.sunset;
+    const dayLen = Math.max(1, SS - SR);
+    const nightLen = Math.max(1, 1440 - dayLen);
+    const f = (tod - SR) / dayLen;
+    const isDay = f >= 0 && f <= 1;
+    const g = (((tod - SS) % 1440) + 1440) % 1440 / nightLen;
+
+    if (isDay) {
+      const x = 6 + f * 88;
+      const y = 34 - Math.sin(Math.PI * f) * 24;
+      sunEl.style.left = `calc(${x.toFixed(1)}% - 30px)`;
+      sunEl.style.top = `calc(${y.toFixed(1)}% - 30px)`;
+      sunEl.style.opacity = String(Math.max(0.35, Math.min(1, 0.25 + Math.sin(Math.PI * f) * 0.85)));
+      moonEl.style.opacity = '0';
+    } else {
+      const x = 6 + g * 88;
+      const y = 34 - Math.sin(Math.PI * g) * 24;
+      moonEl.style.left = `calc(${x.toFixed(1)}% - 27px)`;
+      moonEl.style.top = `calc(${y.toFixed(1)}% - 27px)`;
+      moonEl.style.opacity = '0.9';
+      sunEl.style.opacity = '0';
+      // Mondphase (synodischer Monat ab Neumond 6.1.2000)
+      const SYN = 29.530588853;
+      const mAge = ((((now.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000) % SYN) + SYN) % SYN;
+      const mp = mAge / SYN, waxing = mp < 0.5, crescent = mp < 0.25 || mp > 0.75;
+      const mrx = (18 * Math.abs(Math.cos(2 * Math.PI * mp))).toFixed(2);
+      const path = this._$('.sky-moon .moon-lit');
+      if (path) {
+        path.setAttribute('d', waxing
+          ? `M0 -18 A18 18 0 0 1 0 18 A${mrx} 18 0 0 ${crescent ? 0 : 1} 0 -18 Z`
+          : `M0 -18 A18 18 0 0 0 0 18 A${mrx} 18 0 0 ${crescent ? 1 : 0} 0 -18 Z`);
+      }
+    }
+  }
+
+  // ---- Wetter-Hintergrund (dezent) ------------------------------------------
+  _applyWeather(wx) {
+    const eff = wx && wx.effect ? wx.effect : 'clear';
+    const cloud = wx ? Math.max(0, Math.min(100, Number(wx.cloudCover) || 0)) : 0;
+    const key = eff;
+    if (this._wxKey === key) return;
+    this._wxKey = key;
+    const cloudsEl = this._$('.sky-clouds');
+    const fogEl = this._$('.sky-fog');
+    const canvas = this._$('.sky-wx');
+    if (!cloudsEl || !fogEl || !canvas) return;
+
+    // Wolken: leicht bewölkt = wenige, bedeckt/Regen = mehr
+    // Bei Wechsel: alte Schicht 6 s ausblenden, neue Schicht darüber 6 s einblenden
+    const showClouds = ['partly', 'cloudy', 'rain', 'snow', 'storm', 'fog'].includes(eff);
+    const n = eff === 'partly' ? 3 : eff === 'cloudy' ? 5 : 6;
+    const cloudKey = showClouds ? eff + ':' + n : 'none';
+    if (this._cloudKey !== cloudKey) {
+      this._cloudKey = cloudKey;
+      for (const old of [...cloudsEl.children]) {
+        const cur = Number(getComputedStyle(old).opacity);
+        if (old.animate) {
+          const out = old.animate([{ opacity: isFinite(cur) ? cur : 1 }, { opacity: 0 }], { duration: 6000, easing: 'ease', fill: 'forwards' });
+          out.onfinish = () => old.remove();
+          setTimeout(() => old.remove(), 7500);
+        } else {
+          old.remove();
+        }
+      }
+      if (showClouds) {
+        const dim = eff === 'partly' ? 0.75 : 1;
+        const shapes = [
+          { top: '2%', w: '72%', h: '42%', dur: '140s', delay: '-20s', op: '.8' },
+          { top: '12%', w: '58%', h: '34%', dur: '170s', delay: '-50s', op: '.7' },
+          { top: '0%', w: '62%', h: '30%', dur: '155s', delay: '-70s', op: '.6' },
+          { top: '22%', w: '50%', h: '26%', dur: '200s', delay: '-30s', op: '.55' },
+          { top: '6%', w: '54%', h: '32%', dur: '185s', delay: '-60s', op: '.5' },
+          { top: '30%', w: '44%', h: '24%', dur: '215s', delay: '-10s', op: '.45' },
+        ];
+        const layer = document.createElement('div');
+        layer.className = 'layer';
+        layer.innerHTML = shapes.slice(0, n).map((c) =>
+          `<div class="cloud" style="top:${c.top};left:0;width:${c.w};height:${c.h};opacity:${(Number(c.op) * dim).toFixed(2)};animation:cloudmove ${c.dur} linear ${c.delay} infinite"></div>`
+        ).join('');
+        cloudsEl.appendChild(layer);
+        if (layer.animate) layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 6000, easing: 'ease', fill: 'both' });
+      }
+    }
+
+    fogEl.classList.toggle('on', eff === 'fog');
+
+    const needCanvas = ['rain', 'snow', 'storm'].includes(eff);
+    canvas.classList.toggle('on', needCanvas);
+    this._wx = { effect: eff, cloud, parts: null, nextFlash: 0 };
+    if (needCanvas) {
+      this._wxResize();
+      this._wxRun();
+    } else {
+      if (this._wxRaf) cancelAnimationFrame(this._wxRaf);
+      this._wxRaf = 0;
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  }
+
+  _wxResize() {
+    const canvas = this._$('.sky-wx');
+    const wrapEl = this._$('.wrap');
+    if (!canvas || !wrapEl) return;
+    const w = Math.max(1, wrapEl.clientWidth);
+    const h = Math.max(1, wrapEl.clientHeight);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const nw = Math.round(w * dpr);
+    const nh = Math.round(h * dpr);
+    if (canvas.width !== nw || canvas.height !== nh) {
+      canvas.width = nw;
+      canvas.height = nh;
+      if (this._wx) this._wx.parts = null;
+    }
+  }
+
+  _wxRun() {
+    if (!this._wx || this._wxRaf) return;
+    const loop = (ts) => {
+      this._wxRaf = 0;
+      if (!this._wx || !['rain', 'snow', 'storm'].includes(this._wx.effect)) return;
+      this._wxDraw(ts);
+      this._wxRaf = requestAnimationFrame(loop);
+    };
+    this._wxRaf = requestAnimationFrame(loop);
+  }
+
+  _wxDraw(ts) {
+    const canvas = this._$('.sky-wx');
+    const ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
+    if (!canvas || !ctx) return;
+    const w = canvas.width, h = canvas.height;
+    const dpr = w / Math.max(1, this._$('.wrap')?.clientWidth || w);
+    const state = this._wx;
+    const eff = state.effect;
+    const last = state.lastTs || ts;
+    const dt = Math.min(0.05, Math.max(0, (ts - last) / 1000));
+    state.lastTs = ts;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = w / dpr, H = h / dpr;
+
+    if (!state.parts) {
+      state.parts = { drops: [], flakes: [] };
+      const nRain = eff === 'storm' ? 150 : 100;
+      const nSnow = 85;
+      if (eff === 'rain' || eff === 'storm') {
+        for (let i = 0; i < nRain; i++) {
+          state.parts.drops.push({
+            x: Math.random() * W, y: Math.random() * H,
+            len: 10 + Math.random() * 14, v: 260 + Math.random() * 220,
+            a: 0.16 + Math.random() * 0.28,
+          });
+        }
+      }
+      if (eff === 'snow') {
+        for (let i = 0; i < nSnow; i++) {
+          state.parts.flakes.push({
+            x: Math.random() * W, y: Math.random() * H,
+            r: 1.2 + Math.random() * 1.9, v: 18 + Math.random() * 26,
+            a: 0.35 + Math.random() * 0.4, ph: Math.random() * 6.28, sw: 10 + Math.random() * 16,
+          });
+        }
+      }
+    }
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = eff === 'storm' ? 1.5 : 1.25;
+    if (eff === 'rain' || eff === 'storm') {
+      for (const d of state.parts.drops) {
+        d.y += d.v * dt;
+        d.x -= d.v * dt * 0.22; // leichter Wind
+        if (d.y > H + 12) { d.y = -12 - Math.random() * 20; d.x = Math.random() * W; }
+        if (d.x < -10) d.x = W + 10;
+        ctx.strokeStyle = `rgba(175,205,255,${d.a})`;
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x - d.len * 0.18, d.y + d.len);
+        ctx.stroke();
+      }
+    }
+    if (eff === 'snow') {
+      for (const fl of state.parts.flakes) {
+        fl.y += fl.v * dt;
+        fl.ph += dt * 0.7;
+        const x = fl.x + Math.sin(fl.ph) * fl.sw;
+        if (fl.y > H + 6) { fl.y = -6; fl.x = Math.random() * W; }
+        ctx.fillStyle = `rgba(235,242,255,${fl.a})`;
+        ctx.beginPath();
+        ctx.arc(x, fl.y, fl.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (eff === 'storm') {
+      // dezente Blitze: alle paar Sekunden ein kurzes Aufhellen
+      const now = ts / 1000;
+      if (!state.nextFlash || now > state.nextFlash) {
+        state.nextFlash = now + 4 + Math.random() * 7;
+        const flEl = this._$('.sky-flash');
+        if (flEl) {
+          flEl.style.opacity = '0.5';
+          setTimeout(() => { flEl.style.opacity = '0'; }, 80);
+          setTimeout(() => { flEl.style.opacity = '0.22'; }, 200);
+          setTimeout(() => { flEl.style.opacity = '0'; }, 300);
+        }
+      }
+    }
+  }
+
+  _layout() {
+    if (!this._built) return;
+    const stage = this._$('.stage');
+    const hub = this._$('.hub');
+    if (!stage || !hub) return;
+    const sr = stage.getBoundingClientRect();
+    if (!sr.width || !sr.height) return;
+    const hr = hub.getBoundingClientRect();
+    const cx = hr.left + hr.width / 2 - sr.left;
+    const cy = hr.top + hr.height / 2 - sr.top;
+    const R = hr.width * 0.465; // Ring-Radius (wie im Original)
+
+    this._wxResize();
+    const svg = this._$('svg.links');
+    svg.setAttribute('viewBox', `0 0 ${Math.round(sr.width)} ${Math.round(sr.height)}`);
+
+    for (const g of this._$$('g.link')) {
+      const k = g.dataset.l;
+      const el = this._$(`.node[data-k="${k}"]`);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      const top = r.top - sr.top, bottom = r.bottom - sr.top, left = r.left - sr.left, right = r.right - sr.left;
+      const ncx = (left + right) / 2, ncy = (top + bottom) / 2;
+      // Linie schließt seitlich an (nie hinter anderen Kacheln) — wie im Original
+      let ax, ay, tx, ty;
+      if (ncx < cx) { ax = right; ay = ncy; tx = 1; ty = 0; }
+      else { ax = left; ay = ncy; tx = -1; ty = 0; }
+      const ang = Math.atan2(ay - cy, ax - cx);
+      const bx = cx + Math.cos(ang) * R;
+      const by = cy + Math.sin(ang) * R;
+      const kk = Math.hypot(ax - bx, ay - by) * 0.45;
+      const d =
+        `M${ax.toFixed(1)},${ay.toFixed(1)} ` +
+        `C${(ax + tx * kk).toFixed(1)},${(ay + ty * kk).toFixed(1)} ` +
+        `${(bx + Math.cos(ang) * kk).toFixed(1)},${(by + Math.sin(ang) * kk).toFixed(1)} ` +
+        `${bx.toFixed(1)},${by.toFixed(1)}`;
+      for (const p of g.querySelectorAll('path')) p.setAttribute('d', d);
+    }
+  }
+
+  // ---- Detail-Fenster -------------------------------------------------------
+
+  _row(label, value) {
+    return `<div class="det-row"><span>${escHtml(label)}</span><b>${escHtml(value)}</b></div>`;
+  }
+
+  async _ctlClick(btn) {
+    const act = btn.dataset.act || '';
+    const i = Number(btn.dataset.i);
+    const d = (this._st?.devices || [])[i];
+    if (!d) return;
+    const msg = this._$('dialog.det .ctl-msg');
+    const showErr = (t) => { if (msg) { msg.textContent = t; msg.hidden = false; } };
+    const post = async (url, payload) => {
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j && j.error ? j.error : 'Fehler ' + r.status);
+      return j;
+    };
+    btn.disabled = true;
+    try {
+      if (act === 'ctl-discharge' || act === 'ctl-reverse') {
+        const field = act === 'ctl-discharge' ? 'dischargeAllowed' : 'reverse';
+        await post('/api/device/control', { index: i, [field]: btn.dataset.v === '1' });
+      } else if (act === 'ctl-manual-start') {
+        const inp = this._$('dialog.det .ctl-w');
+        const w = Math.round(Number(inp && inp.value));
+        if (!(w >= 50)) { showErr('Bitte Ladeleistung ab 50 W eingeben.'); btn.disabled = false; return; }
+        if (w > Math.round(d.maxInputPower)) { showErr('Höchstens ' + Math.round(d.maxInputPower) + ' W.'); btn.disabled = false; return; }
+        try { localStorage.setItem('zoManualW_' + d.id, String(w)); } catch (e) { /* egal */ }
+        await post('/api/device/manual', { index: i, action: 'start', inputLimit: w });
+      } else if (act === 'ctl-manual-stop') {
+        await post('/api/device/manual', { index: i, action: 'stop' });
+      } else {
+        btn.disabled = false;
+        return;
+      }
+      try {
+        const rs = await fetch('/api/state');
+        if (rs.ok) this.setState(await rs.json());
+      } catch (e) { /* naechster Tick liefert den Stand */ }
+      this._openDetail('bat' + i);
+    } catch (e) {
+      btn.disabled = false;
+      showErr('Fehler: ' + (e && e.message ? e.message : String(e)));
+    }
+  }
+
+  _openDetail(k) {
+    const st = this._st;
+    if (!st) return;
+    const dlg = this._$('dialog.det');
+    if (!dlg) return;
+    const title = this._$('.det-t');
+    const body = this._$('.det-b');
+    const devices = st.devices || [];
+    const pv = Number(st.totals?.pv) || 0;
+    const grid = st.grid?.online ? Number(st.grid.power) || 0 : 0;
+    const dis = Number(st.totals?.discharge) || 0;
+    const chg = Number(st.totals?.charge) || 0;
+    const imp = Math.max(0, grid);
+    const exp = Math.max(0, -grid);
+    const home = Math.max(0, pv + imp + dis - exp - chg);
+    const t = st.today || null;
+    const fc = st.forecast || null;
+    const W = (v) => (v === null || v === undefined ? '—' : Math.round(v) + ' W');
+
+    const dateDE = (iso) => {
+      if (!iso) return null;
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+      return m ? `${m[3]}.${m[2]}.${m[1]}` : iso;
+    };
+    let cVar = '--ov';
+    if (k === 'pv') cVar = '--pv';
+    else if (k === 'grid') cVar = grid >= 0 ? '--imp' : '--exp';
+    else if (k === 'hub') cVar = '--home';
+    else if (k.startsWith('bat')) {
+      const bd = devices[Number(k.slice(3))] || {};
+      const bc = Number(bd.outputPackPower) || 0;
+      const bdis = Number(bd.outputHomePower) || 0;
+      cVar = bdis - bc < -20 ? '--chg' : bdis - bc > 20 ? '--dis' : '--bat';
+    }
+    dlg.style.setProperty('--c', `var(${cVar})`);
+
+    const gridOffText = (v) => (v === 0 ? 'Ein — dauerhaft eingeschaltet' : v === 1 ? 'Öko — schaltet bei Leerlauf selbst ab' : v === 2 ? 'Aus — Steckdose stromlos' : '—');
+    const socLimitText = (v) => (v === 1 ? 'voll — Laden gesperrt' : v === 2 ? 'leer — Entladen gesperrt' : v === 0 ? 'normal' : '—');
+    const gridRevText = (v) => (v === 1 ? 'erlaubt (Einspeisung ins Netz möglich)' : v === 2 ? 'gesperrt (keine Einspeisung)' : v === 0 ? 'Standard' : '—');
+    const acText = (v) => (v === 2 ? 'gibt Leistung ab' : v === 1 ? 'Standby / laden' : '—');
+
+    let html = '';
+    if (k === 'pv') {
+      title.textContent = 'Solar';
+      html += this._row('Erzeugung jetzt', W(pv));
+      html += this._row('Solar heute', t ? fmtKwh(t.pv_kwh) + ' kWh' : '—');
+      html += this._row('Prognose heute', fc && fc.today_kwh !== null && fc.today_kwh !== undefined ? fmtKwh(fc.today_kwh) + ' kWh' : '—');
+      html += this._row('Prognose morgen', fc && fc.tomorrow_kwh !== null && fc.tomorrow_kwh !== undefined ? fmtKwh(fc.tomorrow_kwh) + ' kWh' : '—');
+      html += this._row('Geräte erreichbar', `${st.totals?.available ?? 0} von ${st.totals?.count ?? 0}`);
+      if (st.weather && st.weather.label) {
+        const wtemp = st.weather.temperature !== null && st.weather.temperature !== undefined ? `, ${Math.round(st.weather.temperature)} °C` : '';
+        html += this._row('Wetter', `${st.weather.label}${wtemp}`);
+      }
+      if (devices.length) {
+        html += '<div class="det-sub">Eingang je Gerät</div>';
+        for (const d of devices) {
+          if (!d.available) { html += this._row(d.label, 'offline'); continue; }
+          const own = Number(d.solarPower) || 0;
+          const off = Math.max(0, -(Number(d.gridOffPower) || 0));
+          let val = W(own + off);
+          if (off > 0) val += ` (davon ${W(off)} Off-Grid)`;
+          html += this._row(d.label, val);
+        }
+      }
+    } else if (k === 'grid') {
+      title.textContent = 'Netz';
+      if (!st.grid?.online) {
+        html += this._row('Status', 'Zähler nicht erreichbar');
+      } else {
+        html += this._row('Leistung jetzt', Math.round(grid) + ' W ' + (grid >= 0 ? '(Bezug)' : '(Einspeisung)'));
+      }
+      html += this._row('Bezug heute', t ? fmtKwh(t.grid_import_kwh) + ' kWh' : '—');
+      html += this._row('Einspeisung heute', t ? fmtKwh(t.grid_export_kwh) + ' kWh' : '—');
+      html += this._row('Sollwert (Regelziel)', Math.round(st.setpoint ?? 0) + ' W');
+    } else if (k === 'hub') {
+      title.textContent = 'Haus';
+      html += this._row('Verbrauch jetzt', W(home));
+      html += this._row('Haus heute', t ? fmtKwh(t.home_kwh) + ' kWh' : '—');
+      const aut = home > 0 ? (1 - imp / home) * 100 : null;
+      const self = pv > 0 ? (1 - exp / pv) * 100 : null;
+      html += this._row('Autarkie (jetzt)', aut === null ? '—' : fmtPct(aut));
+      html += this._row('Eigenverbrauch (jetzt)', self === null ? '—' : fmtPct(self));
+      html += '<div class="det-sub">Woher der Strom gerade kommt</div>';
+      html += this._row('Solar', W(pv));
+      html += this._row('Batterie', W(dis));
+      html += this._row('Netz', W(imp));
+    } else if (k.startsWith('bat')) {
+      const i = Number(k.slice(3));
+      const d = devices[i];
+      if (!d) { dlg.close(); return; }
+      title.textContent = d.label;
+      const p = Number(d.zenPower) || 0;
+      const powerTxt = !d.available ? 'offline' : p > 20 ? Math.round(p) + ' W — entlädt' : p < -20 ? Math.abs(Math.round(p)) + ' W — lädt' : 'keine Leistung';
+      html += this._row('Ladestand', d.available ? d.soc + ' %' : 'offline');
+      html += this._row('Leistung', powerTxt);
+      html += this._row('Vorgabe der Regelung', W(d.target));
+      html += this._row('Solar-Eingang', d.solarPower === null || d.solarPower === undefined ? '—' : W(d.solarPower));
+      const cap = Number(d.capacityKwh) || 0;
+      const avail = cap > 0 ? Math.max(0, ((d.soc - (d.minSoc ?? 0)) / 100) * cap) : null;
+      html += this._row('Verfügbar bis minSoc', avail === null ? '—' : fmtKwh(avail) + ' kWh');
+      html += this._row('Akku-Größe', cap > 0 ? fmtKwh(cap) + ' kWh' : '—');
+      html += this._row('Ladegrenzen', `${d.minSoc} % min · ${d.maxSoc} % max`);
+      html += this._row('Max. Leistung', `${Math.round(d.maxOutput)} W entladen · ${Math.round(d.maxInputPower)} W laden`);
+      html += '<div class="det-sub">Zustand</div>';
+      html += this._row('Ladestatus-Grenze', socLimitText(d.socLimit));
+      html += this._row('Einspeisung ins Netz', gridRevText(d.gridReverse));
+      html += this._row('Betriebsart', acText(d.acMode));
+      const og = d.gridOffMode !== null && d.gridOffMode !== undefined ? d.gridOffMode : d.gridOffModeConfig;
+      html += this._row('Off-Grid-Steckdose', gridOffText(og));
+      if (d.gridOffPower !== null && d.gridOffPower !== undefined) {
+        const ogp = Number(d.gridOffPower) || 0;
+        html += this._row('Off-Grid-Leistung', ogp < 0 ? `${W(Math.abs(ogp))} (Einspeisung → zählt als Solar)` : W(ogp));
+      }
+      html += this._row('Zuletzt voll geladen', dateDE(d.lastFull) || 'noch nicht erfasst');
+
+      // ---- Steuerung: Schalter + manuelles Laden (wie Surfer-Dashboard) ----
+      const da = d.dischargeAllowed !== false;
+      const rv = d.reverse !== false;
+      const lim = Number(d.inputLimit) || 0;
+      const manual = d.manualActive === true || (!da && !rv && lim > 0);
+      html += '<div class="det-sub">Steuerung</div>';
+      html += `<div class="ctl">
+        <button class="ctl-b ${da ? 'on' : 'off'}" data-act="ctl-discharge" data-i="${i}" data-v="${da ? '0' : '1'}">${da ? '● Entladen erlaubt' : '○ Entladen gesperrt'}</button>
+        <button class="ctl-b ${rv ? 'on' : 'off'}" data-act="ctl-reverse" data-i="${i}" data-v="${rv ? '0' : '1'}">${rv ? '● Netzladen erlaubt' : '○ Netzladen gesperrt'}</button>
+      </div>`;
+      if (manual) {
+        html += `<div class="ctl-row"><button class="ctl-b act" data-act="ctl-manual-stop" data-i="${i}">■ Manuelles Laden beenden</button></div>`;
+        html += `<div class="ctl-hint">Manuelles Laden aktiv mit ${lim} W – das Gerät ist aus der Regelung genommen.</div>`;
+      } else {
+        let defW = Math.min(800, Math.round(d.maxInputPower));
+        try { const sv = Number(localStorage.getItem('zoManualW_' + d.id)); if (sv >= 50) defW = Math.min(Math.round(d.maxInputPower), sv); } catch (e) { /* egal */ }
+        html += `<div class="ctl-row"><input class="ctl-w" type="number" min="50" max="${Math.round(d.maxInputPower)}" step="50" value="${defW}" inputmode="numeric" aria-label="Ladeleistung in Watt"><button class="ctl-b act" data-act="ctl-manual-start" data-i="${i}">▶ Manuelles Laden starten</button></div>`;
+        html += `<div class="ctl-hint">Schaltet Entladen und Netzladen aus und lädt mit der gewählten Leistung aus dem Netz; die Regelung pausiert für dieses Gerät. Zeitplan-Fenster (gesperrt/Laden) überstimmen die Schalter.</div>`;
+      }
+      html += '<div class="ctl-msg" hidden></div>';
+
+      if (d.packs && d.packs.length) {
+        html += '<div class="det-sub">Akkupacks</div><table class="packs"><tr><th>Pack</th><th>Ladestand</th><th>min V</th><th>max V</th><th>Temp.</th></tr>';
+        for (const pk of d.packs) {
+          html += `<tr><td>${escHtml(pk.sn || '—')}</td><td>${pk.soc ?? '—'}${pk.soc !== null && pk.soc !== undefined ? ' %' : ''}</td><td>${pk.minVolt ?? '—'}</td><td>${pk.maxVolt ?? '—'}</td><td>${pk.temp ?? '—'}${pk.temp !== null && pk.temp !== undefined ? ' °C' : ''}</td></tr>`;
+        }
+        html += '</table>';
+      }
+    } else {
+      return;
+    }
+
+    if (k === 'pv' || k === 'grid' || k === 'hub' || k.startsWith('bat')) {
+      const lbl = k === 'grid' ? 'Netzleistung heute (Bezug + / Einspeisung −)' : k === 'pv' ? 'Solarleistung heute' : k === 'hub' ? 'Hausverbrauch heute' : 'Batterieleistung heute';
+      html += `<div class="det-sub">${lbl}</div><svg class="dchart" viewBox="0 0 470 130" preserveAspectRatio="none"></svg>`;
+    }
+
+    this._detailK = k;
+    body.innerHTML = html;
+    if (!dlg.open) dlg.showModal();
+    void this._loadDetailChart(k);
+    this._startDetailRefresh();
+  }
+
+  // Detailfenster offen halten und alle 30 s auffrischen (Charts + Werte)
+  _startDetailRefresh() {
+    this._stopDetailRefresh();
+    this._detailTimer = setInterval(() => this._refreshDetail(), 30000);
+  }
+
+  _stopDetailRefresh() {
+    if (this._detailTimer) {
+      clearInterval(this._detailTimer);
+      this._detailTimer = null;
+    }
+  }
+
+  _refreshDetail() {
+    const dlg = this._$('dialog.det');
+    const k = this._detailK;
+    if (!dlg || !dlg.open || !k) { this._stopDetailRefresh(); return; }
+    const active = this.shadowRoot && this.shadowRoot.activeElement;
+    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+      void this._loadDetailChart(k); // nicht neu aufbauen, während getippt wird
+      return;
+    }
+    this._openDetail(k);
+  }
+
+  async _loadDetailChart(kind) {
+    const svg = this._$('svg.dchart');
+    if (!svg) return;
+    const now = Math.floor(Date.now() / 1000);
+    const d0 = new Date();
+    d0.setHours(0, 0, 0, 0);
+    const from = Math.floor(d0.getTime() / 1000);
+    const W = 470, H = 130, padL = 34, padR = 8, padT = 10, padB = 18;
+    let bs;
+    try {
+      const r = await fetch(`/api/stats?from=${from}&to=${now}&bucket=300`);
+      const j = await r.json();
+      bs = j.buckets || [];
+    } catch (e) {
+      return;
+    }
+    if (!bs.length) {
+      svg.innerHTML = '<text x="8" y="22" fill="#8b98a8" font-size="11">noch keine Daten für heute</text>';
+      return;
+    }
+    let series = [];
+    if (kind === 'grid') series = [{ vals: bs.map((b) => b.grid), color: '#ff5c7a', zero: true }];
+    else if (kind === 'pv') series = [{ vals: bs.map((b) => b.pv), color: '#f6c453', area: true }];
+    else if (kind === 'hub') series = [{ vals: bs.map((b) => b.home), color: '#22d3ee', area: true }];
+    else {
+      // Batterie: Entladen positiv, Laden negativ (wie im Fluss)
+      series = [
+        { vals: bs.map((b) => Number(b.dis) || 0), color: '#ff5c7a' },
+        { vals: bs.map((b) => -(Number(b.chg) || 0)), color: '#34d399' },
+      ];
+    }
+    const all = series.flatMap((s) => s.vals);
+    const dataMax = Math.max(1, ...all);
+    const dataMin = Math.min(0, ...all);
+    const niceStep = (raw) => {
+      const e = Math.pow(10, Math.floor(Math.log10(Math.max(1e-9, raw))));
+      const f = raw / e;
+      return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e;
+    };
+    let step, top, bot;
+    if (dataMin < 0) {
+      step = niceStep((dataMax - dataMin) / 4);
+      top = Math.ceil(dataMax / step) * step;
+      bot = Math.floor(dataMin / step) * step;
+    } else {
+      step = niceStep(dataMax / 4);
+      top = Math.ceil(dataMax / step) * step;
+      bot = 0;
+    }
+    const y = (v) => H - padB - ((v - bot) / (top - bot || 1)) * (H - padT - padB);
+    const x = (i) => padL + (i / Math.max(1, bs.length - 1)) * (W - padL - padR);
+    let out = '';
+    // Y-Skala + Gitterlinien
+    for (let v = bot; v <= top + 1e-6; v += step) {
+      const yy = y(v);
+      const isTop = Math.abs(v - top) < 1e-6;
+      const isZero = Math.abs(v) < 1e-6;
+      out += `<line x1="${padL}" x2="${W - padR}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="rgba(255,255,255,${isZero || isTop ? '.18' : '.06'})" stroke-width="1"/>`;
+      const lbl = (step < 1 ? v.toFixed(1) : String(Math.round(v))) + (isTop ? ' W' : '');
+      out += `<text x="${padL - 4}" y="${(yy + 3).toFixed(1)}" fill="#8b98a8" font-size="9" text-anchor="end">${lbl}</text>`;
+    }
+    for (const s of series) {
+      const pts = s.vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+      if (s.area) {
+        const areaPts = `${x(0).toFixed(1)},${y(0).toFixed(1)} ${pts} ${x(bs.length - 1).toFixed(1)},${y(0).toFixed(1)}`;
+        out += `<polygon points="${areaPts}" fill="${s.color}" opacity="0.12"/>`;
+      }
+      out += `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="1.8" stroke-linejoin="round"/>`;
+    }
+    // Nulllinie blau über den Linien (wenn die Skala ins Negative geht)
+    if (bot < 0) {
+      const yy0 = y(0).toFixed(1);
+      out += `<line x1="${padL}" x2="${W - padR}" y1="${yy0}" y2="${yy0}" stroke="#3b82f6" stroke-width="1.5"/>`;
+    }
+    // Zeit-Labels (Start, Mitte, Ende)
+    const fmt = (ts) => new Date(ts * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    out += `<text x="${padL}" y="${H - 3}" fill="#8b98a8" font-size="9">${fmt(bs[0].ts)}</text>`;
+    if (bs.length > 2) {
+      const mid = Math.floor((bs.length - 1) / 2);
+      out += `<text x="${x(mid).toFixed(1)}" y="${H - 3}" fill="#8b98a8" font-size="9" text-anchor="middle">${fmt(bs[mid].ts)}</text>`;
+    }
+    out += `<text x="${W - padR}" y="${H - 3}" fill="#8b98a8" font-size="9" text-anchor="end">${fmt(bs[bs.length - 1].ts)}</text>`;
+    if (kind.startsWith('bat')) {
+      out += `<text x="${W - padR}" y="9" font-size="8.5" text-anchor="end"><tspan fill="#ff5c7a">● Entladen</tspan><tspan fill="#34d399">  ● Laden</tspan></text>`;
+    }
+    svg.innerHTML = out;
+  }
+
+  static get observedAttributes() {
+    return ['fill'];
+  }
+  attributeChangedCallback() {
+    this._fitFill();
+    this._layout();
+  }
+
+  /**
+   * Füllmodus (Fokus-Modus) — wie das Original-Flow-Dash: Inhalt auf die volle Box einpassen.
+   * Der Inhalt wird auf Breite bw/s gesetzt und mit scale(s) dargestellt: s so wählen, dass
+   * die Höhe genau in die Box passt (auch vergrößern auf großen Displays), Breite bleibt voll.
+   */
+  _fitFill() {
+    const wrap = this._$('.wrap');
+    const content = this._$('.content');
+    if (!content) return;
+    content.style.transform = '';
+    content.style.marginLeft = '';
+    if (!this.hasAttribute('fill') || !wrap) {
+      content.style.width = '';
+      return;
+    }
+    const bw = wrap.clientWidth;
+    const bh = wrap.clientHeight;
+    if (!bw || !bh) return;
+    content.style.width = '100%';
+    const natH = content.offsetHeight;
+    if (!natH) return;
+    const clampS = (v) => Math.min(3, Math.max(0.45, v));
+    let s = clampS(bh / natH);
+    for (let i = 0; i < 6; i++) {
+      content.style.width = bw / s + 'px';
+      const h = content.offsetHeight;
+      if (!h) break;
+      const ns = clampS(bh / h);
+      if (Math.abs(ns - s) < 0.004) {
+        s = ns;
+        break;
+      }
+      s = ns;
+    }
+    content.style.width = bw / s + 'px';
+    const h = content.offsetHeight;
+    if (h && h * s > bh + 0.5) s = bh / h;
+    content.style.transform = `scale(${s})`;
+    const vw = content.offsetWidth * s;
+    if (vw < bw - 1) content.style.marginLeft = Math.max(0, (bw - vw) / 2) + 'px';
+  }
+
+  connectedCallback() {
+    this._ro = new ResizeObserver(() => {
+      this._fitFill();
+      this._layout();
+    });
+    this._ro.observe(this);
+    this._win = () => {
+      this._fitFill();
+      this._layout();
+    };
+    window.addEventListener('resize', this._win);
+    if (this.hasAttribute('fill')) this._fitFill();
+  }
+  disconnectedCallback() {
+    if (this._wxRaf) cancelAnimationFrame(this._wxRaf);
+    this._wxRaf = 0;
+    this._stopDetailRefresh();
+    if (this._ro) this._ro.disconnect();
+    window.removeEventListener('resize', this._win);
+  }
+}
+
+if (!customElements.get('zo-flow')) customElements.define('zo-flow', ZoFlow);

@@ -1,0 +1,463 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+export interface SampleInput {
+  ts: number; // Unix-Sekunden
+  grid: number;
+  pv: number;
+  dis: number;
+  chg: number;
+  home: number;
+  soc: number | null;
+  /** gültiger Sollwert (Regelziel) in W — für die Regelgüte */
+  setpoint?: number | null;
+  /** Dauer des Regelzyklus in ms (null = ausgesetzt/Sparmodus) */
+  cycleMs?: number | null;
+}
+
+export interface StatsBucket {
+  ts: number;
+  grid: number;
+  pv: number;
+  dis: number;
+  chg: number;
+  home: number;
+  soc: number | null;
+  n: number;
+}
+
+export interface DaySummary {
+  date: string;
+  pv_kwh: number;
+  grid_import_kwh: number;
+  grid_export_kwh: number;
+  charge_kwh: number;
+  discharge_kwh: number;
+  home_kwh: number;
+  soc_min: number | null;
+  soc_max: number | null;
+  autarky_pct: number | null;
+  samples: number;
+  regel_im_band_pct?: number | null;
+  regel_median_abw_w?: number | null;
+  regel_versatz_w?: number | null;
+  /** Stellbefehle je Geräte-ID an diesem Tag */
+  stellbefehle?: Record<string, number>;
+  /** Störungen an diesem Tag (wie im Surfer-Bericht) */
+  stoerungen?: { nicht_erreichbar: number; takt_uebersprungen: number; watchdog: number };
+  /** Zyklusdauer (ms): Mittel und Maximum */
+  zyklus_avg_ms?: number | null;
+  zyklus_max_ms?: number | null;
+  zyklus_n?: number;
+}
+
+export interface RegelgueteDay {
+  date: string;
+  /** Anteil der Takte im ±20-W-Band um den Sollwert (%) */
+  in_band_pct: number | null;
+  /** Median der absoluten Abweichung (W) */
+  median_abw_w: number | null;
+  /** Median der gerichteten Abweichung Netz − Soll (W) */
+  versatz_w: number | null;
+  takte: number;
+}
+
+export interface HourProfile {
+  hour: number;
+  grid: number;
+  pv: number;
+  discharge: number;
+  charge: number;
+  home: number;
+  n: number;
+}
+
+function pad2(n: number): number {
+  return n < 10 ? "0" + n : n;
+}
+
+export interface EnergyTotals {
+  pv_kwh: number;
+  grid_import_kwh: number;
+  grid_export_kwh: number;
+  charge_kwh: number;
+  discharge_kwh: number;
+  home_kwh: number;
+}
+
+function r2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+/** Historie in SQLite (node:sqlite, keine externen Abhängigkeiten). */
+export class Stats {
+  private db: DatabaseSync;
+  private ins: ReturnType<DatabaseSync["prepare"]>;
+  private wr: ReturnType<DatabaseSync["prepare"]>;
+  private ev: ReturnType<DatabaseSync["prepare"]>;
+
+  constructor(file: string) {
+    mkdirSync(dirname(file), { recursive: true });
+    this.db = new DatabaseSync(file);
+    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+    this.db.exec(`CREATE TABLE IF NOT EXISTS samples (
+      ts INTEGER PRIMARY KEY,
+      grid REAL NOT NULL, pv REAL NOT NULL, dis REAL NOT NULL, chg REAL NOT NULL,
+      home REAL NOT NULL, soc REAL, setpoint REAL
+    )`);
+    // Migration für bestehende DBs: Spalte setpoint nachrüsten
+    const cols = this.db.prepare("PRAGMA table_info(samples)").all() as Array<{ name?: string }>;
+    if (!cols.some((c) => c.name === "setpoint")) {
+      this.db.exec("ALTER TABLE samples ADD COLUMN setpoint REAL");
+    }
+    if (!cols.some((c) => c.name === "cycle_ms")) {
+      this.db.exec("ALTER TABLE samples ADD COLUMN cycle_ms REAL");
+    }
+    this.ins = this.db.prepare(
+      "INSERT OR REPLACE INTO samples(ts, grid, pv, dis, chg, home, soc, setpoint, cycle_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    this.db.exec(`CREATE TABLE IF NOT EXISTS device_writes (
+      ts INTEGER NOT NULL,
+      device TEXT NOT NULL
+    )`);
+    this.db.exec("CREATE INDEX IF NOT EXISTS idx_writes_ts ON device_writes(ts)");
+    this.db.exec(`CREATE TABLE IF NOT EXISTS events (
+      ts INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      device TEXT
+    )`);
+    this.db.exec("CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)");
+    this.wr = this.db.prepare("INSERT INTO device_writes(ts, device) VALUES (?, ?)");
+    this.ev = this.db.prepare("INSERT INTO events(ts, kind, device) VALUES (?, ?, ?)");
+    this.db.exec(`CREATE TABLE IF NOT EXISTS daily_summary (
+      date TEXT PRIMARY KEY,
+      pv_kwh REAL, grid_import_kwh REAL, grid_export_kwh REAL, charge_kwh REAL, discharge_kwh REAL,
+      home_kwh REAL, soc_min REAL, soc_max REAL, autarky_pct REAL, samples INTEGER,
+      regel_im_band_pct REAL, regel_median_abw_w REAL, regel_versatz_w REAL
+    )`);
+  }
+
+  add(s: SampleInput): void {
+    this.ins.run(Math.round(s.ts), s.grid, s.pv, s.dis, s.chg, s.home, s.soc, s.setpoint ?? null, s.cycleMs ?? null);
+  }
+
+  /** Erfolgreichen Stellbefehl („Leistung gesetzt“) zählen. */
+  addWrite(tsSec: number, deviceId: string): void {
+    this.wr.run(Math.round(tsSec), deviceId);
+  }
+
+  /** Störungs-Event zählen (nicht_erreichbar | takt_uebersprungen | watchdog). */
+  addEvent(tsSec: number, kind: string, deviceId?: string | null): void {
+    this.ev.run(Math.round(tsSec), kind, deviceId ?? null);
+  }
+
+  /**
+   * Zusatz-Auswertungen je Tag (lokale Zeit):
+   * Stellbefehle je Gerät, Störungen, Zyklusdauer (Mittel/Maximum).
+   */
+  reportExtras(
+    fromSec: number,
+    toSec: number,
+  ): {
+    writes: Record<string, Record<string, number>>;
+    events: Record<string, { nicht_erreichbar: number; takt_uebersprungen: number; watchdog: number }>;
+    cycles: Record<string, { n: number; avg_ms: number; max_ms: number }>;
+  } {
+    const from = Math.round(fromSec);
+    const to = Math.round(toSec);
+    const dayKey = (ts: number): string => {
+      const d = new Date(ts * 1000);
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    };
+    const writes: Record<string, Record<string, number>> = {};
+    for (const r of this.db
+      .prepare("SELECT ts, device FROM device_writes WHERE ts >= ? AND ts < ?")
+      .all(from, to) as Array<{ ts: number; device: string }>) {
+      const k = dayKey(r.ts);
+      const m = writes[k] ?? (writes[k] = {});
+      m[r.device] = (m[r.device] ?? 0) + 1;
+    }
+    const events: Record<string, { nicht_erreichbar: number; takt_uebersprungen: number; watchdog: number }> = {};
+    for (const r of this.db
+      .prepare("SELECT ts, kind FROM events WHERE ts >= ? AND ts < ?")
+      .all(from, to) as Array<{ ts: number; kind: string }>) {
+      const k = dayKey(r.ts);
+      const e = events[k] ?? (events[k] = { nicht_erreichbar: 0, takt_uebersprungen: 0, watchdog: 0 });
+      if (r.kind === "nicht_erreichbar" || r.kind === "takt_uebersprungen" || r.kind === "watchdog") e[r.kind] += 1;
+    }
+    const cycles: Record<string, { n: number; avg_ms: number; max_ms: number }> = {};
+    for (const r of this.db
+      .prepare("SELECT ts, cycle_ms FROM samples WHERE ts >= ? AND ts < ? AND cycle_ms IS NOT NULL")
+      .all(from, to) as Array<{ ts: number; cycle_ms: number }>) {
+      const k = dayKey(r.ts);
+      const c = cycles[k] ?? (cycles[k] = { n: 0, avg_ms: 0, max_ms: 0 });
+      c.n += 1;
+      c.avg_ms += Number(r.cycle_ms);
+      c.max_ms = Math.max(c.max_ms, Number(r.cycle_ms));
+    }
+    for (const c of Object.values(cycles)) c.avg_ms = c.avg_ms / c.n;
+    return { writes, events, cycles };
+  }
+
+  /** Zeitreihe: Mittelwerte je Bucket (bucketSec) im Zeitraum [fromSec, toSec). */
+  query(fromSec: number, toSec: number, bucketSec: number): StatsBucket[] {
+    const bucket = Math.max(1, Math.round(bucketSec));
+    const rows = this.db
+      .prepare(
+        `SELECT CAST(ts / ? AS INTEGER) * ? AS b, AVG(grid) AS grid, AVG(pv) AS pv, AVG(dis) AS dis, AVG(chg) AS chg,
+                AVG(home) AS home, AVG(soc) AS soc, COUNT(*) AS n
+         FROM samples WHERE ts >= ? AND ts < ? GROUP BY b ORDER BY b`,
+      )
+      .all(bucket, bucket, Math.round(fromSec), Math.round(toSec)) as Array<Record<string, number | null>>;
+    return rows.map((r) => ({
+      ts: Number(r.b),
+      grid: r2(Number(r.grid ?? 0)),
+      pv: r2(Number(r.pv ?? 0)),
+      dis: r2(Number(r.dis ?? 0)),
+      chg: r2(Number(r.chg ?? 0)),
+      home: r2(Number(r.home ?? 0)),
+      soc: r.soc === null || r.soc === undefined ? null : r2(Number(r.soc)),
+      n: Number(r.n ?? 0),
+    }));
+  }
+
+  /** Energie über den Zeitraum (Integration der 60-s-Mittelwerte). */
+  energy(fromSec: number, toSec: number): EnergyTotals {
+    const buckets = this.query(fromSec, toSec, 60);
+    let pv = 0, gi = 0, ge = 0, chg = 0, dis = 0, home = 0;
+    for (const b of buckets) {
+      const h = 60 / 3600 / 1000; // 1 Minute in Stunden, W → kW
+      pv += Math.max(0, b.pv) * h;
+      gi += Math.max(0, b.grid) * h;
+      ge += Math.max(0, -b.grid) * h;
+      chg += Math.max(0, b.chg) * h;
+      dis += Math.max(0, b.dis) * h;
+      home += Math.max(0, b.home) * h;
+    }
+    return {
+      pv_kwh: r2(pv),
+      grid_import_kwh: r2(gi),
+      grid_export_kwh: r2(ge),
+      charge_kwh: r2(chg),
+      discharge_kwh: r2(dis),
+      home_kwh: r2(home),
+    };
+  }
+
+  /** Tageswerte (lokale Zeit): Energie je Tag, SOC-Spanne, Autarkie. */
+  daily(fromSec: number, toSec: number): DaySummary[] {
+    const buckets = this.query(fromSec, toSec, 60);
+    const map = new Map<string, DaySummary>();
+    const h = 60 / 3600 / 1000;
+    for (const b of buckets) {
+      const d = new Date(b.ts * 1000);
+      const key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      let e = map.get(key);
+      if (!e) {
+        e = {
+          date: key,
+          pv_kwh: 0,
+          grid_import_kwh: 0,
+          grid_export_kwh: 0,
+          charge_kwh: 0,
+          discharge_kwh: 0,
+          home_kwh: 0,
+          soc_min: null,
+          soc_max: null,
+          autarky_pct: null,
+          samples: 0,
+        };
+        map.set(key, e);
+      }
+      e.pv_kwh += Math.max(0, b.pv) * h;
+      e.grid_import_kwh += Math.max(0, b.grid) * h;
+      e.grid_export_kwh += Math.max(0, -b.grid) * h;
+      e.charge_kwh += Math.max(0, b.chg) * h;
+      e.discharge_kwh += Math.max(0, b.dis) * h;
+      e.home_kwh += Math.max(0, b.home) * h;
+      if (b.soc !== null) {
+        e.soc_min = e.soc_min === null ? b.soc : Math.min(e.soc_min, b.soc);
+        e.soc_max = e.soc_max === null ? b.soc : Math.max(e.soc_max, b.soc);
+      }
+      e.samples += b.n;
+    }
+    // archivierte Tageswerte (nach Aufräumen der Rohdaten) ergänzen
+    const dk = (t: number) => {
+      const d = new Date(t * 1000);
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    };
+    const stored = this.db
+      .prepare("SELECT * FROM daily_summary WHERE date >= ? AND date <= ?")
+      .all(dk(fromSec), dk(toSec)) as Array<Record<string, unknown>>;
+    for (const r of stored) {
+      const key = String(r.date);
+      if (map.has(key)) continue;
+      map.set(key, {
+        date: key,
+        pv_kwh: Number(r.pv_kwh ?? 0),
+        grid_import_kwh: Number(r.grid_import_kwh ?? 0),
+        grid_export_kwh: Number(r.grid_export_kwh ?? 0),
+        charge_kwh: Number(r.charge_kwh ?? 0),
+        discharge_kwh: Number(r.discharge_kwh ?? 0),
+        home_kwh: Number(r.home_kwh ?? 0),
+        soc_min: r.soc_min === null || r.soc_min === undefined ? null : Number(r.soc_min),
+        soc_max: r.soc_max === null || r.soc_max === undefined ? null : Number(r.soc_max),
+        autarky_pct: r.autarky_pct === null || r.autarky_pct === undefined ? null : Number(r.autarky_pct),
+        samples: Number(r.samples ?? 0),
+        regel_im_band_pct: r.regel_im_band_pct === null || r.regel_im_band_pct === undefined ? null : Number(r.regel_im_band_pct),
+        regel_median_abw_w: r.regel_median_abw_w === null || r.regel_median_abw_w === undefined ? null : Number(r.regel_median_abw_w),
+        regel_versatz_w: r.regel_versatz_w === null || r.regel_versatz_w === undefined ? null : Number(r.regel_versatz_w),
+      });
+    }
+
+    const out = [...map.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+    for (const e of out) {
+      e.pv_kwh = r2(e.pv_kwh);
+      e.grid_import_kwh = r2(e.grid_import_kwh);
+      e.grid_export_kwh = r2(e.grid_export_kwh);
+      e.charge_kwh = r2(e.charge_kwh);
+      e.discharge_kwh = r2(e.discharge_kwh);
+      e.home_kwh = r2(e.home_kwh);
+      e.soc_min = e.soc_min === null ? null : r2(e.soc_min);
+      e.soc_max = e.soc_max === null ? null : r2(e.soc_max);
+      e.autarky_pct = e.home_kwh > 0 ? r2(Math.max(0, Math.min(100, (1 - e.grid_import_kwh / e.home_kwh) * 100))) : null;
+    }
+    return out;
+  }
+
+  /**
+   * Regelgüte je Tag — wie im Surfer-Bericht: nur Takte, in denen der Speicher
+   * tatsächlich regelt (15 W < Ist < 1580 W), Abweichung = Netz − Sollwert.
+   */
+  regelguete(fromSec: number, toSec: number): RegelgueteDay[] {
+    const rows = this.db
+      .prepare(
+        `SELECT ts, grid, setpoint FROM samples
+         WHERE ts >= ? AND ts < ? AND setpoint IS NOT NULL
+           AND (dis + chg) > 15 AND (dis + chg) < 1580`,
+      )
+      .all(Math.round(fromSec), Math.round(toSec)) as Array<{ ts: number; grid: number; setpoint: number }>;
+    const byDay = new Map<string, { devs: number[]; inBand: number }>();
+    for (const r of rows) {
+      const d = new Date(r.ts * 1000);
+      const key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      let e = byDay.get(key);
+      if (!e) {
+        e = { devs: [], inBand: 0 };
+        byDay.set(key, e);
+      }
+      const dev = Number(r.grid) - Number(r.setpoint);
+      e.devs.push(dev);
+      if (Math.abs(dev) <= 20) e.inBand++;
+    }
+    const med = (arr: number[]): number => {
+      const a = arr.slice().sort((x, y) => x - y);
+      const m = Math.floor(a.length / 2);
+      return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+    };
+    const out: RegelgueteDay[] = [];
+    for (const [date, e] of byDay) {
+      const abs = e.devs.map((v) => Math.abs(v));
+      out.push({
+        date,
+        in_band_pct: e.devs.length ? r2((e.inBand / e.devs.length) * 100) : null,
+        median_abw_w: e.devs.length ? r2(med(abs)) : null,
+        versatz_w: e.devs.length ? r2(med(e.devs)) : null,
+        takte: e.devs.length,
+      });
+    }
+    out.sort((a, b) => (a.date < b.date ? -1 : 1));
+    return out;
+  }
+
+  /** Typischer Tagesverlauf: Mittelwerte je Uhrzeit-Stunde über den Zeitraum. */
+  hourly(fromSec: number, toSec: number): HourProfile[] {
+    const buckets = this.query(fromSec, toSec, 60);
+    const acc = Array.from({ length: 24 }, (_, hour) => ({ hour, grid: 0, pv: 0, dis: 0, chg: 0, home: 0, n: 0 }));
+    for (const b of buckets) {
+      const hh = new Date(b.ts * 1000).getHours();
+      const a = acc[hh];
+      a.grid += b.grid;
+      a.pv += b.pv;
+      a.dis += b.dis;
+      a.chg += b.chg;
+      a.home += b.home;
+      a.n += 1;
+    }
+    return acc.map((a) => ({
+      hour: a.hour,
+      grid: a.n ? r2(a.grid / a.n) : 0,
+      pv: a.n ? r2(a.pv / a.n) : 0,
+      discharge: a.n ? r2(a.dis / a.n) : 0,
+      charge: a.n ? r2(a.chg / a.n) : 0,
+      home: a.n ? r2(a.home / a.n) : 0,
+      n: a.n,
+    }));
+  }
+
+  /**
+   * Aufräumen: abgeschlossene Tage ins Tagesarchiv schreiben und Rohdaten
+   * (4,5-s-Samples) nach `retentionDays` löschen. Das Archiv bleibt dauerhaft.
+   */
+  maintain(now: Date = new Date(), retentionDays = 21): { archived: number; deleted: number } {
+    const p2 = (n: number) => (n < 10 ? "0" + n : n);
+    const key = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
+    const days = this.db
+      .prepare("SELECT DISTINCT date(ts, 'unixepoch', 'localtime') AS d FROM samples WHERE ts < ? ORDER BY d")
+      .all(todayStart) as Array<{ d: string }>;
+    let archived = 0;
+    for (const row of days) {
+      const date = String(row.d);
+      const exists = this.db.prepare("SELECT 1 FROM daily_summary WHERE date = ?").get(date);
+      if (exists) continue;
+      const [Y, M, D] = date.split("-").map(Number);
+      const from = Math.floor(new Date(Y, M - 1, D, 0, 0, 0).getTime() / 1000);
+      const to = from + 86400;
+      const dsum = this.daily(from, to).find((x) => x.date === date);
+      if (!dsum) continue;
+      const rg = this.regelguete(from, to).find((x) => x.date === date);
+      this.db
+        .prepare(
+          `INSERT OR REPLACE INTO daily_summary(date, pv_kwh, grid_import_kwh, grid_export_kwh, charge_kwh, discharge_kwh,
+             home_kwh, soc_min, soc_max, autarky_pct, samples, regel_im_band_pct, regel_median_abw_w, regel_versatz_w)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          date,
+          dsum.pv_kwh,
+          dsum.grid_import_kwh,
+          dsum.grid_export_kwh,
+          dsum.charge_kwh,
+          dsum.discharge_kwh,
+          dsum.home_kwh,
+          dsum.soc_min,
+          dsum.soc_max,
+          dsum.autarky_pct,
+          dsum.samples,
+          rg?.in_band_pct ?? null,
+          rg?.median_abw_w ?? null,
+          rg?.versatz_w ?? null,
+        );
+      archived++;
+    }
+    const cutoff = Math.floor(now.getTime() / 1000) - Math.max(1, retentionDays) * 86400;
+    const del = this.db.prepare("DELETE FROM samples WHERE ts < ?").run(cutoff);
+    const deleted = Number(del.changes ?? 0);
+    try {
+      this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    } catch {
+      /* egal */
+    }
+    return { archived, deleted };
+  }
+
+  close(): void {
+    try {
+      this.db.close();
+    } catch {
+      /* egal */
+    }
+  }
+}

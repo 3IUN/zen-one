@@ -1,0 +1,354 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type {
+  AppConfig,
+  BrokerConfig,
+  CalibConfig,
+  ColdKickConfig,
+  ForecastConfig,
+  DeviceConfig,
+  GridConfig,
+  NotifyConfig,
+  RegulationConfig,
+  ScheduleConfig,
+  ScheduleWindow,
+  LocationConfig,
+  UiConfig,
+  WatchdogConfig,
+} from "./core/types.ts";
+
+export const DEFAULT_PORT = 8080;
+
+export const DEFAULT_REGULATION: RegulationConfig = {
+  intervalMs: 4000,
+  setpoint: 0,
+  hysteresis: 12,
+  dampingFactor: 0.65,
+  jumpFactor: 0.9,
+  discharge: { concentrateBelow: 600, spreadAbove: 800 },
+  charge: { concentrateBelow: 600, spreadAbove: 800 },
+  concentrateHoldMinutes: 3,
+  rebalance: { socMargin: 6 },
+  dischargeStartupPower: 40,
+  dischargeStopPower: 30,
+  reverseStartupPower: 40,
+  reverseStopPower: 30,
+  gridReverseMode: "dynamic",
+  chargeResetMargin: 10,
+  dischargeResetMargin: 3,
+  dischargeFixed: 0,
+  directionChangeHoldCycles: 4,
+  standbySmartModeZero: false,
+  idleSkip: { enabled: true, cyclesUnchanged: 4, maxSkipSeconds: 44 },
+};
+
+export const DEFAULT_UI: UiConfig = { user: "admin", password: "", auth: true };
+export const DEFAULT_BROKER: BrokerConfig = { host: "", port: 1883, user: "", password: "", userId: 38555 };
+export const DEFAULT_NOTIFY: NotifyConfig = {
+  signal: { phone: "", apikey: "" },
+  whatsapp: { phone: "", apikey: "" },
+  webhook: { url: "" },
+};
+
+export const DEFAULT_SCHEDULE: ScheduleConfig = {
+  enabled: false,
+  outside: "locked",
+  windows: [],
+  excluded: [],
+  minSoc: { enabled: false, values: [15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15] },
+};
+
+export const DEFAULT_WATCHDOG: WatchdogConfig = {
+  offlineCycles: 3,
+  packMinVolt: 2.9,
+  packResetVolt: 3.1,
+  dailySummary: true,
+  dailySummaryTime: "08:00",
+};
+
+export const DEFAULT_CALIB: CalibConfig = { enabled: false, start: "01:00", sun: false, serial: false, devices: [] };
+export const DEFAULT_COLDKICK: ColdKickConfig = { enabled: false, inputLimit: 50, maxHours: 4, sunOffset: 60, devices: [] };
+
+export const DEFAULT_FORECAST: ForecastConfig = {
+  source: "forecastsolar",
+  tilt: 30,
+  azimuth: 0,
+  kwp: 0,
+  solcastKey: "",
+  solcastSite: "",
+  intervalMin: 60,
+};
+
+export const DEFAULT_CONFIG: AppConfig = {
+  port: DEFAULT_PORT,
+  dryRun: true,
+  grid: { type: "shelly3em", ip: "", emId: 0 },
+  devices: [],
+  regulation: DEFAULT_REGULATION,
+  ui: DEFAULT_UI,
+  broker: DEFAULT_BROKER,
+  notify: DEFAULT_NOTIFY,
+  schedule: DEFAULT_SCHEDULE,
+  watchdog: DEFAULT_WATCHDOG,
+  calib: DEFAULT_CALIB,
+  coldKick: DEFAULT_COLDKICK,
+  forecast: DEFAULT_FORECAST,
+  location: null,
+};
+
+/** Datenverzeichnis: ZENDURE_DATA_DIR oder ./data (relativ zum Arbeitsverzeichnis). */
+export function dataDir(): string {
+  return process.env.ZENDURE_DATA_DIR || join(process.cwd(), "data");
+}
+
+export function configPath(): string {
+  return join(dataDir(), "config.json");
+}
+
+export function ensureDataDir(): string {
+  const d = dataDir();
+  mkdirSync(d, { recursive: true });
+  return d;
+}
+
+function num(v: unknown, fallback: number): number {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function normalizeGrid(raw: unknown): GridConfig {
+  const g = (raw ?? {}) as Record<string, unknown>;
+  if (g.type === "http_json") {
+    return {
+      type: "http_json",
+      url: String(g.url ?? ""),
+      field: String(g.field ?? "total_power"),
+      invert: g.invert === true,
+    };
+  }
+  return { type: "shelly3em", ip: String(g.ip ?? ""), emId: num(g.emId, 0) };
+}
+
+function normalizeDevice(raw: unknown, index: number): DeviceConfig {
+  const d = (raw ?? {}) as Record<string, unknown>;
+  return {
+    id: String(d.id ?? `dev${index}`),
+    label: String(d.label ?? d.id ?? `Gerät ${index + 1}`),
+    ip: String(d.ip ?? ""),
+    minSoc: num(d.minSoc, 10),
+    maxSoc: num(d.maxSoc, 100),
+    dischargeAllowed: d.dischargeAllowed !== false,
+    reverse: d.reverse !== false,
+    maxInputPower: num(d.maxInputPower, 2400),
+    maxOutput: num(d.maxOutput, 2400),
+    inputLimit: num(d.inputLimit, 0),
+    gridOffMode: num(d.gridOffMode, 0),
+    capacityKwh: num(d.capacityKwh, 0),
+    ...(d.transport === "mqtt" ? { transport: "mqtt" as const } : {}),
+    ...(d.prodkey ? { prodkey: String(d.prodkey) } : {}),
+    ...(d.deviceId ? { deviceId: String(d.deviceId) } : {}),
+    ...(d.kind ? { kind: String(d.kind) } : {}),
+    ...(d.sn ? { sn: String(d.sn) } : {}),
+  };
+}
+
+function normalizeSchedule(raw: unknown): ScheduleConfig {
+  const r = (raw ?? {}) as Record<string, any>;
+  const modes = ["zero", "fixed", "charge", "locked"];
+  const windows: ScheduleWindow[] = Array.isArray(r.windows)
+    ? r.windows
+        .filter((w) => w && typeof w === "object")
+        .map((w, i) => {
+          const win: ScheduleWindow = {
+            id: String(w.id ?? `w${i}`),
+            label: String(w.label ?? ""),
+            days: Array.isArray(w.days) ? w.days.map((d: unknown) => Number(d)).filter((d: number) => d >= 0 && d <= 6) : [],
+            from: String(w.from ?? w.start ?? "00:00"),
+            to: String(w.to ?? w.end ?? "00:00"),
+            mode: modes.includes(w.mode) ? w.mode : "zero",
+          };
+          if (typeof w.fromOffset === "number") win.fromOffset = w.fromOffset;
+          if (typeof w.toOffset === "number") win.toOffset = w.toOffset;
+          if (typeof w.power === "number") win.power = w.power;
+          if (typeof w.soc === "number") win.soc = w.soc;
+          if (typeof w.chargePower === "number") win.chargePower = w.chargePower;
+          if (Array.isArray(w.devices)) win.devices = w.devices.map((x: unknown) => String(x));
+          return win;
+        })
+    : [];
+  const vals = Array.isArray(r.minSoc?.values) ? r.minSoc.values.map((v: unknown) => Number(v)) : [];
+  return {
+    enabled: r.enabled === true,
+    outside: r.outside === "zero" ? "zero" : "locked",
+    windows,
+    excluded: Array.isArray(r.excluded) ? r.excluded.map((x: unknown) => String(x)) : [],
+    minSoc: {
+      enabled: r.minSoc?.enabled === true,
+      values: vals.length === 12 && vals.every((v: number) => Number.isFinite(v))
+        ? vals
+        : [...DEFAULT_SCHEDULE.minSoc.values],
+    },
+  };
+}
+
+function normalizeCalib(raw: unknown): CalibConfig {
+  const r = (raw ?? {}) as Record<string, any>;
+  const devices = Array.isArray(r.devices)
+    ? r.devices
+        .filter((d) => d && typeof d === "object" && d.id !== undefined)
+        .map((d, i) => ({
+          id: String(d.id ?? `dev${i}`),
+          on: d.on === true,
+          days: Math.max(1, Math.min(60, num(d.days, 14))),
+        }))
+    : [];
+  return {
+    enabled: r.enabled === true,
+    start: String(r.start ?? "01:00"),
+    sun: r.sun === true,
+    serial: r.serial === true,
+    devices,
+  };
+}
+
+function normalizeColdKick(raw: unknown): ColdKickConfig {
+  const r = (raw ?? {}) as Record<string, any>;
+  return {
+    enabled: r.enabled === true,
+    inputLimit: Math.max(50, Math.min(2400, Math.round(num(r.inputLimit, DEFAULT_COLDKICK.inputLimit)))),
+    maxHours: Math.max(1, Math.min(8, Math.round(num(r.maxHours, DEFAULT_COLDKICK.maxHours)))),
+    sunOffset: Math.max(0, Math.min(120, Math.round(num(r.sunOffset, DEFAULT_COLDKICK.sunOffset)))),
+    devices: Array.isArray(r.devices) ? r.devices.map((x: unknown) => String(x)) : [],
+  };
+}
+
+function normalizeForecast(raw: unknown): ForecastConfig {
+  const r = (raw ?? {}) as Record<string, any>;
+  const d = DEFAULT_FORECAST;
+  const src = r.source === "none" || r.source === "solcast" || r.source === "forecastsolar" ? r.source : d.source;
+  return {
+    source: src,
+    tilt: num(r.tilt, d.tilt),
+    azimuth: num(r.azimuth, d.azimuth),
+    kwp: num(r.kwp, d.kwp),
+    solcastKey: String(r.solcastKey ?? ""),
+    solcastSite: String(r.solcastSite ?? ""),
+    intervalMin: Math.max(15, num(r.intervalMin, d.intervalMin)),
+  };
+}
+
+function normalizeLocation(raw: unknown): LocationConfig | null {
+  const r = (raw ?? null) as Record<string, unknown> | null;
+  if (!r || typeof r !== "object") return null;
+  const lat = num(r.lat, NaN);
+  const lon = num(r.lon, NaN);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { lat, lon };
+}
+
+function normalizeWatchdog(raw: unknown): WatchdogConfig {
+  const r = (raw ?? {}) as Record<string, any>;
+  const d = DEFAULT_WATCHDOG;
+  return {
+    offlineCycles: num(r.offlineCycles, d.offlineCycles),
+    packMinVolt: num(r.packMinVolt, d.packMinVolt),
+    packResetVolt: num(r.packResetVolt, d.packResetVolt),
+    dailySummary: r.dailySummary !== false,
+    dailySummaryTime: String(r.dailySummaryTime ?? d.dailySummaryTime),
+  };
+}
+
+function normalizeRegulation(raw: unknown): RegulationConfig {
+  const r = (raw ?? {}) as Record<string, any>;
+  const d = DEFAULT_REGULATION;
+  if (!r || typeof r !== "object") return structuredClone(d);
+  return {
+    intervalMs: num(r.intervalMs, d.intervalMs),
+    setpoint: num(r.setpoint, d.setpoint),
+    hysteresis: num(r.hysteresis, d.hysteresis),
+    dampingFactor: num(r.dampingFactor, d.dampingFactor),
+    jumpFactor: num(r.jumpFactor, d.jumpFactor),
+    discharge: {
+      concentrateBelow: num(r.discharge?.concentrateBelow, d.discharge.concentrateBelow),
+      spreadAbove: num(r.discharge?.spreadAbove, d.discharge.spreadAbove),
+    },
+    charge: {
+      concentrateBelow: num(r.charge?.concentrateBelow, d.charge.concentrateBelow),
+      spreadAbove: num(r.charge?.spreadAbove, d.charge.spreadAbove),
+    },
+    concentrateHoldMinutes: num(r.concentrateHoldMinutes, d.concentrateHoldMinutes),
+    rebalance: { socMargin: num(r.rebalance?.socMargin, d.rebalance.socMargin) },
+    dischargeStartupPower: num(r.dischargeStartupPower, d.dischargeStartupPower),
+    dischargeStopPower: num(r.dischargeStopPower, d.dischargeStopPower),
+    reverseStartupPower: num(r.reverseStartupPower, d.reverseStartupPower),
+    reverseStopPower: num(r.reverseStopPower, d.reverseStopPower),
+    gridReverseMode:
+      r.gridReverseMode === "always1" || r.gridReverseMode === "always2" ? r.gridReverseMode : "dynamic",
+    chargeResetMargin: num(r.chargeResetMargin, d.chargeResetMargin),
+    dischargeResetMargin: num(r.dischargeResetMargin, d.dischargeResetMargin),
+    dischargeFixed: num(r.dischargeFixed, d.dischargeFixed),
+    directionChangeHoldCycles: num(r.directionChangeHoldCycles, d.directionChangeHoldCycles),
+    standbySmartModeZero: r.standbySmartModeZero === true,
+    idleSkip: {
+      enabled: r.idleSkip?.enabled !== false,
+      cyclesUnchanged: num(r.idleSkip?.cyclesUnchanged, d.idleSkip.cyclesUnchanged),
+      maxSkipSeconds: num(r.idleSkip?.maxSkipSeconds, d.idleSkip.maxSkipSeconds),
+    },
+  };
+}
+
+/** Roh-JSON → vollständige AppConfig (fehlende Felder = Defaults; tolerant gegenüber Altformaten). */
+export function normalizeConfig(raw: unknown): AppConfig {
+  const r = (raw ?? {}) as Record<string, any>;
+  const reg = normalizeRegulation(r.regulation ?? (typeof r.interval_s === "number" ? { intervalMs: r.interval_s * 1000 } : undefined));
+  const uiRaw = (r.ui ?? {}) as Record<string, unknown>;
+  const brRaw = (r.broker ?? {}) as Record<string, unknown>;
+  const noRaw = (r.notify ?? {}) as Record<string, any>;
+  return {
+    port: num(r.port, DEFAULT_PORT),
+    dryRun: r.dryRun !== false,
+    grid: normalizeGrid(r.grid),
+    devices: Array.isArray(r.devices) ? r.devices.map(normalizeDevice) : [],
+    regulation: reg,
+    ui: {
+      user: String(uiRaw.user ?? DEFAULT_UI.user),
+      password: String(uiRaw.password ?? ""),
+      auth: uiRaw.auth !== false,
+    },
+    broker: {
+      host: String(brRaw.host ?? ""),
+      port: num(brRaw.port, DEFAULT_BROKER.port),
+      user: String(brRaw.user ?? ""),
+      password: String(brRaw.password ?? ""),
+      userId: num(brRaw.userId, 38555),
+      ...(brRaw.tls === true ? { tls: true } : {}),
+    },
+    notify: {
+      signal: { phone: String(noRaw.signal?.phone ?? ""), apikey: String(noRaw.signal?.apikey ?? "") },
+      whatsapp: { phone: String(noRaw.whatsapp?.phone ?? ""), apikey: String(noRaw.whatsapp?.apikey ?? "") },
+      webhook: { url: String(noRaw.webhook?.url ?? "") },
+    },
+    schedule: normalizeSchedule(r.schedule),
+    watchdog: normalizeWatchdog(r.watchdog),
+    calib: normalizeCalib(r.calib),
+    coldKick: normalizeColdKick(r.coldKick),
+    forecast: normalizeForecast(r.forecast),
+    location: normalizeLocation(r.location),
+  };
+}
+
+export function loadConfig(): AppConfig {
+  const p = configPath();
+  if (!existsSync(p)) return normalizeConfig(DEFAULT_CONFIG);
+  return normalizeConfig(JSON.parse(readFileSync(p, "utf8")));
+}
+
+/** Schreibt atomar (tmp + rename), damit ein Absturz keine halbe Config hinterlässt. */
+export function saveConfig(cfg: AppConfig): void {
+  ensureDataDir();
+  const p = configPath();
+  const tmp = p + ".tmp";
+  writeFileSync(tmp, JSON.stringify(cfg, null, 2) + "\n", "utf8");
+  renameSync(tmp, p);
+}

@@ -1,0 +1,57 @@
+#!/usr/bin/env node
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { dataDir, loadConfig, saveConfig } from "./config.ts";
+import { prepare } from "./core/regulation.ts";
+import { defaultIo, Regulator, type RegulatorIo } from "./regulator.ts";
+import { MqttHub } from "./io/mqtt_devices.ts";
+import { Stats } from "./store/stats.ts";
+import { StateStore } from "./store/state.ts";
+import { createApp } from "./server.ts";
+import { APP_NAME, VERSION } from "./version.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const webDir = join(here, "..", "web");
+
+const raw = loadConfig();
+// Beim ersten Start: Config mit Defaults schreiben (sichtbar machen, was gilt).
+saveConfig(raw);
+
+const prepared = prepare(raw);
+const stats = new Stats(join(dataDir(), "history.db"));
+const stateStore = new StateStore(join(dataDir(), "state.json"));
+// MQTT-Geräte (Hyper/Hub/AIO/Ace …) über einen eigenen schlanken Client
+let reg: Regulator | null = null;
+const hub = new MqttHub({
+  broker: () => reg!.cfg.broker,
+  devices: () => reg!.cfg.devices,
+  dryRun: () => reg!.cfg.dryRun,
+  log: (m) => console.log(`[mqtt] ${m}`),
+});
+const io: RegulatorIo = {
+  ...defaultIo,
+  readMqtt: (dc) => hub.read(dc),
+  writeMqtt: (dc, props) => hub.write(dc, props),
+};
+const regulator = new Regulator(prepared, io, { stats, state: stateStore });
+reg = regulator;
+
+const port = Number(process.env.ZENDURE_PORT ?? raw.port) || 8080;
+const server = createApp(webDir, regulator);
+
+server.listen(port, () => {
+  console.log(
+    `${APP_NAME} ${VERSION} läuft: http://localhost:${port}/  (Daten: ${dataDir()}, dryRun: ${regulator.cfg.dryRun}, Intervall: ${regulator.cfg.regulation.intervalMs} ms)`,
+  );
+  hub.start();
+  regulator.start();
+});
+
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sig, () => {
+    hub.stop();
+    regulator.stop();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+  });
+}
