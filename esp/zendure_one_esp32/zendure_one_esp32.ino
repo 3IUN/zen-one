@@ -47,6 +47,8 @@ struct DayStat;
 struct Plan;
 struct ModeState;
 
+struct SchedResolved { bool active = false; String mode = "zero"; int windowIdx = -1; };
+
 // ---------------------------------------------------------------- Log-Ring
 static const int LOG_LINES = 80;
 static String g_log[LOG_LINES];
@@ -171,12 +173,17 @@ static String g_stateJson = "{}";
 static const bool ESP_FORCE_DRYRUN = true;   // immer Dry-Run: schreibt nie ans Gerät
 #define MAX_RDEV 8
 struct RegDev {
-  String label, ip;
+  String id, label, ip;
   int minSoc = 10, maxSoc = 100, maxOutput = 2400, maxInputPower = 2400;
   int inputLimit = 0, gridOffMode = 0;
   bool dischargeAllowed = true, reverse = true;
 };
 static RegDev g_rd[MAX_RDEV];
+static RegDev g_eff[MAX_RDEV];
+static int g_coldDummy = 0;
+static int g_fixedCurrent = 0;
+static int g_chargeLimit[MAX_RDEV];
+static String g_lastSchedKey = "";
 static int g_ndev = 0;
 struct Plan { int acMode; int outputLimit; int inputLimit; int smartMode; };
 struct ModeState { bool spread; int active; int holdCycles; int triggerCycles; };
@@ -276,6 +283,8 @@ static void loadRegConfig() {
   IDLE_SKIP_CYCLES = (int)lroundf((float)g_idleSkipSeconds * 1000.0f / g_intervalCfg);
   if (IDLE_SKIP_CYCLES < 3) IDLE_SKIP_CYCLES = 3;
 
+  for (int k = 0; k < MAX_RDEV; k++) g_chargeLimit[k] = 0;
+  g_lastSchedKey = "";
   // Geräte
   JsonArray da = g_cfg["devices"].as<JsonArray>();
   g_ndev = (int)da.size();
@@ -285,6 +294,7 @@ static void loadRegConfig() {
     if (i >= MAX_RDEV) break;
     RegDev& rd = g_rd[i];
     rd = RegDev();
+    rd.id = d["id"] | "";
     rd.label = d["label"] | "";
     rd.ip = d["ip"] | "";
     rd.minSoc = cfgInt(d["minSoc"], 10);
@@ -619,9 +629,21 @@ static void buildSnapshot() {
   s["weather"] = nullptr;
   s["sun"] = nullptr;
   JsonObject sched = s["schedule"].to<JsonObject>();
-  sched["enabled"] = false;
-  sched["windowId"] = nullptr;
-  sched["mode"] = "zero";
+  JsonObject schedCfg = g_cfg["schedule"].as<JsonObject>();
+  bool schedEnabled = schedCfg && (schedCfg["enabled"] | false);
+  sched["enabled"] = schedEnabled;
+  if (schedEnabled) {
+    SchedResolved sr = schedResolve(time(nullptr));
+    sched["mode"] = sr.mode;
+    if (sr.windowIdx >= 0) {
+      String wid = String(schedCfg["windows"][sr.windowIdx]["id"] | "");
+      if (wid.length() == 0) wid = String(sr.windowIdx + 1);
+      sched["windowId"] = wid;
+    } else sched["windowId"] = nullptr;
+  } else {
+    sched["windowId"] = nullptr;
+    sched["mode"] = "zero";
+  }
   JsonObject reg = s["regulation"].to<JsonObject>();
   if (g_smOutInit) reg["smoothedOutput"] = g_smOut; else reg["smoothedOutput"] = nullptr;
   if (g_smChInit) reg["smoothedCharge"] = g_smCh; else reg["smoothedCharge"] = nullptr;
@@ -726,6 +748,7 @@ static void runCycle() {
     readDevices();
   }
   readGrid();
+  applySchedulePlan(time(nullptr));
   if (nDev() > 0) {
     calculate();
   } else {
@@ -932,9 +955,37 @@ static void h_timeline() {
   addCors();
   JsonDocument d;
   d["ok"] = true;
-  d["segments"].to<JsonArray>();
-  d["location"] = nullptr;
-  d["sun"] = nullptr;
+  JsonArray segs = d["segments"].to<JsonArray>();
+  time_t now = time(nullptr);
+  struct tm tmv;
+  localtime_r(&now, &tmv);
+  struct tm base = tmv;
+  base.tm_hour = 0; base.tm_min = 0; base.tm_sec = 0; base.tm_isdst = -1;
+  time_t dayStart = mktime(&base);
+  String curMode = "";
+  int curWidx = -99;
+  int segStart = 0;
+  for (int m = 0; m < 1440; m++) {
+    SchedResolved r = schedResolve(dayStart + (time_t)m * 60);
+    String mode = r.active ? r.mode : String("zero");
+    int widx = r.active ? r.windowIdx : -98;
+    if (curMode == "") { curMode = mode; curWidx = widx; segStart = m; }
+    else if (mode != curMode || widx != curWidx) {
+      JsonObject o = segs.add<JsonObject>();
+      o["from"] = segStart; o["to"] = m; o["mode"] = curMode;
+      if (curWidx >= 0) o["windowId"] = String(curWidx + 1); else o["windowId"] = nullptr;
+      curMode = mode; curWidx = widx; segStart = m;
+    }
+  }
+  {
+    JsonObject o = segs.add<JsonObject>();
+    o["from"] = segStart; o["to"] = 1440; o["mode"] = curMode;
+    if (curWidx >= 0) o["windowId"] = String(curWidx + 1); else o["windowId"] = nullptr;
+  }
+  JsonObject loc = g_cfg["location"].as<JsonObject>();
+  if (loc) { d["location"]["lat"] = loc["lat"]; d["location"]["lon"] = loc["lon"]; } else d["location"] = nullptr;
+  int rise = 0, set = 0;
+  if (sSunTimes(now, rise, set)) { d["sun"]["sunrise"] = rise; d["sun"]["sunset"] = set; } else d["sun"] = nullptr;
   String out;
   serializeJson(d, out);
   sendJson(200, out);
@@ -1071,10 +1122,206 @@ static void h_notFound() {
   f.close();
 }
 
+// ---------------------------------------------------------------- Zeitplan (Fenster, Sonnenzeiten, Timeline)
+static int sParseHm(const char* hm) {
+  if (!hm) return -1;
+  int h = 0, m = 0;
+  if (sscanf(hm, "%d:%d", &h, &m) != 2) return -1;
+  if (h < 0 || h > 23 || m < 0 || m > 59) return -1;
+  return h * 60 + m;
+}
+static bool sIsSun(const char* v) { return v && (strcmp(v, "sunrise") == 0 || strcmp(v, "sunset") == 0); }
+static int sNorm(int m) { m = m % 1440; if (m < 0) m += 1440; return m; }
+
+static bool sSunTimes(time_t now, int& rise, int& set) {
+  JsonObject loc = g_cfg["location"].as<JsonObject>();
+  if (!loc) return false;
+  float latD = loc["lat"] | NAN, lon = loc["lon"] | NAN;
+  if (isnan(latD) || isnan(lon)) return false;
+  struct tm tmv;
+  localtime_r(&now, &tmv);
+  struct tm jan = tmv;
+  jan.tm_mon = 0; jan.tm_mday = 1; jan.tm_hour = 0; jan.tm_min = 0; jan.tm_sec = 0; jan.tm_isdst = -1;
+  time_t start = mktime(&jan);
+  int doy = (int)((now - start) / 86400) + 1;
+  double g = (2.0 * PI / 365.0) * (doy - 1 + 0.5);
+  double eq = 229.18 * (0.000075 + 0.001868 * cos(g) - 0.032077 * sin(g) - 0.014615 * cos(2 * g) - 0.040849 * sin(2 * g));
+  double decl = 0.006918 - 0.399912 * cos(g) + 0.070257 * sin(g) - 0.006758 * cos(2 * g) + 0.000907 * sin(2 * g) - 0.002697 * cos(3 * g) + 0.00148 * sin(3 * g);
+  double lat = latD * PI / 180.0;
+  double cosHa = cos(90.833 * PI / 180.0) / (cos(lat) * cos(decl)) - tan(lat) * tan(decl);
+  if (cosHa < -1.0 || cosHa > 1.0) return false;
+  double haDeg = acos(cosHa) * 180.0 / PI;
+  struct tm gt;
+  gmtime_r(&now, &gt);
+  int off = (tmv.tm_hour * 60 + tmv.tm_min) - (gt.tm_hour * 60 + gt.tm_min);
+  if (off < -720) off += 1440;
+  if (off > 840) off -= 1440;
+  double riseUtc = 720.0 - 4.0 * (lon + haDeg) - eq;
+  double setUtc = 720.0 - 4.0 * (lon - haDeg) - eq;
+  rise = sNorm((int)lround(riseUtc + off));
+  set = sNorm((int)lround(setUtc + off));
+  return true;
+}
+
+static bool sWindowBounds(JsonObject w, time_t now, int& from, int& to) {
+  const char* fs = w["from"] | "";
+  const char* ts = w["to"] | "";
+  bool needSun = sIsSun(fs) || sIsSun(ts);
+  int rise = 0, set = 0;
+  bool hasSun = sSunTimes(now, rise, set);
+  if (needSun && !hasSun) return false;
+  int fo = w["fromOffset"] | 0, to2 = w["toOffset"] | 0;
+  if (strcmp(fs, "sunrise") == 0) from = hasSun ? sNorm(rise + fo) : -1;
+  else if (strcmp(fs, "sunset") == 0) from = hasSun ? sNorm(set + fo) : -1;
+  else from = sParseHm(fs);
+  if (strcmp(ts, "sunrise") == 0) to = hasSun ? sNorm(rise + to2) : -1;
+  else if (strcmp(ts, "sunset") == 0) to = hasSun ? sNorm(set + to2) : -1;
+  else to = sParseHm(ts);
+  if (from < 0 || to < 0 || from == to) return false;
+  return true;
+}
+
+static bool sDayIn(JsonObject w, int day) {
+  JsonArray d = w["days"].as<JsonArray>();
+  if (!d) return false;
+  for (JsonVariant v : d) if ((v | -1) == day) return true;
+  return false;
+}
+
+static bool sWindowActive(JsonObject w, struct tm& tmv, time_t now) {
+  int from, to;
+  if (!sWindowBounds(w, now, from, to)) return false;
+  int day = tmv.tm_wday;
+  int prev = (day + 6) % 7;
+  bool dayOk = sDayIn(w, day);
+  bool prevOk = sDayIn(w, prev);
+  if (!dayOk && !(from > to && prevOk)) return false;
+  int cur = tmv.tm_hour * 60 + tmv.tm_min;
+  if (from < to) return dayOk && cur >= from && cur < to;
+  if (cur >= from) return dayOk;
+  if (cur < to) return prevOk;
+  return false;
+}
+
+static SchedResolved schedResolve(time_t now) {
+  SchedResolved r;
+  JsonObject s = g_cfg["schedule"].as<JsonObject>();
+  if (!s) return r;
+  bool enabled = s["enabled"] | false;
+  JsonArray wins = s["windows"].as<JsonArray>();
+  if (!enabled || !wins || wins.size() == 0) return r;
+  r.active = true;
+  const char* outside = s["outside"] | "locked";
+  r.mode = (strcmp(outside, "zero") == 0) ? "zero" : "locked";
+  struct tm tmv;
+  localtime_r(&now, &tmv);
+  int idx = 0;
+  for (JsonObject w : wins) {
+    if (sWindowActive(w, tmv, now)) {
+      r.mode = String(w["mode"] | "zero");
+      r.windowIdx = idx;
+      return r;
+    }
+    idx++;
+  }
+  return r;
+}
+
+static bool sDevInWindow(JsonObject w, const String& id) {
+  JsonArray dv = w["devices"].as<JsonArray>();
+  if (!dv) return true;   // kein Feld = alle Geräte
+  for (JsonVariant v : dv) if (String(v.as<const char*>() ? v.as<const char*>() : "") == id) return true;
+  return false;
+}
+
+/** Effektive Geräte-Configs für den aktuellen Zyklus (Basis g_rd + Zeitplan + minSoc-Monat). */
+static void applySchedulePlan(time_t now) {
+  for (int i = 0; i < nDev(); i++) g_eff[i] = g_rd[i];
+  g_fixedCurrent = g_dischargeFixed;
+
+  JsonObject s = g_cfg["schedule"].as<JsonObject>();
+  if (s) {
+    JsonObject ms = s["minSoc"].as<JsonObject>();
+    if (ms && (ms["enabled"] | false)) {
+      JsonArray vals = ms["values"].as<JsonArray>();
+      struct tm tmv;
+      localtime_r(&now, &tmv);
+      int v = (vals && vals.size() > tmv.tm_mon) ? (vals[tmv.tm_mon] | 15) : 15;
+      for (int i = 0; i < nDev(); i++) {
+        int lo = 10, hi = g_eff[i].maxSoc - 5;
+        int nv = v;
+        if (nv < lo) nv = lo;
+        if (nv > hi) nv = hi;
+        g_eff[i].minSoc = nv;
+      }
+    }
+  }
+
+  SchedResolved sr = schedResolve(now);
+  String key = sr.active ? (String(sr.windowIdx) + ":" + sr.mode) : String("off");
+  bool changed = (key != g_lastSchedKey);
+  bool dry = ESP_FORCE_DRYRUN || (g_cfg["dryRun"] | true);
+  if (changed) {
+    g_lastSchedKey = key;
+    if (sr.active) {
+      String lbl = sr.windowIdx >= 0 ? ("Fenster " + String(sr.windowIdx + 1)) : String("ausserhalb");
+      logLine("Zeitplan: " + lbl + " -> Modus " + sr.mode);
+    } else {
+      logLine("Zeitplan aus");
+    }
+    if (!(sr.active && sr.mode == "charge")) {
+      for (int i = 0; i < nDev(); i++) {
+        if (g_chargeLimit[i] > 0) { g_chargeLimit[i] = 0; logLine("  " + g_eff[i].label + ": Laden beendet"); }
+      }
+    }
+  }
+  if (!sr.active) {
+    for (int i = 0; i < nDev(); i++) if (g_chargeLimit[i] > 0) g_chargeLimit[i] = 0;
+    return;
+  }
+
+  JsonObject w;
+  if (sr.windowIdx >= 0) w = s["windows"][sr.windowIdx].as<JsonObject>();
+  const char* outsideMode = (strcmp((s["outside"] | "locked"), "zero") == 0) ? "zero" : "locked";
+
+  for (int i = 0; i < nDev(); i++) {
+    String m = sr.mode;
+    if (sr.windowIdx >= 0 && !sDevInWindow(w, g_rd[i].id)) m = outsideMode;
+
+    if (m == "locked") {
+      g_eff[i].dischargeAllowed = false;
+    } else if (m == "charge") {
+      g_eff[i].dischargeAllowed = false;
+      int targetSoc = 100;
+      if (sr.windowIdx >= 0 && w["soc"].is<int>()) targetSoc = w["soc"].as<int>();
+      if (g_chargeLimit[i] == 0 && g_live[i].available && g_live[i].socLimit != 1 && g_live[i].soc < targetSoc && g_eff[i].reverse) {
+        int lim = g_eff[i].maxInputPower;
+        if (sr.windowIdx >= 0 && w["chargePower"].is<int>()) lim = w["chargePower"].as<int>();
+        if (lim > g_eff[i].maxInputPower) lim = g_eff[i].maxInputPower;
+        if (lim >= 50) {
+          g_chargeLimit[i] = lim;
+          logLine(String("  ") + g_eff[i].label + (dry ? ": [DRYRUN] wuerde Laden starten: inputLimit " : ": Laden gestartet: inputLimit ") + String(lim) + " W" + (sr.windowIdx >= 0 && w["soc"].is<int>() ? " bis " + String(targetSoc) + " %" : ""));
+        }
+      }
+      if (g_chargeLimit[i] > 0) {
+        if (g_live[i].available && (g_live[i].socLimit == 1 || g_live[i].soc >= targetSoc)) {
+          logLine(String("  ") + g_eff[i].label + ": Laden beendet (Ziel " + String(targetSoc) + " %)");
+          g_chargeLimit[i] = 0;
+        } else {
+          g_eff[i].reverse = false;
+          g_eff[i].inputLimit = g_chargeLimit[i];
+        }
+      }
+    } else if (m == "fixed" && sr.windowIdx >= 0) {
+      if (w["power"].is<int>()) g_fixedCurrent = w["power"].as<int>();
+    }
+  }
+}
+
 // ---------------------------------------------------------------- Regelkern-Funktionen (Port, DRY-RUN)
 static int dischargeResetMarginFor(int idx) {
   int m = g_dischargeResetMargin;
-  int hi = g_rd[idx].maxSoc - g_rd[idx].minSoc - 11;
+  int hi = g_eff[idx].maxSoc - g_eff[idx].minSoc - 11;
   if (m > hi) m = hi;
   if (m < 3) m = 3;
   return m;
@@ -1083,7 +1330,7 @@ static int dischargeResetMarginFor(int idx) {
 static void computeDischargeWeights(int weight[], bool active[], const bool bypass[]) {
   for (int i = 0; i < nDev(); i++) {
     DevLive& st = g_live[i];
-    RegDev& c = g_rd[i];
+    RegDev& c = g_eff[i];
     if (st.available) {
       if (st.socLimit == 2 || st.soc <= c.minSoc) st.dischargeLocked = true;
       else if (st.soc >= c.minSoc + dischargeResetMarginFor(i)) st.dischargeLocked = false;
@@ -1104,7 +1351,7 @@ static void computeDischargeWeights(int weight[], bool active[], const bool bypa
 static void evaluateChargeCapacity(int weight[], bool active[]) {
   for (int i = 0; i < nDev(); i++) {
     DevLive& st = g_live[i];
-    RegDev& c = g_rd[i];
+    RegDev& c = g_eff[i];
     if (st.socLimit == 1 || st.socStatus == 1) { weight[i] = 0; active[i] = false; continue; }
     if (!st.available || !c.reverse) { weight[i] = 0; active[i] = false; continue; }
     int s = c.maxSoc - st.soc;
@@ -1147,7 +1394,7 @@ static int pickStickyDevice(int weight[], bool active[], ModeState& m) {
   if (best == -1 || best == m.active) return m.active;
   int diff = weight[best] - weight[m.active];
   if (diff >= g_socMargin) {
-    logLine("Ausgleich -> " + g_rd[best].label + " (+" + String(diff) + "%)");
+    logLine("Ausgleich -> " + g_eff[best].label + " (+" + String(diff) + "%)");
     m.active = best;
   }
   return m.active;
@@ -1165,7 +1412,7 @@ static void waterFillDischarge(int total, int weight[], bool active[], int out[]
     for (int i = 0; i < nDev(); i++) {
       if (!active[i]) continue;
       int r = remain * weight[i] / sum;
-      if (r >= g_rd[i].maxOutput) { out[i] = g_rd[i].maxOutput; remain -= g_rd[i].maxOutput; active[i] = false; capped = true; }
+      if (r >= g_eff[i].maxOutput) { out[i] = g_eff[i].maxOutput; remain -= g_eff[i].maxOutput; active[i] = false; capped = true; }
     }
     if (!capped) {
       for (int i = 0; i < nDev(); i++) if (active[i]) out[i] = remain * weight[i] / sum;
@@ -1192,7 +1439,7 @@ static void waterFillCharge(int total, int weight[], bool active[], int out[]) {
     for (int i = 0; i < nDev(); i++) {
       if (!active[i]) continue;
       int r = remain * weight[i] / sum;
-      if (r >= g_rd[i].maxInputPower) { out[i] = g_rd[i].maxInputPower; remain -= g_rd[i].maxInputPower; active[i] = false; capped = true; }
+      if (r >= g_eff[i].maxInputPower) { out[i] = g_eff[i].maxInputPower; remain -= g_eff[i].maxInputPower; active[i] = false; capped = true; }
     }
     if (!capped) {
       for (int i = 0; i < nDev(); i++) if (active[i]) out[i] = remain * weight[i] / sum;
@@ -1212,14 +1459,14 @@ static void distributeDischarge(int power, const bool bypass[], int out[]) {
   for (int i = 0; i < MAX_RDEV; i++) { weight[i] = 0; active[i] = false; }
   computeDischargeWeights(weight, active, bypass);
   int prev = g_modeDis.active;
-  bool spreadFlag = (prev >= 0 && prev < nDev() && power > g_rd[prev].maxOutput);
+  bool spreadFlag = (prev >= 0 && prev < nDev() && power > g_eff[prev].maxOutput);
   g_modeDis.spread = updateMode(g_modeDis, power, g_disBelow, g_disAbove, spreadFlag);
   if (!g_modeDis.spread) {
     int idx = pickStickyDevice(weight, active, g_modeDis);
     for (int i = 0; i < nDev(); i++) out[i] = 0;
     if (idx == -1) return;
     int a = power;
-    if (a > g_rd[idx].maxOutput) a = g_rd[idx].maxOutput;
+    if (a > g_eff[idx].maxOutput) a = g_eff[idx].maxOutput;
     if (a < g_dischargeStopPower) a = 0;
     out[idx] = a;
     return;
@@ -1234,14 +1481,14 @@ static void distributeCharge(int power, int out[]) {
   evaluateChargeCapacity(weight, active);
   int need = -power;
   int prev = g_modeChg.active;
-  bool spreadFlag = (prev >= 0 && prev < nDev() && need > g_rd[prev].maxInputPower);
+  bool spreadFlag = (prev >= 0 && prev < nDev() && need > g_eff[prev].maxInputPower);
   g_modeChg.spread = updateMode(g_modeChg, need, g_chgBelow, g_chgAbove, spreadFlag);
   if (!g_modeChg.spread) {
     int idx = pickStickyDevice(weight, active, g_modeChg);
     for (int i = 0; i < nDev(); i++) out[i] = 0;
     if (idx == -1) return;
     int a = need;
-    if (a > g_rd[idx].maxInputPower) a = g_rd[idx].maxInputPower;
+    if (a > g_eff[idx].maxInputPower) a = g_eff[idx].maxInputPower;
     if (a < g_reverseStopPower) a = 0;
     out[idx] = (a > 0) ? -a : 0;
     return;
@@ -1299,7 +1546,7 @@ static void resolveStandbySmartMode(Plan& p, int idx) {
 static void applyOutputs(const int targets[]) {
   bool dry = ESP_FORCE_DRYRUN || (g_cfg["dryRun"] | true);
   for (int i = 0; i < nDev(); i++) {
-    RegDev& c = g_rd[i];
+    RegDev& c = g_eff[i];
     DevLive& st = g_live[i];
     st.target = targets[i];
     if (!c.dischargeAllowed && !c.reverse && c.inputLimit > 0) {
@@ -1347,7 +1594,7 @@ static bool allDevicesAtChargeLimit() {
 static bool anyDeviceClearlyBelowMax() {
   for (int i = 0; i < nDev(); i++) {
     DevLive& st = g_live[i];
-    if (st.available && st.soc < g_rd[i].maxSoc - g_chargeResetMargin) return true;
+    if (st.available && st.soc < g_eff[i].maxSoc - g_chargeResetMargin) return true;
   }
   return false;
 }
@@ -1355,7 +1602,7 @@ static bool anyDeviceClearlyBelowMax() {
 static void setGridReverseDevice(int i, int val) {
   DevLive& st = g_live[i];
   if (st.gridReverse == val) return;
-  logLine(String("  ") + g_rd[i].label + ": [DRYRUN] wuerde gridReverse=" + String(val) + " schreiben");
+  logLine(String("  ") + g_eff[i].label + ": [DRYRUN] wuerde gridReverse=" + String(val) + " schreiben");
 }
 
 static void setGridReverseAll(int val) {
@@ -1376,10 +1623,10 @@ static void calculate() {
   bool anyDischargingNow = false;
   for (int i = 0; i < nDev(); i++) {
     DevLive& st = g_live[i];
-    RegDev& c = g_rd[i];
+    RegDev& c = g_eff[i];
     if (!st.available) continue;
     bool dup = false;
-    for (int j = 0; j < i; j++) if (g_rd[j].ip == c.ip && g_live[j].available) dup = true;
+    for (int j = 0; j < i; j++) if (g_eff[j].ip == c.ip && g_live[j].available) dup = true;
     if (!dup) {
       sumZen += (int)lroundf(st.zenPower);
       if (c.reverse && st.socLimit != 1) sumRev += (int)lroundf(st.zenPower);
@@ -1402,8 +1649,8 @@ static void calculate() {
   }
   if (g_smOut < 0) g_smOut = 0;
   int o = (int)lroundf(g_smOut);
-  bool fixed = (g_dischargeFixed > 0);
-  if (fixed) o = g_dischargeFixed;
+  bool fixed = (g_fixedCurrent > 0);
+  if (fixed) o = g_fixedCurrent;
 
   int u = (int)lroundf((float)(g_gridPower - g_setpoint + sumRev));
   if (!g_smChInit) { g_smCh = u; g_smChInit = true; }
@@ -1414,7 +1661,7 @@ static void calculate() {
   int d = (int)lroundf(g_smCh);
 
   bool anyReverse = false;
-  for (int i = 0; i < nDev(); i++) if (g_rd[i].reverse) anyReverse = true;
+  for (int i = 0; i < nDev(); i++) if (g_eff[i].reverse) anyReverse = true;
 
   int g[MAX_RDEV], h[MAX_RDEV], C[MAX_RDEV];
   bool bypass[MAX_RDEV];
@@ -1567,15 +1814,13 @@ void setup() {
   if (!LittleFS.begin(true)) {
     Serial.println("LittleFS Mount fehlgeschlagen");
   }
-  setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
-  tzset();
   loadConfig();
   loadRegConfig();
   loadStats();
   g_cfgMasked = maskedConfig();
   logLine("Config geladen, Geräte: " + String(g_cfg["devices"].as<JsonArray>().size()));
 
-  configTime(0, 0, "pool.ntp.org");
+  configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org");
   startWifi();
 
   g_server = new WebServer(80);
