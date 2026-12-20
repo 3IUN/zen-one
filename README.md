@@ -9,6 +9,14 @@ Im Repo liegen zwei Editionen:
 | [`pi/linux`](pi/linux/README.md) | **Pi / Linux / Windows** — volle Edition (Regler, Dashboard, Energiefluss, Konfigurator, Zeitplan, Watchdog, Benachrichtigungen, Statistik, Bericht, MQTT, Update-Check) | Node.js ≥ 24, natives TypeScript, keine npm-Pakete, node:sqlite |
 | [`esp`](esp/README.md) | **ESP32-S3** — eigenständige Firmware mit gleichem API (Regler im Dry-Run, Mini-Dashboard, Konfigurator, Mini-Bericht, OTA) | Arduino C++, LittleFS, WebServer |
 
+## Highlights (0.2.0)
+
+- **Ein Dienst, ein Gerät** — Regler, Dashboard, Konfigurator, Statistik, Bericht, Watchdog, MQTT und Update; auf Raspberry Pi/Linux **und** als eigenständige ESP32-S3-Firmware (inkl. OTA)
+- **Für Alexa optimiert** — läuft als Kiosk auf dem Echo Show (WallPanel/Kiosk-Mode), kompakte Optik für Silk; **auch für kleine Bildschirme** geeignet
+- **MQTT** — eingebauter Broker auf dem ESP (bis 3 Geräte) inkl. z-one als Teilnehmer; MQTT-Geräte (Hyper, AIO, Ace, Hub, SolarFlow); externer Broker bleibt möglich
+- **Bericht** — Kalender (von–bis), 24-h-Ring, Tagesarchiv (ESP 10 Jahre, Pi dauerhaft)
+- **Dry-Run als Standard**, Update-Check + OTA
+
 ## Schnellstart (Pi/Linux)
 
 ```bash

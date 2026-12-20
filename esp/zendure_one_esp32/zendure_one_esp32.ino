@@ -39,7 +39,7 @@
 #define ZO_OTA_PASSWORD "zendure-ota"
 #endif
 #ifndef ZO_VERSION
-#define ZO_VERSION "0.1.0-dev"
+#define ZO_VERSION "0.2.0"
 #endif
 
 static const char* APP_NAME = "zendure-one";
@@ -2667,7 +2667,12 @@ static void mqttTick() {
   // Standard: eigener lokaler Broker (Host leer / "local" / "lokal" / 127.0.0.1)
   bool wantLocal = brkEnabled() && (hl.length() == 0 || hl == "local" || hl == "lokal" || hl == "127.0.0.1" || hl == "localhost");
   if (wantLocal) {
-    if (!g_mqLocal) logLine("MQTT: mit eigenem lokalen Broker verbunden");
+    if (!g_mqLocal) {
+      // alten Cloud-Socket schliessen, falls vorher extern verbunden
+      if (g_mqCli.connected()) g_mqCli.stop();
+      if (g_mqTls.connected()) g_mqTls.stop();
+      logLine("MQTT: mit eigenem lokalen Broker verbunden");
+    }
     g_mqLocal = true;
     g_mqConn = true;
     return;
