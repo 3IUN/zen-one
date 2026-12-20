@@ -58,6 +58,8 @@ static bool sSunTimes(time_t now, int& rise, int& set);
 static int brkClientCount();
 static int brkPort();
 static uint32_t brkMsgCount();
+static bool brkEnabled();
+static void brkFanout(const String& topic, const uint8_t* payload, size_t plen);
 
 
 // ---------------------------------------------------------------- Log-Ring
@@ -230,6 +232,7 @@ static WiFiClient g_mqCli;
 static WiFiClientSecure g_mqTls;
 static bool g_mqUseTls = false;
 static bool g_mqConn = false;
+static bool g_mqLocal = false;   // true: z-one nutzt den eingebauten lokalen Broker (kein Socket)
 static uint32_t g_mqLastTry = 0, g_mqLastPing = 0;
 static uint16_t g_mqPid = 1;
 static uint32_t g_mqAt[MAX_RDEV];
@@ -2527,6 +2530,7 @@ static bool mqttWritePacket(const uint8_t* data, size_t len) {
 }
 
 static void mqttPublish0(const String& topic, const String& payload) {
+  if (g_mqLocal) { brkFanout(topic, (const uint8_t*)payload.c_str(), payload.length()); return; }
   if (!g_mqConn) return;
   String pkt;
   pkt.reserve(4 + topic.length() + payload.length());
@@ -2657,9 +2661,23 @@ static void mqttHandleMessage(const String& topic, const String& payload) {
 }
 
 static void mqttTick() {
-  if (!g_mqHasDevices) return;
   JsonObject br = g_cfg["broker"].as<JsonObject>();
   String host = br ? (br["host"] | "") : "";
+  String hl = host; hl.toLowerCase();
+  // Standard: eigener lokaler Broker (Host leer / "local" / "lokal" / 127.0.0.1)
+  bool wantLocal = brkEnabled() && (hl.length() == 0 || hl == "local" || hl == "lokal" || hl == "127.0.0.1" || hl == "localhost");
+  if (wantLocal) {
+    if (!g_mqLocal) logLine("MQTT: mit eigenem lokalen Broker verbunden");
+    g_mqLocal = true;
+    g_mqConn = true;
+    return;
+  }
+  if (g_mqLocal) {
+    g_mqLocal = false;
+    g_mqConn = false;
+    logLine("MQTT: lokaler Broker aus - nutze externen Broker");
+  }
+  if (!g_mqHasDevices) return;
   if (host.length() == 0) return;
   int port = br ? cfgInt(br["port"], 1883) : 1883;
   bool useTls = br && (br["tls"] | false) ? true : (port == 8883);
@@ -2922,6 +2940,13 @@ static void brkHandlePacket(BrkClient& c, int type, int flags, const uint8_t* p,
     const uint8_t* payload = p + off;
     size_t plen = n - off;
     brkFanout(topic, payload, plen);
+    // gleichzeitig an z-one selbst geben (Befehle hin und her ohne Socket)
+    {
+      String ps;
+      ps.reserve(plen);
+      for (size_t k = 0; k < plen; k++) ps += (char)payload[k];
+      mqttHandleMessage(topic, ps);
+    }
     if (qos == 1) {
       uint8_t ack[4] = {0x40, 0x02, (uint8_t)((pid >> 8) & 0xFF), (uint8_t)(pid & 0xFF)};
       brkSendRaw(c, ack, 4);

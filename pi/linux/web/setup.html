@@ -167,11 +167,17 @@
     <h2>MQTT <span class="sub">(optional)</span></h2>
     <p class="sub">Für MQTT-Geräte (Hyper, Hub, AIO, Ace): Broker eintragen — Z-One verbindet sich selbst, abonniert die Geräte-Topics und übernimmt die Befehlsübersetzung. Ohne MQTT-Geräte einfach überspringen.</p>
     <div class="grid2">
-      <label>Broker Host <input type="text" id="broker-host" placeholder="192.168.x.x"></label>
+      <label>Broker Host <span class="sub">(leer = eigener lokaler Broker)</span> <input type="text" id="broker-host" placeholder="leer = lokaler Broker, sonst 192.168.x.x"></label>
       <label>Port <input type="number" id="broker-port" value="1883"></label>
       <label>Benutzer <input type="text" id="broker-user"></label>
       <label>Passwort <input type="password" id="broker-pass"></label>
       <label>User-ID (register/time-sync) <input type="number" id="broker-userid" value="38555"></label>
+    </div>
+    <div id="lbWrap" class="hidden" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
+      <h2 style="font-size:14px">Lokaler Broker auf diesem Gerät <span class="sub">(ESP)</span></h2>
+      <p class="sub">Eingebauter MQTT-Broker (Port 1883, max. 3 Geräte). <b>Broker Host oben leer lassen</b> &rarr; Z-One verbindet sich automatisch mit diesem Broker. Einen anderen Host eintragen, um einen externen Broker zu nutzen.</p>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="lb-enabled" style="width:auto"> Lokalen Broker einschalten</label>
+      <label>Lokaler Broker Port <input type="number" id="lb-port" value="1883" style="max-width:140px"></label>
     </div>
   </section>
 
@@ -462,6 +468,13 @@ function renderAll(){
   $('broker-user').value = CFG.broker.user || '';
   $('broker-pass').value = CFG.broker.password || '';
   $('broker-userid').value = CFG.broker.userId ?? 38555;
+  if ($('lbWrap')) {
+    $('lbWrap').classList.toggle('hidden', !CFG.localBroker);
+    if (CFG.localBroker) {
+      $('lb-enabled').checked = CFG.localBroker.enabled !== false;
+      $('lb-port').value = CFG.localBroker.port ?? 1883;
+    }
+  }
 
   $('sig-phone').value = CFG.notify.signal.phone || '';
   $('sig-apikey').value = CFG.notify.signal.apikey || '';
@@ -603,7 +616,7 @@ function renderSummary(){
   lines.push('Netzmessung: ' + (c.grid.type === 'shelly3em' ? `Shelly 3EM @ ${c.grid.ip} (EM ${c.grid.emId})` : `http_json ${c.grid.url} [${c.grid.field}]`));
   lines.push('Geräte: ' + c.devices.length);
   for (const d of c.devices) lines.push(`  · ${d.label} — ${d.transport === 'mqtt' ? `MQTT ${d.prodkey || '?'}/${d.deviceId || '?'}` : d.ip} · SOC ${d.minSoc}–${d.maxSoc}% · max ${d.maxOutput}/${d.maxInputPower} W · entladen ${d.dischargeAllowed ? 'ja' : 'nein'} · laden ${d.reverse ? 'ja' : 'nein'}`);
-  lines.push('MQTT-Broker: ' + (c.broker.host ? `${c.broker.host}:${c.broker.port}` : '(nicht gesetzt)'));
+  lines.push('MQTT-Broker: ' + (c.broker.host ? `${c.broker.host}:${c.broker.port}` : (c.localBroker && c.localBroker.enabled !== false ? `eigener lokaler Broker (Port ${c.localBroker.port || 1883})` : '(nicht gesetzt)')));
   lines.push('Benachrichtigungen: ' + (c.notify.signal.phone || c.notify.whatsapp.phone || c.notify.webhook.url ? 'konfiguriert' : '(keine)'));
   lines.push(`Regelung: Intervall ${c.regulation.intervalMs} ms · Setpoint ${c.regulation.setpoint} W · Hysterese ${c.regulation.hysteresis} W`);
   $('summary').textContent = lines.join('\n');
@@ -640,6 +653,9 @@ function collectForm(){
   });
 
   c.broker = { host: $('broker-host').value.trim(), port: num($('broker-port').value, 1883), user: $('broker-user').value.trim(), password: $('broker-pass').value, userId: num($('broker-userid').value, 38555) };
+  if (CFG && CFG.localBroker) {
+    c.localBroker = { enabled: $('lb-enabled').checked, port: num($('lb-port').value, 1883) };
+  }
   c.notify = {
     signal: { phone: $('sig-phone').value.trim(), apikey: $('sig-apikey').value },
     whatsapp: { phone: $('wa-phone').value.trim(), apikey: $('wa-apikey').value },

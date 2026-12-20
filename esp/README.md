@@ -54,5 +54,9 @@ esp/tools/flash_fs.sh --build    # baut nur -> ./littlefs.bin
   PINGREQ/PINGRESP, DISCONNECT; Topics mit `+` und `#`
 - **Kein** Retained, kein Will, kein TLS; max **3 gleichzeitige Clients** (4. wird abgelehnt)
 - Konfiguration: `"localBroker": { "enabled": true, "port": 1883 }` (Standard: an)
+- **z-one ist automatisch Teilnehmer**: `broker.host` leer (oder `local`/`127.0.0.1`) → z-one nutzt den
+  eingebauten Broker ohne eigenen Socket; eingehende Geräte-Meldungen gehen direkt an `mqttHandleMessage`,
+  Antworten/Befehle via `mqttPublish0` an alle Broker-Abonnenten. Anderer Host eintragen = externer Broker.
+- Konfigurator (setup.html, Abschnitt MQTT): Schalter + Port für den lokalen Broker (nur bei Geräten mit `localBroker`)
 - Status: `/api/health` → `brokerPort`, `brokerClients`, `brokerMsgs`
 - Puffer: 3 × 4 KB im BSS (≈ 12 KB RAM); Heap bleibt bei ~200 KB frei
