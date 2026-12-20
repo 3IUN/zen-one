@@ -17,8 +17,8 @@ const FLOW_CSS = `
 header{display:flex;align-items:center;flex-wrap:wrap;margin:0 0 20px;position:relative;z-index:2}
 header>*{margin:3px 0 3px 8px}
 .title{font-size:1.05em;font-weight:650;display:flex;align-items:center;margin:3px auto 3px 0;letter-spacing:.01em}
-.live{width:8px;height:8px;border-radius:50%;background:rgb(var(--exp));margin-right:10px;position:relative}
-.live:after{content:'';position:absolute;inset:0;border-radius:50%;background:rgb(var(--exp));opacity:0;animation:ping 2s infinite}
+.live{--lv:var(--exp);width:8px;height:8px;border-radius:50%;background:rgb(var(--lv));margin-right:10px;position:relative}
+.live:after{content:'';position:absolute;inset:0;border-radius:50%;background:rgb(var(--lv));opacity:0;animation:ping 2s infinite}
 @keyframes ping{0%{transform:scale(1);opacity:.7}100%{transform:scale(3.5);opacity:0}}
 .clock{font-variant-numeric:tabular-nums;color:var(--txt);font-weight:650;margin-left:4px;font-size:1.45em;letter-spacing:.01em}
 .pill{font-size:.74em;color:rgb(var(--mut));padding:6px 11px;border-radius:999px;background:var(--glass);border:1px solid var(--stroke)}
@@ -226,6 +226,7 @@ class ZoFlow extends HTMLElement {
           <div class="sky-flash"></div>
         </div>
         <div class="content">
+        <slot name="appbar"></slot>
         <header>
           <div class="title"><span class="live"></span><span class="clock"></span></div>
           <div class="pill pd" style="--c:var(--home)">Autarkie<b data-p="aut">—</b></div>
@@ -361,6 +362,11 @@ class ZoFlow extends HTMLElement {
 
     const clk = this._$('.clock');
     if (clk) clk.textContent = fmtClock();
+    const live = this._$('.live');
+    if (live) {
+      live.style.setProperty('--lv', st.dryRun ? 'var(--imp)' : 'var(--exp)');
+      live.title = st.dryRun ? 'DRYRUN — schreibt nichts' : 'ON — Regler scharf';
+    }
 
     // PV
     const pvNode = this._$('.node.pv');

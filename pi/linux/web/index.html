@@ -104,12 +104,11 @@
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <h1 id="titleToggle" onclick="toggleBelow()" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden">Zendure One</h1>
-    <div class="sub" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end"><span id="bMode" class="badge" hidden></span><span id="verline">lade …</span><span id="buildline"></span><button class="dlbtn" id="updBtn" type="button" hidden onclick="doUpdate()" title="Neue Version von GitHub laden">Update</button><button class="rbtn" id="kioskBtn" type="button" title="Kiosk-Modus (Vollbild)" aria-label="Kiosk-Modus">⛶</button><a class="rbtn" href="/setup.html" title="Konfigurator" aria-label="Konfigurator">K</a></div>
-  </header>
 
-  <div class="panel" style="margin-top:6px"><zo-flow id="flow"></zo-flow></div>
+  <div class="panel" style="margin-top:0"><zo-flow id="flow"><header slot="appbar" style="width:100%;margin-bottom:6px">
+    <h1 id="titleToggle" onclick="toggleBelow()" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden">Zendure One</h1>
+    <div class="sub" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end"><span id="verline">lade …</span><span id="buildline"></span><button class="dlbtn" id="updBtn" type="button" hidden onclick="doUpdate()" title="Neue Version von GitHub laden">Update</button><button class="rbtn" id="kioskBtn" type="button" title="Kiosk-Modus (Vollbild)" aria-label="Kiosk-Modus">⛶</button><a class="rbtn" href="/setup.html" title="Konfigurator" aria-label="Konfigurator">K</a></div>
+  </header></zo-flow></div>
 
   <div id="belowFlow">
   <div class="gridrow panel">
@@ -282,11 +281,6 @@ function acLabel(m){ return m === 2 ? 'Export' : m === 1 ? 'Import/Idle' : '–'
 
 function render(st){
   document.getElementById('verline').textContent = `seit ${st.uptime_s} s · alle ${st.intervalMs/1000} s`;
-  const bm = document.getElementById('bMode');
-  bm.hidden = false;
-  if (st.dryRun) { bm.textContent = 'DRYRUN — schreibt nichts'; bm.className = 'badge dry'; bm.removeAttribute('title'); }
-  else { bm.innerHTML = '<span class="pulse-dot"></span>'; bm.className = 'badge live'; bm.title = 'ON — Regler scharf'; bm.setAttribute('aria-label', 'ON — Regler scharf'); }
-
   document.getElementById('rCycle').textContent = st.cycleId;
   document.getElementById('rAgo').textContent = ago(st.lastCycleAt);
   document.getElementById('rInt').textContent = (st.intervalMs / 1000) + ' s';
