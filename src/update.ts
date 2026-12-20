@@ -120,7 +120,10 @@ export function runUpdate(): { changed: boolean; message: string } {
   try {
     const token = githubToken();
     const args = ["-C", ROOT];
-    if (token) args.push("-c", `http.extraHeader=Authorization: Bearer ${token}`);
+    if (token) {
+      const basic = Buffer.from(`x-access-token:${token}`, "utf8").toString("base64");
+      args.push("-c", `http.extraHeader=Authorization: Basic ${basic}`);
+    }
     args.push("pull", "--ff-only");
     const out = execFileSync("git", args, {
       encoding: "utf8",
