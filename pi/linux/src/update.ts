@@ -69,7 +69,7 @@ export async function checkUpdate(): Promise<UpdateInfo> {
     const rawHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
     const [cRes, pRes] = await Promise.all([
       fetch(`https://api.github.com/repos/${REPO}/commits/main`, { headers, signal: AbortSignal.timeout(6000) }),
-      fetch(`https://raw.githubusercontent.com/${REPO}/main/package.json`, { headers: rawHeaders, signal: AbortSignal.timeout(6000) }),
+      fetch(`https://raw.githubusercontent.com/${REPO}/main/pi/linux/package.json`, { headers: rawHeaders, signal: AbortSignal.timeout(6000) }),
     ]);
     if (cRes.ok) {
       const j = (await cRes.json()) as { sha?: string; commit?: { committer?: { date?: string } } };
