@@ -22,6 +22,8 @@
 #include <Update.h>
 #include <math.h>
 #include <time.h>
+#include <esp_heap_caps.h>
+#include <sys/time.h>
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -383,14 +385,37 @@ struct StatBucket {
   int n = 0;
 };
 static StatBucket g_buckets[STAT_BUCKETS];
-static const int MAX_DAYS = 31;
+// Tageswerte: 10 Jahre (3650 Tage) – Array liegt im PSRAM, Datei nur bei Tageswechsel
+static const int MAX_DAYS = 3650;
 struct DayStat {
   char date[11] = "";
   float sumPv = 0, sumGrid = 0, sumGi = 0, sumGe = 0, sumDis = 0, sumChg = 0, sumHome = 0;
   float secs = 0;
 };
-static DayStat g_days[MAX_DAYS];
+static DayStat* g_days = nullptr;
 static int g_dayCount = 0;
+static unsigned long g_lastDailySave = 0;
+static String g_lastDayKey = "";
+// Allocator: ArduinoJson-Dokumente für das Tages-Archiv im PSRAM statt internem Heap
+struct SpiRamAllocator : ArduinoJson::Allocator {
+  void* allocate(size_t size) override {
+    void* p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+    return p ? p : malloc(size);
+  }
+  void deallocate(void* ptr) override { if (ptr) free(ptr); }
+  void* reallocate(void* ptr, size_t n) override {
+    void* p = heap_caps_realloc(ptr, n, MALLOC_CAP_SPIRAM);
+    return p ? p : realloc(ptr, n);
+  }
+};
+static void initDays() {
+  if (g_days) return;
+  g_days = (DayStat*)heap_caps_malloc(sizeof(DayStat) * MAX_DAYS, MALLOC_CAP_SPIRAM);
+  if (!g_days) g_days = (DayStat*)malloc(sizeof(DayStat) * MAX_DAYS);
+  if (g_days) memset(g_days, 0, sizeof(DayStat) * MAX_DAYS);
+  Serial.printf("Tages-Archiv: %d Tage, %u B (%s)\n", MAX_DAYS,
+                (unsigned)(sizeof(DayStat) * MAX_DAYS), g_days ? "ok" : "FEHLER");
+}
 static unsigned long g_lastSampleMs = 0;
 static unsigned long g_lastStatsSave = 0;
 static long g_lastPv = 0, g_lastDis = 0, g_lastChg = 0, g_lastAvail = 0;
@@ -413,24 +438,49 @@ static StatBucket* bucketFor(uint32_t ts) {
 }
 
 static DayStat* dayStatFor(time_t t) {
+  if (!g_days) return nullptr;
   String k = dateKey(t);
-  for (int i = 0; i < g_dayCount; i++) {
-    if (String(g_days[i].date) == k) return &g_days[i];
-  }
+  const char* kc = k.c_str();
+  // Schneller Pfad: laufender Tag ist der letzte Eintrag
+  if (g_dayCount > 0 && strcmp(g_days[g_dayCount - 1].date, kc) == 0) return &g_days[g_dayCount - 1];
+  for (int i = g_dayCount - 2; i >= 0; i--)
+    if (strcmp(g_days[i].date, kc) == 0) return &g_days[i];
   if (g_dayCount >= MAX_DAYS) {
-    for (int i = 1; i < MAX_DAYS; i++) g_days[i - 1] = g_days[i];
+    // 10 Jahre voll: ältesten Tag verwerfen
+    memmove(g_days, g_days + 1, sizeof(DayStat) * (MAX_DAYS - 1));
     g_dayCount = MAX_DAYS - 1;
   }
   DayStat& d = g_days[g_dayCount++];
   d = DayStat();
-  strncpy(d.date, k.c_str(), sizeof(d.date) - 1);
+  strncpy(d.date, kc, sizeof(d.date) - 1);
   return &d;
 }
 
 static DayStat* findDay(const String& k) {
-  for (int i = 0; i < g_dayCount; i++)
-    if (String(g_days[i].date) == k) return &g_days[i];
+  if (!g_days) return nullptr;
+  for (int i = g_dayCount - 1; i >= 0; i--)
+    if (strcmp(g_days[i].date, k.c_str()) == 0) return &g_days[i];
   return nullptr;
+}
+
+// Tages-Archiv als JSON streamen (kein grosses JsonDocument im Heap)
+static void saveDaily() {
+  if (!g_days) return;
+  File f = LittleFS.open("/daily.json", "w");
+  if (!f) return;
+  f.print('[');
+  bool first = true;
+  for (int i = 0; i < g_dayCount; i++) {
+    DayStat& x = g_days[i];
+    if (x.date[0] == 0) continue;
+    if (!first) f.print(',');
+    first = false;
+    if (!f.printf("{\"date\":\"%s\",\"pv\":%.2f,\"g\":%.2f,\"gi\":%.2f,\"ge\":%.2f,\"d\":%.2f,\"c\":%.2f,\"h\":%.2f,\"sec\":%.2f}",
+                  x.date, x.sumPv, x.sumGrid, x.sumGi, x.sumGe, x.sumDis, x.sumChg, x.sumHome, x.secs)) break;
+  }
+  f.print(']');
+  f.close();
+  g_lastDailySave = millis();
 }
 
 static void recordSample(time_t now, long pv, long dis, long chg, long grid, float soc, float dtSec) {
@@ -451,6 +501,7 @@ static void recordSample(time_t now, long pv, long dis, long chg, long grid, flo
   b->secs += dtSec;
   b->n++;
   DayStat* d = dayStatFor(now);
+  if (!d) return;
   d->sumPv += wPv * dtSec;
   d->sumGrid += wGrid * dtSec;
   d->sumGi += (float)imp * dtSec;
@@ -473,16 +524,14 @@ static void recordSample(time_t now, long pv, long dis, long chg, long grid, flo
     }
     File f = LittleFS.open("/stats.json", "w");
     if (f) { serializeJson(db, f); f.close(); }
-    JsonDocument dd;
-    JsonArray da = dd.to<JsonArray>();
-    for (int i = 0; i < g_dayCount; i++) {
-      DayStat& x = g_days[i];
-      JsonObject o = da.add<JsonObject>();
-      o["date"] = x.date; o["pv"] = x.sumPv; o["g"] = x.sumGrid; o["gi"] = x.sumGi; o["ge"] = x.sumGe;
-      o["d"] = x.sumDis; o["c"] = x.sumChg; o["h"] = x.sumHome; o["sec"] = x.secs;
-    }
-    File f2 = LittleFS.open("/daily.json", "w");
-    if (f2) { serializeJson(dd, f2); f2.close(); }
+  }
+  // Tageswerte: sofort bei Tageswechsel, sonst hoechstens alle 30 min (Flash schonen)
+  String tk = dateKey(now);
+  if (tk != g_lastDayKey) {
+    g_lastDayKey = tk;
+    saveDaily();
+  } else if (g_lastDailySave == 0 || millis() - g_lastDailySave > 1800000UL) {
+    saveDaily();
   }
 }
 
@@ -504,10 +553,11 @@ static void loadStats() {
   }
   File f2 = LittleFS.open("/daily.json", "r");
   if (f2) {
-    JsonDocument dd;
+    SpiRamAllocator alloc;
+    JsonDocument dd(&alloc);
     if (!deserializeJson(dd, f2)) {
       for (JsonObject o : dd.as<JsonArray>()) {
-        if (g_dayCount >= MAX_DAYS) break;
+        if (!g_days || g_dayCount >= MAX_DAYS) break;
         DayStat& x = g_days[g_dayCount++];
         x = DayStat();
         strncpy(x.date, (const char*)(o["date"] | ""), sizeof(x.date) - 1);
@@ -1048,7 +1098,7 @@ static void h_stats() {
     o["n"] = b.n;
   }
   double pv = 0, gi = 0, ge = 0, ch = 0, di = 0, ho = 0;
-  for (int i = 0; i < g_dayCount; i++) {
+  for (int i = 0; g_days && i < g_dayCount; i++) {
     DayStat& x = g_days[i];
     pv += x.sumPv; gi += x.sumGi; ge += x.sumGe; ch += x.sumChg; di += x.sumDis; ho += x.sumHome;
   }
@@ -1068,7 +1118,7 @@ static void h_report() {
   addCors();
   int n = g_server->hasArg("days") ? g_server->arg("days").toInt() : 30;
   if (n < 1) n = 1;
-  if (n > 366) n = 366;
+  if (n > MAX_DAYS) n = MAX_DAYS;
   JsonDocument d;
   d["ok"] = true;
   JsonArray devs = d["devices"].to<JsonArray>();
@@ -1082,7 +1132,7 @@ static void h_report() {
   double tpv = 0, tgi = 0, tge = 0, tch = 0, tdi = 0, tho = 0;
   int start = g_dayCount - n;
   if (start < 0) start = 0;
-  for (int i = start; i < g_dayCount; i++) {
+  for (int i = start; g_days && i < g_dayCount; i++) {
     DayStat& x = g_days[i];
     if (x.secs < 1) continue;
     double pv = x.sumPv / 3600000.0, gi = x.sumGi / 3600000.0, ge = x.sumGe / 3600000.0;
@@ -2966,6 +3016,7 @@ void setup() {
   if (!LittleFS.begin(true)) {
     Serial.println("LittleFS Mount fehlgeschlagen");
   }
+  initDays();
   loadConfig();
   loadRegConfig();
   g_mqHasDevices = mqttHasDevices();
