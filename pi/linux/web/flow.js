@@ -84,6 +84,10 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .core .val{margin:0}
 .core .num{font-size:2.15em;color:rgb(var(--home))}
 .hub-lbl{font-size:.62em;letter-spacing:.16em;text-transform:uppercase;color:rgb(var(--mut));font-weight:650;margin-top:7px}
+.aut-line{margin-top:5px;font-size:.62em;letter-spacing:.08em;text-transform:uppercase;color:rgb(var(--mut));font-weight:650}
+.aut-line b{margin-left:5px;color:var(--txt);letter-spacing:.02em}
+.brand{margin-left:14px;font-size:.95em;font-weight:650;letter-spacing:.01em;color:var(--txt);cursor:pointer;user-select:none;text-shadow:0 0 10px rgba(var(--home),.55),0 0 26px rgba(var(--home),.3)}
+.brand:hover{text-shadow:0 0 12px rgba(var(--home),.8),0 0 32px rgba(var(--home),.45)}
 .mix{display:flex;font-size:.7em;color:rgb(var(--mut));flex-wrap:wrap;justify-content:center;margin-top:44px;transform:translateY(56px)}
 .mix span{display:flex;align-items:center;margin:0 6px}
 .mix i{width:7px;height:7px;border-radius:50%;background:rgb(var(--c));box-shadow:0 0 0 1px rgba(var(--c),.35);margin-right:5px}
@@ -226,11 +230,9 @@ class ZoFlow extends HTMLElement {
           <div class="sky-flash"></div>
         </div>
         <div class="content">
-        <slot name="appbar"></slot>
         <header>
-          <div class="title"><span class="live"></span><span class="clock"></span></div>
-          <div class="pill pd" style="--c:var(--home)">Autarkie<b data-p="aut">—</b></div>
-          <div class="pill pd" style="--c:var(--exp)">Eigenverbrauch<b data-p="self">—</b></div>
+          <div class="title"><span class="live"></span><span class="clock"></span><span class="brand" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden" onclick="toggleBelow()">Zendure One</span></div>
+          <slot name="appbar"></slot>
         </header>
         <div class="stage">
           <svg class="links">${links.map((k) => `<g class="link" data-l="${k}" style="--c:var(--pv)"><path class="track"/><path class="flow"/></g>`).join('')}</svg>
@@ -261,6 +263,7 @@ class ZoFlow extends HTMLElement {
                   <span class="hico">${ICON_HOME}</span>
                   <div class="val"><span class="num">—</span><span class="unit">W</span></div>
                   <div class="hub-lbl">Verbrauch</div>
+                  <div class="aut-line"><span>Autarkie</span><b data-p="aut">—</b></div>
                 </div>
               </div>
               <div class="mix">
