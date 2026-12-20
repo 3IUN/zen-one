@@ -1,5 +1,5 @@
 // Konfigurations- und Zustandstypen für Zendure One (M1).
-// Die Regellogik ist ein Port des bewährten Surfer-Controllers (MIT),
+// Die Regellogik ist eine eigene Umsetzung nach bewährtem Vorbild (MIT),
 // aber mit eigener, sauberer Struktur.
 
 export interface DeviceConfig {
@@ -219,7 +219,7 @@ export interface DeviceState {
   /** + Entladen (outputHomePower), − Laden (gridInputPower) */
   zenPower: number;
   acMode: number | null;
-  /** signed: + Entladen, − Laden (wie Surfer planSignedPower) */
+  /** signed: + Entladen, − Laden (Vorzeichen wie im Vorbild-Plan) */
   outputLimit: number | null;
   smartMode: number | null;
   gridReverse: number | null;

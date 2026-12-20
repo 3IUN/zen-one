@@ -5,7 +5,6 @@
 - Zielgerät 1: **Raspberry Pi** (Node.js, alles inkl. Historie)
 - Zielgerät 2: **ESP32-S3** (Slim-Edition inkl. Dashboard, gleiche API)
 - Zielgerät 3: **Windows** (derselbe Node-Code)
-- Vorbild für das Regelverhalten: `surfer1264/Zendure-Stuff` — eigene API, eigene UI, keine KVS, kein Shelly-Shim.
 
 **Status: M0–M3 & M5 umgesetzt (Regler, Dashboard, Konfigurator, Zeitplan, Watchdog, Statistik, MQTT, Bericht, Update-Check) — M4 (Produktiv-Umzug Pi) steht an** (siehe [PLAN.md](PLAN.md))
 
@@ -35,7 +34,7 @@ Beim ersten Start entsteht `data/config.json` mit Defaults (dryRun ist **an**). 
   `dischargeStopPower`, `reverseStartupPower`, `reverseStopPower`, `gridReverseMode`,
   `chargeResetMargin`, `dischargeResetMargin`, `directionChangeHoldCycles`, `idleSkip` …
 
-Die Regelparameter gehoeren wie bei Surfer in die Config; Werte werden beim Start geklemmt
+Die Regelparameter gehoeren in die Config; Werte werden beim Start geklemmt
 (`prepare()` in `src/core/regulation.ts`).
 
 ## Konfigurator
@@ -97,11 +96,11 @@ Der Regler holt die Prognose je `intervalMin` (Default 60) und liefert sie im `/
 - **Statistik**: `data/history.db` (SQLite, node:sqlite) — Samples je Zyklus, `/api/stats?from&to&bucket`,
   Tagesübersicht per `watchdog.dailySummary`/`dailySummaryTime`.
 
-## Schattenlauf (Vergleich mit Surfer)
+## Schattenlauf (Vergleich mit Referenz-Controller)
 
 `node tools/shadow-compare.ts --since "24 hours ago"` vergleicht die Journale von
-`zendure-one-shadow` und `zendure-controller-pi` (Sollwerte + Regelsignal).
-`node tools/kvs-mirror.ts` spiegelt Surfer-`config_api`-Werte in die Shadow-Config
+Shadow-Instanz und Referenz-Instanz (Sollwerte + Regelsignal).
+`node tools/kvs-mirror.ts` spiegelt die Werte des Referenz-Controllers (config_api) in die Shadow-Config
 (für den Vergleich; die eigene Suite braucht kein KVS).
 
 Umgebung:
@@ -134,4 +133,4 @@ PLAN.md              Meilensteinplan (M0–M7)
 
 ## Lizenz
 
-MIT — siehe [LICENSE](LICENSE). Teile abgeleitet von `surfer1264/Zendure-Stuff` (MIT) und `msucimaker3112/energy-cockpit` (MIT).
+MIT — siehe [LICENSE](LICENSE).

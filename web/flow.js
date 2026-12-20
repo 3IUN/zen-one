@@ -1,8 +1,7 @@
 /* Zendure One — Energiefluss (2D, „Original-Optik“)
  *
- * Eigene, von Home Assistant gelöste Umsetzung in einer Web-Component <zo-flow>.
- * Die 2D-Grafik (Aufbau, Farben, Kacheln, Ring, Flusslinien, Fußzeile) orientiert
- * sich an der energy-cockpit-Flow-Karte (c) 2026 Musicmaker3112 (MIT).
+ * Eigene Web-Component <zo-flow> für das Dashboard (2D-Energiefluss).
+ * Aufbau, Farben, Kacheln, Ring, Flusslinien und Fußzeile sind eigene Umsetzung.
  * Kein hass-Objekt, keine ha-*-Elemente: alle Werte kommen aus unserem
  * /api/state-Snapshot; Klick auf eine Kachel öffnet unser Detail-Fenster.
  *
@@ -944,7 +943,7 @@ class ZoFlow extends HTMLElement {
       }
       html += this._row('Zuletzt voll geladen', dateDE(d.lastFull) || 'noch nicht erfasst');
 
-      // ---- Steuerung: Schalter + manuelles Laden (wie Surfer-Dashboard) ----
+      // ---- Steuerung: Schalter + manuelles Laden (wie im Vorbild-Dashboard) ----
       const da = d.dischargeAllowed !== false;
       const rv = d.reverse !== false;
       const lim = Number(d.inputLimit) || 0;

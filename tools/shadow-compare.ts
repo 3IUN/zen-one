@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Schattenlauf-Vergleich: zendure-one-shadow (dryRun) vs. Surfer-Controller.
+// Schattenlauf-Vergleich: zendure-one-shadow (dryRun) vs. Referenz-Controller.
 //
 //   node tools/shadow-compare.ts [--since "24 hours ago"] [--tol 25] [--max-gap 2500] [--json]
 //
 // Beide schreiben dieselbe Logsprache ins Journal ("Netzsaldo: ... W | Ist-Summe: ... | Regelsignal: ..."
 // und je Gerät "Label: SOC ..% | socL .. | gridR .. | Ist .. W | Soll .. W | acMode .."). Die Zyklen
-// werden zeitlich zugeordnet (nächstgelegener Surfer-Zyklus innerhalb max-gap) und die Sollwerte
+// werden zeitlich zugeordnet (nächstgelegener Referenz-Zyklus innerhalb max-gap) und die Sollwerte
 // sowie das Regelsignal verglichen. Messzeitpunkt-bedingte Unterschiede sind erwartbar —
 // deshalb Toleranz + Statistik statt strikter Gleichheit.
 
@@ -141,16 +141,16 @@ function pct(sorted: number[], p: number): number {
 function main(): void {
   const args = parseArgs(process.argv);
   const ours = parseCycles(readJournal("zendure-one-shadow", args.since));
-  const surfer = parseCycles(readJournal("zendure-controller-pi", args.since));
-  surfer.sort((a, b) => a.ts - b.ts);
+  const ref = parseCycles(readJournal("zendure-controller-pi", args.since));
+  ref.sort((a, b) => a.ts - b.ts);
 
   const diffs: number[] = [];
   const sollDiffs: number[] = [];
-  const mismatches: Array<{ ts: string; label: string; ours: number; surfer: number }> = [];
+  const mismatches: Array<{ ts: string; label: string; ours: number; ref: number }> = [];
   let matched = 0;
 
   for (const o of ours) {
-    const s = nearest(surfer, o.ts, args.maxGap);
+    const s = nearest(ref, o.ts, args.maxGap);
     if (!s) continue;
     matched++;
     diffs.push(Math.abs(o.signal - s.signal));
@@ -161,7 +161,7 @@ function main(): void {
       const ds = Math.abs(a - b);
       sollDiffs.push(ds);
       if (ds > args.tol && mismatches.length < 20) {
-        mismatches.push({ ts: new Date(o.ts).toISOString(), label, ours: a, surfer: b });
+        mismatches.push({ ts: new Date(o.ts).toISOString(), label, ours: a, ref: b });
       }
     }
   }
@@ -173,7 +173,7 @@ function main(): void {
     since: args.since,
     toleranceW: args.tol,
     cyclesOurs: ours.length,
-    cyclesSurfer: surfer.length,
+    cyclesRef: ref.length,
     matched,
     signalDiffW: diffs.length
       ? { mean: Math.round(diffs.reduce((a, b) => a + b, 0) / diffs.length), p95: pct(diffs, 95), max: diffs[diffs.length - 1] }
@@ -194,7 +194,7 @@ function main(): void {
     return;
   }
   console.log(`Schattenlauf-Vergleich (seit ${args.since})`);
-  console.log(`Zyklen: Schattenlauf ${report.cyclesOurs} · Surfer ${report.cyclesSurfer} · zugeordnet ${report.matched}`);
+  console.log(`Zyklen: Schattenlauf ${report.cyclesOurs} · Referenz ${report.cyclesRef} · zugeordnet ${report.matched}`);
   if (report.signalDiffW) {
     console.log(
       `Regelsignal-Abweichung: Mittel ${report.signalDiffW.mean} W · p95 ${report.signalDiffW.p95} W · max ${report.signalDiffW.max} W`,
@@ -207,7 +207,7 @@ function main(): void {
   }
   if (mismatches.length) {
     console.log("Größte Abweichungen:");
-    for (const m of mismatches.slice(0, 10)) console.log(`  ${m.ts} ${m.label}: unser ${m.ours} W vs. Surfer ${m.surfer} W`);
+    for (const m of mismatches.slice(0, 10)) console.log(`  ${m.ts} ${m.label}: unser ${m.ours} W vs. Referenz ${m.ref} W`);
   } else {
     console.log(`Keine Sollwert-Abweichung > ${args.tol} W.`);
   }

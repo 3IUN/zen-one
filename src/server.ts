@@ -263,7 +263,7 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       return sendJson(res, 200, { ok: true, dryRun: regulator.cfg.dryRun });
     }
 
-    // Manuelle Steuerung je Gerät (Schalter wie im Surfer-Dashboard)
+    // Manuelle Steuerung je Gerät (Schalter im Dashboard)
     if (pathname === "/api/device/control") {
       if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
       if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });

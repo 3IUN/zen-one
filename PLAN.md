@@ -14,7 +14,7 @@ _Stand: 2026-12-20 · Status: M0 (Gerüst) · Arbeitstitel: zendure-one_
 - Update
 
 Reihenfolge: **Pi (primär) → ESP32-S3 (Slim inkl. Dashboard) → Windows (gleicher Node-Code)**.
-Surfer's Suite ist das Vorbild für das Verhalten — API, Pfade und UI sind eigenständig (keine Kompatibilität nötig).
+Die Referenz-Suite ist das Vorbild für das Verhalten — API, Pfade und UI sind eigenständig (keine Kompatibilität nötig).
 
 ## 2. Leitplanken
 
@@ -121,7 +121,7 @@ Repo, TS-Setup, Test-Runner, HTTP-Server, `/api/state`, Platzhalter-Dashboard, s
 - Regelkern: Sollwert, Hysterese, Verteilung auf Geräte, minSoc/maxSoc, `reverse`, `dischargeAllowed`, `gridOffMode`, dryRun.
 - Mini-Dashboard: Live-Werte (Netz, PV, Speicher, SOC), Anzeige „dryRun an".
 - Simulations-Harness (Fake-Zeit, Fake-Grid, Fake-Devices).
-**Abnahme:** 24-h-Schattenlauf (nur lesen): unsere Sollwerte vs. Surfer-Log — Abweichungen nur, wo absichtlich anders.
+**Abnahme:** 24-h-Schattenlauf (nur lesen): unsere Sollwerte vs. Referenz-Log — Abweichungen nur, wo absichtlich anders.
 
 ### M2 — Konfigurator (alle Funktionen) ✅ (Code fertig)
 - **Ersteinrichtung**: System-Check → Netzmessung (Typ/IP/Test) → Geräte (Cloud-Import per apptoken oder manuell/IP/Test) → **MQTT (optional, anwählbar oder überspringen)**: Broker verbinden, MQTT-Geräte wählen → Grenzen (min/max SOC, maxOutput/maxInput, reverse, dischargeAllowed, gridOffMode) → Benachrichtigungen → dryRun/Start.
@@ -168,11 +168,11 @@ Repo, TS-Setup, Test-Runner, HTTP-Server, `/api/state`, Platzhalter-Dashboard, s
 - `node --test`: Unit + Integration (HTTP-Mock, Mock-Broker, Ephemeral-Ports).
 - Simulations-Harness: Fake-Zeit, Fake-Grid, Fake-Devices → Szenario-Tests.
 - **Golden Vectors**: JSON-Szenarien (Eingaben → erwartete Sollwerte/Writes) — dieselben für Node und ESP.
-- **Shadow-Mode**: unsere Engine schreibt nicht, loggt „würde schreiben"; Vergleich mit Surfer.
+- **Shadow-Mode**: unsere Engine schreibt nicht, loggt „würde schreiben"; Vergleich mit der Referenz.
 - **UI-Smoke**: Headless-Chromium (wie beim Add-on: `wizard_check.sh`-Prinzip).
 - Alles in Sandbox: eigenes `ZENDURE_DATA_DIR`, freie Ports.
 
-## 8. Was von Surfer übernommen wird (als Vorbild)
+## 8. Was von der Referenz übernommen wird (als Vorbild)
 
 - Regel-Eigenschaften: Nulleinspeisung mit Hysterese/Totband, SOC-Grenzen, Lade-/Entlade-Freigaben, `gridReverse`, Standby, Prioritäten.
 - Watchdog-Ideen: Gerät offline, Pack-Schwellen, Tagesübersicht, „seit wann voll".
@@ -180,9 +180,9 @@ Repo, TS-Setup, Test-Runner, HTTP-Server, `/api/state`, Platzhalter-Dashboard, s
 
 ## 8a. Dashboard-Flow (Entscheidung: eigene Umsetzung, 2D 1:1)
 
-**Entscheidung (20.12.):** unabhängig von HA und Surfer — eigene Umsetzung. **Nur der 2D-Modus** der Energiefluss-Ansicht, das 3D-Haus entfällt. Die Grafik soll **1:1 genauso aussehen** wie die Karte in HA (eigene SVG erlaubt). Daten kommen ausschließlich aus unserem eigenen State (Reader/Geräte), nicht aus HA-Entitäten.
+**Entscheidung (20.12.):** unabhängig von Home Assistant und Referenz — eigene Umsetzung. **Nur der 2D-Modus** der Energiefluss-Ansicht, das 3D-Haus entfällt. Die Grafik soll **1:1 genauso aussehen** wie die Karte in HA (eigene SVG erlaubt). Daten kommen ausschließlich aus unserem eigenen State (Reader/Geräte), nicht aus HA-Entitäten.
 
-Vorbild ist die HACS-Karte **energy-cockpit** (`energy-cockpit-flow-card`, `msucimaker3112/energy-cockpit`, **MIT**, v0.52.1) im Home Assistant des Betreibers. MIT erlaubt das Übernehmen von 2D-Renderer/CSS/SVG (Copyright + Lizenztext beilegen).
+Vorbild ist eine HACS-Energiefluss-Karte (MIT) im Home Assistant des Betreibers. MIT erlaubt das Übernehmen von 2D-Renderer/CSS/SVG (Copyright + Lizenztext siehe LICENSE).
 
 Umsetzung:
 - Eigene Web-Component im Dashboard (`zo-flow`), die die 2D-Darstellung der Karte nachbaut (Layout, Kacheln, Farben, animierte Flusslinien, SOC-Balken, Ring, Prognosen).
@@ -207,5 +207,5 @@ Umsetzung:
 - **Projektname / Repo**: `zendure-one` (`3IUN/zendure-one`)
 - **Port** (Vorschlag: 8080, per Config änderbar)
 - **Auth**: Basic-Auth wie Add-on (Vorschlag) oder Session-Cookie?
-- **Regelintervall**: Default **4 s** (wie Surfer), im Konfigurator einstellbar · Historie-Auflösung (Vorschlag 60 s + Tagesaggregate)
+- **Regelintervall**: Default **4 s** (wie Referenz), im Konfigurator einstellbar · Historie-Auflösung (Vorschlag 60 s + Tagesaggregate)
 - **MQTT-Client**: eigener Mini-Client oder npm `mqtt` (Vorschlag: eigener, zero-dep; `mqtt` nur als Fallback)

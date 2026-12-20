@@ -1,19 +1,19 @@
 #!/usr/bin/env node
-// Schattenlauf-Hilfe: spiegelt die Surfer-Werte (config_api = KVS + CONFIG) in die
+// Schattenlauf-Hilfe: spiegelt die Werte des Referenz-Controllers (config_api) in die
 // Shadow-Config von zendure-one, damit der Vergleich auch dann stimmt, wenn im
-// Surfer-Dashboard Werte geändert werden.
+// Referenz-Dashboard Werte geändert werden.
 //
 // Nur für den Schattenlauf! Die eigene Suite hat kein KVS; dort kommt alles aus
 // der eigenen Config.
 //
 //   node tools/kvs-mirror.ts
-//   (Quelle: $SURFER_API, Standard http://127.0.0.1/script/1/config_api)
+//   (Quelle: $REF_API, Standard http://127.0.0.1/script/1/config_api)
 //   (Ziel:   $ZONE_API,   Standard http://127.0.0.1:18090)
 
-const SURFER_API = process.env.SURFER_API ?? "http://127.0.0.1/script/1/config_api";
+const REF_API = process.env.REF_API ?? "http://127.0.0.1/script/1/config_api";
 const ZONE_API = process.env.ZONE_API ?? "http://127.0.0.1:18090";
 
-interface SurferDevice {
+interface RefDevice {
   id?: number;
   ip?: string;
   minSoc?: number;
@@ -26,13 +26,13 @@ interface SurferDevice {
   gridOffMode?: number;
 }
 
-interface SurferConfig {
+interface RefConfig {
   setpoint?: number;
   hysteresis?: number;
   dischargeFixed?: number;
   dischargeStartupPower?: number;
   dischargeResetMargin?: number;
-  devices?: SurferDevice[];
+  devices?: RefDevice[];
 }
 
 interface ZoneConfig {
@@ -47,7 +47,7 @@ async function getJson(url: string, timeoutMs = 8000): Promise<any> {
 }
 
 async function main(): Promise<void> {
-  const sf = (await getJson(SURFER_API)) as SurferConfig;
+  const sf = (await getJson(REF_API)) as RefConfig;
   const cur = ((await getJson(`${ZONE_API}/api/config`)).config ?? {}) as ZoneConfig;
   const changes: string[] = [];
 

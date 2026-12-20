@@ -8,7 +8,7 @@ export type NotifyLog = (line: string) => void;
 
 /**
  * Benachrichtigungen — nicht blockierend: send() reiht ein, die Zustellung
- * läuft seriell im Hintergrund (wie beim Surfer-Controller mit Queue).
+ * läuft seriell im Hintergrund (seriell mit Queue).
  * Kanäle: Signal & WhatsApp über CallMeBot (GET), Webhook (POST {message}).
  */
 export class Notifier {

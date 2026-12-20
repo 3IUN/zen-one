@@ -1,4 +1,4 @@
-// Regelkern — Port der bewährten Surfer-Logik (zerooutput_multi_kvs, MIT),
+// Regelkern — eigene Umsetzung nach bewährtem Vorbild (MIT),
 // aber ohne Shelly-Abhängigkeiten und ohne KVS. Alle Funktionen sind rein
 // (kein I/O, keine Timer); der Regulator (src/regulator.ts) ruft sie auf.
 

@@ -1,4 +1,4 @@
-// Zeitplan-Modell nach dem Vorbild des Surfer-Zeitplaners (eigene Umsetzung):
+// Zeitplan-Modell (eigene Umsetzung, nach bewährtem Vorbild):
 // Fenster mit Betriebsarten zero | fixed | charge | locked, Außen-Modus,
 // Sonnenzeiten (sunrise/sunset mit Versatz), ausgenommene Geräte und
 // minSoc-Reserve je Kalendermonat.

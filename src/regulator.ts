@@ -60,9 +60,9 @@ const COLD_PAUSE_MIN = 30;
 const COLD_CLEAR_MIN = 2;
 const COLD_SUNRISE_FALLBACK_MIN = 8 * 60;
 const COLD_SUNSET_FALLBACK_MIN = 18 * 60;
-/** Surfer-Nuance: Freigabe „Akku voll" in einer Plansperre zurücknehmen, wenn der Akku > 30 W entlädt */
+/** Nuance: Freigabe „Akku voll" in einer Plansperre zurücknehmen, wenn der Akku > 30 W entlädt */
 const FULL_RELOCK_W = 30;
-/** Surfer-Nuance: Abweichungen erst nach 3 gleichen Prüfungen glauben */
+/** Nuance: Abweichungen erst nach 3 gleichen Prüfungen glauben */
 const CONFIRM_N = 3;
 
 /** Kühlste Pack-Temperatur eines Geräts (°C) oder null. */
@@ -283,7 +283,7 @@ export class Regulator {
     this.emit();
   }
 
-  // ---- Manuelle Steuerung (Schalter + manuelles Laden wie im Surfer-Dashboard) ----
+  // ---- Manuelle Steuerung (Schalter + manuelles Laden wie im Vorbild-Dashboard) ----
 
   /** Manuelles Laden aktiv? (beide Schalter aus, Ladeleistung > 0) */
   isManualCharge(dc: DeviceConfig): boolean {
@@ -657,7 +657,7 @@ export class Regulator {
       this.schedKey = key;
       this.schedMode = r.mode;
       this.lastWindowId = r.window ? r.window.id : null;
-      // Planwechsel: Hand-Overrides und Fenster-Sonderzustände zurücksetzen (Surfer-Nuance)
+      // Planwechsel: Hand-Overrides und Fenster-Sonderzustände zurücksetzen (Nuance)
       this.handDevices.clear();
       this.chargeBlocked.clear();
       this.fullRelease.clear();
@@ -756,7 +756,7 @@ export class Regulator {
       }
 
       // Hand-Override: was seit dem letzten Planwechsel von Hand geändert wurde,
-      // gewinnt bis zum nächsten Planwechsel gegen den Plan (Surfer-Nuance).
+      // gewinnt bis zum nächsten Planwechsel gegen den Plan (Nuance).
       const h = this.handDevices.get(i);
       if (h) {
         if (h.dischargeAllowed !== undefined) d.dischargeAllowed = h.dischargeAllowed;
@@ -865,7 +865,7 @@ export class Regulator {
   /**
    * Kälte-Weckruf: Im Kälteschutz (is_error 1 + kühlstes Pack < 10 °C) kurz mit
    * fester Ladeleistung aus dem Netz laden, damit Heizung und PV wieder anlaufen.
-   * Wie bei Surfer: unabhängig vom Zeitplan, höchstens 2×/Tag, 30 min Pause.
+   * Unabhängig vom Zeitplan, höchstens 2×/Tag, 30 min Pause.
    */
   private async coldTick(now: Date): Promise<void> {
     const ck = this.cfg.coldKick;

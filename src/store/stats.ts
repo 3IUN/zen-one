@@ -44,7 +44,7 @@ export interface DaySummary {
   regel_versatz_w?: number | null;
   /** Stellbefehle je Geräte-ID an diesem Tag */
   stellbefehle?: Record<string, number>;
-  /** Störungen an diesem Tag (wie im Surfer-Bericht) */
+  /** Störungen an diesem Tag (wie im Vorbild-Bericht) */
   stoerungen?: { nicht_erreichbar: number; takt_uebersprungen: number; watchdog: number };
   /** Zyklusdauer (ms): Mittel und Maximum */
   zyklus_avg_ms?: number | null;
@@ -327,7 +327,7 @@ export class Stats {
   }
 
   /**
-   * Regelgüte je Tag — wie im Surfer-Bericht: nur Takte, in denen der Speicher
+   * Regelgüte je Tag — wie im Vorbild-Bericht: nur Takte, in denen der Speicher
    * tatsächlich regelt (15 W < Ist < 1580 W), Abweichung = Netz − Sollwert.
    */
   regelguete(fromSec: number, toSec: number): RegelgueteDay[] {
