@@ -943,7 +943,24 @@ static void h_root() {
 
 static void h_health() {
   addCors();
-  String out = String("{\"ok\":true,\"name\":\"") + APP_NAME + "\",\"version\":\"" + ZO_VERSION + "\",\"edition\":\"esp32-s3\"}";
+  JsonDocument d;
+  d["ok"] = true;
+  d["name"] = APP_NAME;
+  d["version"] = ZO_VERSION;
+  d["edition"] = "esp32-s3";
+  d["heapFree"] = (uint32_t)ESP.getFreeHeap();
+  d["heapMinFree"] = (uint32_t)ESP.getMinFreeHeap();
+  d["heapSize"] = (uint32_t)ESP.getHeapSize();
+  d["maxAlloc"] = (uint32_t)ESP.getMaxAllocHeap();
+#if CONFIG_SPIRAM
+  d["psramFree"] = (uint32_t)ESP.getFreePsram();
+  d["psramSize"] = (uint32_t)ESP.getPsramSize();
+#else
+  d["psramFree"] = 0;
+  d["psramSize"] = 0;
+#endif
+  String out;
+  serializeJson(d, out);
   sendJson(200, out);
 }
 
