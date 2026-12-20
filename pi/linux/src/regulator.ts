@@ -1642,6 +1642,7 @@ export class Regulator {
         gridOffMode: ds.gridOffMode,
         gridOffPower: ds.gridOffPower,
         coldKick: this.coldRun.has(i),
+        calibActive: this.calibRun.has(i),
         packs: (ds.packs ?? []).map((p) => ({ sn: p.sn, soc: p.soc, minVolt: p.minVolt, maxVolt: p.maxVolt, temp: p.temp })),
       };
     };

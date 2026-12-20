@@ -122,6 +122,7 @@ dialog.det::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(2px)}
 .det-row span{color:rgb(var(--mut))}
 .det-row b{font-variant-numeric:tabular-nums}
 .det-sub{margin:12px 0 4px;font-size:.72em;text-transform:uppercase;letter-spacing:.08em;color:rgb(var(--mut));font-weight:650}
+.det-warn{margin:8px 0 0;padding:8px 10px;border:1px solid rgb(var(--warn, 227 179 65));border-radius:8px;font-size:.85em;line-height:1.35;color:rgb(var(--fg));background:rgba(227,179,65,.08)}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 8px}
 .ctl-b{font:inherit;font-size:.76em;font-weight:650;padding:7px 12px;border-radius:999px;border:1px solid rgba(var(--ov),.16);background:rgba(var(--ov),.04);color:var(--txt);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .ctl-b:disabled{opacity:.5;cursor:default}
@@ -926,6 +927,7 @@ class ZoFlow extends HTMLElement {
       const powerTxt = !d.available ? 'offline' : p > 20 ? Math.round(p) + ' W — entlädt' : p < -20 ? Math.abs(Math.round(p)) + ' W — lädt' : 'keine Leistung';
       html += this._row('Ladestand', d.available ? d.soc + ' %' : 'offline');
       html += this._row('Leistung', powerTxt);
+      if (d.calibActive) html += '<div class="det-warn">🔧 Kalibrierung läuft — lädt mit bis zu ' + Math.round(d.maxInputPower || 2400) + ' W auf 100 %. Die Regelung pausiert für dieses Gerät so lange.</div>';
       html += this._row('Vorgabe der Regelung', W(d.target));
       html += this._row('Solar-Eingang', d.solarPower === null || d.solarPower === undefined ? '—' : W(d.solarPower));
       const cap = Number(d.capacityKwh) || 0;
