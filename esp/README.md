@@ -46,3 +46,13 @@ esp/tools/flash_fs.sh --build    # baut nur -> ./littlefs.bin
 - 3650 Tage (10 Jahre) im PSRAM (~160 KB), `/daily.json` ~90–100 B/Tag (~0,35 MB nach 10 Jahren)
 - `/daily.json` wird bei Tageswechsel sofort und sonst höchstens alle 30 min geschrieben
 - `GET /api/report?days=N` (bis 3650) oder `?from=YYYY-MM-DD&to=YYYY-MM-DD`; Antwort enthält `archive` (first/last/count/maxDays)
+
+## Lokaler MQTT-Broker (max 3 Clients)
+
+- Eingebaut direkt im Sketch (kein externer Broker nötig): Port **1883**, MQTT 3.1.1
+- CONNECT/CONNACK, SUBSCRIBE/SUBACK, UNSUBSCRIBE, PUBLISH (QoS 0/1, eingehend auch 2),
+  PINGREQ/PINGRESP, DISCONNECT; Topics mit `+` und `#`
+- **Kein** Retained, kein Will, kein TLS; max **3 gleichzeitige Clients** (4. wird abgelehnt)
+- Konfiguration: `"localBroker": { "enabled": true, "port": 1883 }` (Standard: an)
+- Status: `/api/health` → `brokerPort`, `brokerClients`, `brokerMsgs`
+- Puffer: 3 × 4 KB im BSS (≈ 12 KB RAM); Heap bleibt bei ~200 KB frei

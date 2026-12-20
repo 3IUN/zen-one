@@ -48,12 +48,16 @@ static const char* HOSTNAME = "zendure-one-esp32";
 // Vorwärtsdeklarationen für automatisch erzeugte Funktionsprototypen
 struct StatBucket;
 struct DayStat;
+struct BrkClient;
 struct Plan;
 struct ModeState;
 
 struct SchedResolved { bool active = false; String mode = "zero"; int windowIdx = -1; };
 struct RegDev;
 static bool sSunTimes(time_t now, int& rise, int& set);
+static int brkClientCount();
+static int brkPort();
+static uint32_t brkMsgCount();
 
 
 // ---------------------------------------------------------------- Log-Ring
@@ -93,6 +97,9 @@ static void defaultConfig() {
   ui["user"] = "admin";
   ui["password"] = "";
   ui["auth"] = false;
+  JsonObject lb = g_cfg["localBroker"].to<JsonObject>();
+  lb["enabled"] = true;
+  lb["port"] = 1883;
 }
 
 static bool loadConfig() {
@@ -117,6 +124,11 @@ static bool loadConfig() {
     return false;
   }
   g_cfg = tmp;
+  if (!g_cfg["localBroker"].is<JsonObject>()) {
+    JsonObject lb = g_cfg["localBroker"].to<JsonObject>();
+    lb["enabled"] = true;
+    lb["port"] = 1883;
+  }
   return true;
 }
 
@@ -1009,6 +1021,9 @@ static void h_health() {
   d["psramFree"] = 0;
   d["psramSize"] = 0;
 #endif
+  d["brokerPort"] = brkPort();
+  d["brokerClients"] = brkClientCount();
+  d["brokerMsgs"] = brkMsgCount();
   String out;
   serializeJson(d, out);
   sendJson(200, out);
@@ -2738,6 +2753,359 @@ static void mqttTick() {
   logLine("MQTT verbunden (" + host + ":" + String(port) + ")");
 }
 
+// ---------------------------------------------------------------- MQTT-Broker (lokal, max 3 Clients)
+// Minimaler MQTT-3.1.1-Broker (Port 1883): CONNECT/CONNACK, SUBSCRIBE/SUBACK,
+// UNSUBSCRIBE/UNSUBACK, PUBLISH (QoS 0/1, eingehend auch 2), PINGREQ/PINGRESP,
+// DISCONNECT. Topics mit + und #. Kein Retained, kein Will, kein TLS.
+static const int BRK_MAX_CLIENTS = 3;
+static const int BRK_BUF = 4096;
+static const int BRK_MAX_SUBS = 6;
+
+struct BrkClient {
+  WiFiClient s;
+  bool used = false;
+  bool connected = false;
+  char cid[24] = "";
+  uint8_t buf[BRK_BUF];
+  size_t len = 0;
+  uint32_t lastRx = 0;
+  uint16_t keepalive = 60;
+  String subs[BRK_MAX_SUBS];
+  int nsub = 0;
+};
+static BrkClient g_brk[BRK_MAX_CLIENTS];
+static WiFiServer* g_brkSrv = nullptr;
+static int g_brkPort = 1883;
+static uint32_t g_brkMsgs = 0;
+
+static bool brkEnabled() {
+  JsonObject lb = g_cfg["localBroker"].as<JsonObject>();
+  if (!lb) return true;                       // Standard: an
+  return lb["enabled"] | true;
+}
+
+static bool brkTopicMatch(const String& f, const String& t) {
+  int fi = 0, ti = 0;
+  int fl = f.length(), tl = t.length();
+  while (true) {
+    int fe = f.indexOf('/', fi);
+    if (fe < 0) fe = fl;
+    int te = t.indexOf('/', ti);
+    if (te < 0) te = tl;
+    String fs = f.substring(fi, fe);
+    String ts = t.substring(ti, te);
+    if (fs == "#") return true;
+    if (fs != "+" && fs != ts) return false;
+    bool fend = (fe >= fl), tend = (te >= tl);
+    if (fend && tend) return true;
+    if (fend && !tend) return false;
+    if (tend && !fend) return f.substring(fe + 1) == "#";
+    fi = fe + 1;
+    ti = te + 1;
+  }
+}
+
+static void brkSendRaw(BrkClient& c, const uint8_t* d, size_t n) {
+  if (!c.s.connected()) return;
+  c.s.write(d, n);
+}
+
+static void brkSendPublish(BrkClient& c, const String& topic, const uint8_t* payload, size_t plen) {
+  size_t rem = 2 + topic.length() + plen;
+  uint8_t hdr[6];
+  int hlen = 0;
+  hdr[hlen++] = 0x30;
+  do {
+    uint8_t b = (uint8_t)(rem % 128);
+    rem /= 128;
+    if (rem > 0) b |= 0x80;
+    hdr[hlen++] = b;
+  } while (rem > 0);
+  brkSendRaw(c, hdr, (size_t)hlen);
+  uint8_t tl[2] = {(uint8_t)((topic.length() >> 8) & 0xFF), (uint8_t)(topic.length() & 0xFF)};
+  brkSendRaw(c, tl, 2);
+  brkSendRaw(c, (const uint8_t*)topic.c_str(), topic.length());
+  if (plen) brkSendRaw(c, payload, plen);
+}
+
+static void brkClose(BrkClient& c) {
+  c.s.stop();
+  c.used = false;
+  c.connected = false;
+  c.len = 0;
+  c.nsub = 0;
+  c.cid[0] = 0;
+}
+
+static void brkFanout(const String& topic, const uint8_t* payload, size_t plen) {
+  for (int i = 0; i < BRK_MAX_CLIENTS; i++) {
+    BrkClient& c = g_brk[i];
+    if (!c.used || !c.connected) continue;
+    bool match = false;
+    for (int k = 0; k < c.nsub; k++) {
+      if (brkTopicMatch(c.subs[k], topic)) { match = true; break; }
+    }
+    if (match) {
+      brkSendPublish(c, topic, payload, plen);
+      g_brkMsgs++;
+    }
+  }
+}
+
+static void brkHandlePacket(BrkClient& c, int type, int flags, const uint8_t* p, size_t n) {
+  if (type == 1) {  // CONNECT
+    if (n < 10) { brkClose(c); return; }
+    size_t i = 0;
+    uint16_t pl = (uint16_t)((p[0] << 8) | p[1]);
+    i = (size_t)pl + 2;
+    if (i + 4 > n) { brkClose(c); return; }
+    uint8_t ver = p[i];
+    uint8_t cflags = p[i + 1];
+    uint16_t ka = (uint16_t)((p[i + 2] << 8) | p[i + 3]);
+    i += 4;
+    c.keepalive = ka ? ka : 60;
+    if (ver != 4 && ver != 3) {
+      uint8_t bad[4] = {0x20, 0x02, 0x00, 0x01};
+      brkSendRaw(c, bad, 4);
+      brkClose(c);
+      return;
+    }
+    if (i + 2 > n) { brkClose(c); return; }
+    uint16_t cl = (uint16_t)((p[i] << 8) | p[i + 1]);
+    i += 2;
+    String cid = "";
+    if (cl > 0 && i + cl <= n) {
+      for (uint16_t k = 0; k < cl; k++) cid += (char)p[i + k];
+      i += cl;
+    }
+    // Will/User/Pass überspringen
+    if (cflags & 0x04) {
+      if (i + 2 > n) { brkClose(c); return; }
+      uint16_t wl = (uint16_t)((p[i] << 8) | p[i + 1]); i += 2 + wl;
+      if (i + 2 > n) { brkClose(c); return; }
+      uint16_t wm = (uint16_t)((p[i] << 8) | p[i + 1]); i += 2 + wm;
+    }
+    if (cflags & 0x80) {
+      if (i + 2 > n) { brkClose(c); return; }
+      uint16_t ul = (uint16_t)((p[i] << 8) | p[i + 1]); i += 2 + ul;
+    }
+    if (cflags & 0x40) {
+      if (i + 2 > n) { brkClose(c); return; }
+      uint16_t wl = (uint16_t)((p[i] << 8) | p[i + 1]); i += 2 + wl;
+    }
+    if (cid.length() == 0) cid = "esp-" + String((uint32_t)(ESP.getEfuseMac() & 0xFFFF), HEX) + "-" + String((uint32_t)(micros() & 0xFFF), HEX);
+    strncpy(c.cid, cid.c_str(), sizeof(c.cid) - 1);
+    c.cid[sizeof(c.cid) - 1] = 0;
+    uint8_t ok[4] = {0x20, 0x02, 0x00, 0x00};
+    brkSendRaw(c, ok, 4);
+    c.connected = true;
+    c.lastRx = millis();
+    logLine("MQTT-Broker: Client verbunden: " + String(c.cid));
+    return;
+  }
+  if (!c.connected) { brkClose(c); return; }
+
+  if (type == 3) {  // PUBLISH
+    if (n < 3) return;
+    uint16_t tl = (uint16_t)((p[0] << 8) | p[1]);
+    if ((size_t)tl + 2 > n) { brkClose(c); return; }
+    String topic;
+    for (uint16_t k = 0; k < tl; k++) topic += (char)p[2 + k];
+    size_t off = 2 + tl;
+    int qos = (flags >> 1) & 3;
+    uint16_t pid = 0;
+    if (qos > 0) {
+      if (off + 2 > n) { brkClose(c); return; }
+      pid = (uint16_t)((p[off] << 8) | p[off + 1]);
+      off += 2;
+    }
+    const uint8_t* payload = p + off;
+    size_t plen = n - off;
+    brkFanout(topic, payload, plen);
+    if (qos == 1) {
+      uint8_t ack[4] = {0x40, 0x02, (uint8_t)((pid >> 8) & 0xFF), (uint8_t)(pid & 0xFF)};
+      brkSendRaw(c, ack, 4);
+    } else if (qos == 2) {
+      uint8_t rec[4] = {0x50, 0x02, (uint8_t)((pid >> 8) & 0xFF), (uint8_t)(pid & 0xFF)};
+      brkSendRaw(c, rec, 4);
+    }
+    return;
+  }
+  if (type == 4) return;  // PUBACK (von uns gesendete QoS1-Quittung) - ignorieren
+  if (type == 6) {        // PUBREL (QoS2 Abschluss)
+    if (n >= 2) {
+      uint8_t comp[4] = {0x70, 0x02, p[0], p[1]};
+      brkSendRaw(c, comp, 4);
+    }
+    return;
+  }
+  if (type == 8) {  // SUBSCRIBE
+    if (n < 2) { brkClose(c); return; }
+    uint16_t pid = (uint16_t)((p[0] << 8) | p[1]);
+    size_t i = 2;
+    String granted;
+    int cnt = 0;
+    while (i + 2 <= n) {
+      uint16_t fl2 = (uint16_t)((p[i] << 8) | p[i + 1]);
+      i += 2;
+      if (i + fl2 + 1 > n) break;
+      String filter;
+      for (uint16_t k = 0; k < fl2; k++) filter += (char)p[i + k];
+      i += fl2;
+      i++;  // requested qos
+      bool found = false;
+      for (int k = 0; k < c.nsub; k++) if (c.subs[k] == filter) { found = true; break; }
+      if (!found && c.nsub < BRK_MAX_SUBS) c.subs[c.nsub++] = filter;
+      granted += (char)0;  // QoS 0 gewährt
+      cnt++;
+    }
+    if (cnt > 0) {
+      uint8_t hdr[2] = {0x90, (uint8_t)((granted.length() + 2) & 0xFF)};
+      // Achtung: > 125 Topics unwahrscheinlich; kurze Länge reicht hier
+      brkSendRaw(c, hdr, 2);
+      uint8_t p2[2] = {(uint8_t)((pid >> 8) & 0xFF), (uint8_t)(pid & 0xFF)};
+      brkSendRaw(c, p2, 2);
+      brkSendRaw(c, (const uint8_t*)granted.c_str(), granted.length());
+    }
+    return;
+  }
+  if (type == 10) {  // UNSUBSCRIBE
+    if (n < 2) { brkClose(c); return; }
+    uint16_t pid = (uint16_t)((p[0] << 8) | p[1]);
+    size_t i = 2;
+    while (i + 2 <= n) {
+      uint16_t fl2 = (uint16_t)((p[i] << 8) | p[i + 1]);
+      i += 2;
+      if (i + fl2 > n) break;
+      String filter;
+      for (uint16_t k = 0; k < fl2; k++) filter += (char)p[i + k];
+      i += fl2;
+      for (int k = 0; k < c.nsub; k++) {
+        if (c.subs[k] == filter) {
+          for (int m = k; m < c.nsub - 1; m++) c.subs[m] = c.subs[m + 1];
+          c.nsub--;
+          k--;
+        }
+      }
+    }
+    uint8_t ack[4] = {0xB0, 0x02, (uint8_t)((pid >> 8) & 0xFF), (uint8_t)(pid & 0xFF)};
+    brkSendRaw(c, ack, 4);
+    return;
+  }
+  if (type == 12) {  // PINGREQ
+    uint8_t pong[2] = {0xD0, 0x00};
+    brkSendRaw(c, pong, 2);
+    return;
+  }
+  if (type == 14) {  // DISCONNECT
+    brkClose(c);
+    return;
+  }
+}
+
+static void brkProcess(BrkClient& c) {
+  while (c.len >= 2) {
+    size_t idx = 1;
+    size_t mul = 1;
+    size_t rem = 0;
+    bool done = false;
+    while (idx < c.len && idx <= 4) {
+      uint8_t b = c.buf[idx++];
+      rem += (size_t)(b & 127) * mul;
+      mul *= 128;
+      if (!(b & 128)) { done = true; break; }
+    }
+    if (!done) {
+      if (idx > 4) brkClose(c);   // zu langer Längen-Header
+      return;
+    }
+    if (rem > BRK_BUF - 8) { brkClose(c); return; }
+    size_t total = idx + rem;
+    if (c.len < total) return;
+    int type = (c.buf[0] >> 4) & 0x0F;
+    int flags = c.buf[0] & 0x0F;
+    brkHandlePacket(c, type, flags, c.buf + idx, rem);
+    if (!c.used || !c.s.connected()) return;
+    size_t rest = c.len - total;
+    if (rest) memmove(c.buf, c.buf + total, rest);
+    c.len = rest;
+  }
+}
+
+static void brkInit() {
+  if (g_brkSrv) return;
+  JsonObject lb = g_cfg["localBroker"].as<JsonObject>();
+  int port = lb ? cfgInt(lb["port"], 1883) : 1883;
+  if (port < 1) port = 1883;
+  g_brkPort = port;
+  g_brkSrv = new WiFiServer(port);
+  g_brkSrv->begin();
+  g_brkSrv->setNoDelay(true);
+  logLine("MQTT-Broker gestartet (Port " + String(port) + ", max " + String(BRK_MAX_CLIENTS) + " Clients)");
+}
+
+static void brokerTick() {
+  if (!brkEnabled()) return;
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (!g_brkSrv) brkInit();
+
+  // neue Clients annehmen
+  for (int guard = 0; guard < 4; guard++) {
+    WiFiClient nc = g_brkSrv->accept();
+    if (!nc) break;
+    int slot = -1;
+    for (int i = 0; i < BRK_MAX_CLIENTS; i++) if (!g_brk[i].used) { slot = i; break; }
+    if (slot < 0) {
+      // ältesten inaktiven oder einfach den ersten schließen? -> ablehnen
+      nc.stop();
+      logLine("MQTT-Broker: alle " + String(BRK_MAX_CLIENTS) + " Plätze belegt - Verbindung abgelehnt");
+      continue;
+    }
+    BrkClient& c = g_brk[slot];
+    c.s = nc;
+    c.used = true;
+    c.connected = false;
+    c.len = 0;
+    c.nsub = 0;
+    c.cid[0] = 0;
+    c.keepalive = 60;
+    c.lastRx = millis();
+    c.s.setNoDelay(true);
+  }
+
+  uint32_t now = millis();
+  for (int i = 0; i < BRK_MAX_CLIENTS; i++) {
+    BrkClient& c = g_brk[i];
+    if (!c.used) continue;
+    if (!c.s.connected()) { brkClose(c); continue; }
+    int avail = c.s.available();
+    if (avail > 0) {
+      int room = BRK_BUF - (int)c.len;
+      if (room <= 0) { brkClose(c); continue; }
+      int n = c.s.read(c.buf + c.len, (size_t)(avail < room ? avail : room));
+      if (n > 0) { c.len += (size_t)n; c.lastRx = now; }
+    }
+    brkProcess(c);
+    if (!c.used) continue;
+    // Keepalive: 1,5-faches Intervall ohne Daten -> trennen
+    uint32_t limit = (uint32_t)c.keepalive * 1500UL + 5000UL;
+    uint32_t tnow = millis();   // frisch messen: Handler koennen lastRx auf millis() gesetzt haben
+    if (tnow - c.lastRx > limit || (int32_t)(tnow - c.lastRx) < 0) {
+      logLine("MQTT-Broker: Client-Timeout: " + String(c.cid));
+      brkClose(c);
+    }
+  }
+}
+
+
+static int brkClientCount() {
+  int n = 0;
+  for (int i = 0; i < BRK_MAX_CLIENTS; i++) if (g_brk[i].used && g_brk[i].connected) n++;
+  return n;
+}
+static int brkPort() { return g_brkPort; }
+static uint32_t brkMsgCount() { return g_brkMsgs; }
+
 // ---------------------------------------------------------------- MQTT-Befehlsübersetzung (Schreiben)
 static uint32_t g_mqMsgId = 0;
 static uint32_t g_aceLastAt[MAX_RDEV];
@@ -3083,6 +3451,7 @@ void loop() {
   ArduinoOTA.handle();
   notifyPump();
   mqttTick();
+  brokerTick();
   if (g_restartAt && millis() >= g_restartAt) {
     logLine("Neustart nach Config-Änderung");
     delay(100);
