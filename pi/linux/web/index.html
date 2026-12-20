@@ -76,7 +76,7 @@
   button.rbtn { border:0; cursor:pointer; padding:0; font-family:inherit; }
   /* Kompakter Header auf dem Echo Show / schmalen Displays */
   /* Kompakter Header nur im Echo-Show-Browser (Silk), nicht auf Handys */
-  html.silk #flow { font-size: 21px; }
+  html.silk #flow { font-size: 24px; }
   html.silk h1 { font-size: 16px; }
   html.silk header { margin-bottom: 4px; }
   html.silk header .sub { font-size: 11px; gap: 4px !important; }
@@ -91,6 +91,7 @@
     <h1 id="titleToggle" onclick="toggleBelow()" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden">Zendure One</h1>
     <div class="sub" style="display:flex;align-items:center;gap:8px"><span id="verline">lade …</span><button class="rbtn" id="kioskBtn" type="button" title="Kiosk-Modus (Vollbild)" aria-label="Kiosk-Modus">⛶</button><a class="rbtn" href="/setup.html" title="Konfigurator" aria-label="Konfigurator">K</a></div>
   </header>
+  <div id="buildbar" style="position:fixed;right:8px;bottom:6px;z-index:60;display:flex;gap:6px;align-items:center;background:rgba(10,15,25,.55);padding:2px 7px;border-radius:8px;font-size:10px;opacity:.8"><span id="buildline"></span><button class="dlbtn" id="updBtn" type="button" hidden onclick="doUpdate()" title="Neue Version von GitHub laden">Update</button></div>
 
   <div class="badges">
     <span class="badge" id="bMode">–</span>
@@ -103,7 +104,6 @@
   <div class="panel" style="margin-top:6px"><zo-flow id="flow"></zo-flow></div>
 
   <div id="belowFlow">
-  <div class="sub" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px"><span id="buildline"></span><button class="dlbtn" id="updBtn" type="button" hidden onclick="doUpdate()" title="Neue Version von GitHub laden">Update</button></div>
   <div class="gridrow panel">
     <div class="card">
       <h2>Regler</h2>
