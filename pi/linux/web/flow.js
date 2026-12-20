@@ -88,6 +88,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .mix .aut-pill b{margin-left:6px;color:var(--txt);letter-spacing:.02em}
 .brand{margin-left:14px;font-size:.95em;font-weight:650;letter-spacing:.01em;color:var(--txt);cursor:pointer;user-select:none;text-shadow:0 0 10px rgba(var(--home),.55),0 0 26px rgba(var(--home),.3)}
 .brand:hover{text-shadow:0 0 12px rgba(var(--home),.8),0 0 32px rgba(var(--home),.45)}
+.wx-demo{display:none;margin-left:14px;font-size:.62em;letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:rgb(var(--pv));opacity:.9}
+.wx-demo.on{display:inline-block}
 .mix{display:flex;font-size:.7em;color:rgb(var(--mut));flex-wrap:wrap;justify-content:center;margin-top:44px;transform:translateY(56px)}
 .mix span{display:flex;align-items:center;margin:0 6px}
 .mix i{width:7px;height:7px;border-radius:50%;background:rgb(var(--c));box-shadow:0 0 0 1px rgba(var(--c),.35);margin-right:5px}
@@ -231,7 +233,7 @@ class ZoFlow extends HTMLElement {
         </div>
         <div class="content">
         <header>
-          <div class="title"><span class="live"></span><span class="clock"></span><span class="brand" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden" onclick="toggleBelow()">Zendure One</span></div>
+          <div class="title"><span class="live"></span><span class="clock"></span><span class="brand" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden" onclick="toggleBelow()">Zendure One</span><span class="wx-demo"></span></div>
           <slot name="appbar"></slot>
         </header>
         <div class="stage">
@@ -601,6 +603,16 @@ class ZoFlow extends HTMLElement {
       wx = Object.assign({}, wx || {}, { effect: LOOP[this._wxIdx % LOOP.length] });
     }
     const eff = wx && wx.effect ? wx.effect : 'clear';
+    const lbl = this._$('.wx-demo');
+    if (lbl) {
+      if (this._wxLoop) {
+        const names = { clear: 'Klar', partly: 'Teilweise bewölkt', cloudy: 'Bewölkt', fog: 'Nebel', rain: 'Regen', snow: 'Schnee', storm: 'Gewitter' };
+        lbl.textContent = 'Demo: ' + (names[eff] || eff);
+        lbl.classList.add('on');
+      } else {
+        lbl.classList.remove('on');
+      }
+    }
     const cloud = wx ? Math.max(0, Math.min(100, Number(wx.cloudCover) || 0)) : 0;
     const key = eff;
     if (this._wxKey === key) return;
