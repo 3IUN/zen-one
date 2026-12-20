@@ -19,6 +19,7 @@
 #include <HTTPClient.h>
 #include <ArduinoOTA.h>
 #include <math.h>
+#include <time.h>
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -39,6 +40,10 @@
 
 static const char* APP_NAME = "zendure-one";
 static const char* HOSTNAME = "zendure-one-esp32";
+
+// Vorwärtsdeklarationen für automatisch erzeugte Funktionsprototypen
+struct StatBucket;
+struct DayStat;
 
 // ---------------------------------------------------------------- Log-Ring
 static const int LOG_LINES = 80;
@@ -150,6 +155,151 @@ static unsigned long g_lastCycleAt = 0;
 static unsigned long g_lastRun = 0;
 static unsigned long g_restartAt = 0;
 static String g_stateJson = "{}";
+
+// ---------------------------------------------------------------- Statistik (RAM + LittleFS)
+static const int STAT_BUCKETS = 96;   // 24 h à 15 min
+struct StatBucket {
+  uint32_t ts = 0;
+  float sumPv = 0, sumGrid = 0, sumGi = 0, sumGe = 0, sumDis = 0, sumChg = 0, sumHome = 0;
+  float socSum = 0, secs = 0;
+  int n = 0;
+};
+static StatBucket g_buckets[STAT_BUCKETS];
+static const int MAX_DAYS = 31;
+struct DayStat {
+  char date[11] = "";
+  float sumPv = 0, sumGrid = 0, sumGi = 0, sumGe = 0, sumDis = 0, sumChg = 0, sumHome = 0;
+  float secs = 0;
+};
+static DayStat g_days[MAX_DAYS];
+static int g_dayCount = 0;
+static unsigned long g_lastSampleMs = 0;
+static unsigned long g_lastStatsSave = 0;
+static long g_lastPv = 0, g_lastDis = 0, g_lastChg = 0, g_lastAvail = 0;
+static float g_lastSocAvg = 0;
+
+static String dateKey(time_t t) {
+  struct tm tmv;
+  localtime_r(&t, &tmv);
+  char b[12];
+  snprintf(b, sizeof(b), "%04d-%02d-%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday);
+  return String(b);
+}
+
+static StatBucket* bucketFor(uint32_t ts) {
+  int slot = (int)((ts / 900) % STAT_BUCKETS);
+  StatBucket& b = g_buckets[slot];
+  if (b.ts != ts) b = StatBucket();
+  b.ts = ts;
+  return &b;
+}
+
+static DayStat* dayStatFor(time_t t) {
+  String k = dateKey(t);
+  for (int i = 0; i < g_dayCount; i++) {
+    if (String(g_days[i].date) == k) return &g_days[i];
+  }
+  if (g_dayCount >= MAX_DAYS) {
+    for (int i = 1; i < MAX_DAYS; i++) g_days[i - 1] = g_days[i];
+    g_dayCount = MAX_DAYS - 1;
+  }
+  DayStat& d = g_days[g_dayCount++];
+  d = DayStat();
+  strncpy(d.date, k.c_str(), sizeof(d.date) - 1);
+  return &d;
+}
+
+static DayStat* findDay(const String& k) {
+  for (int i = 0; i < g_dayCount; i++)
+    if (String(g_days[i].date) == k) return &g_days[i];
+  return nullptr;
+}
+
+static void recordSample(time_t now, long pv, long dis, long chg, long grid, float soc, float dtSec) {
+  if (now < 1700000000 || dtSec <= 0) return;
+  float wPv = (float)pv, wDis = (float)dis, wChg = (float)chg, wGrid = (float)grid;
+  long imp = grid > 0 ? grid : 0, exp = grid < 0 ? -grid : 0;
+  float wHome = wPv + (float)imp + wDis - (float)exp - wChg;
+  if (wHome < 0) wHome = 0;
+  StatBucket* b = bucketFor((uint32_t)(now / 900) * 900);
+  b->sumPv += wPv * dtSec;
+  b->sumGrid += wGrid * dtSec;
+  b->sumGi += (float)imp * dtSec;
+  b->sumGe += (float)exp * dtSec;
+  b->sumDis += wDis * dtSec;
+  b->sumChg += wChg * dtSec;
+  b->sumHome += wHome * dtSec;
+  b->socSum += soc * dtSec;
+  b->secs += dtSec;
+  b->n++;
+  DayStat* d = dayStatFor(now);
+  d->sumPv += wPv * dtSec;
+  d->sumGrid += wGrid * dtSec;
+  d->sumGi += (float)imp * dtSec;
+  d->sumGe += (float)exp * dtSec;
+  d->sumDis += wDis * dtSec;
+  d->sumChg += wChg * dtSec;
+  d->sumHome += wHome * dtSec;
+  d->secs += dtSec;
+  if (g_lastStatsSave == 0 || millis() - g_lastStatsSave > 300000UL) {
+    g_lastStatsSave = millis();
+    // speichern (Buckets + Tage)
+    JsonDocument db;
+    JsonArray ba = db.to<JsonArray>();
+    for (int i = 0; i < STAT_BUCKETS; i++) {
+      StatBucket& x = g_buckets[i];
+      if (x.n == 0) continue;
+      JsonObject o = ba.add<JsonObject>();
+      o["ts"] = x.ts; o["pv"] = x.sumPv; o["g"] = x.sumGrid; o["gi"] = x.sumGi; o["ge"] = x.sumGe;
+      o["d"] = x.sumDis; o["c"] = x.sumChg; o["h"] = x.sumHome; o["s"] = x.socSum; o["sec"] = x.secs; o["n"] = x.n;
+    }
+    File f = LittleFS.open("/stats.json", "w");
+    if (f) { serializeJson(db, f); f.close(); }
+    JsonDocument dd;
+    JsonArray da = dd.to<JsonArray>();
+    for (int i = 0; i < g_dayCount; i++) {
+      DayStat& x = g_days[i];
+      JsonObject o = da.add<JsonObject>();
+      o["date"] = x.date; o["pv"] = x.sumPv; o["g"] = x.sumGrid; o["gi"] = x.sumGi; o["ge"] = x.sumGe;
+      o["d"] = x.sumDis; o["c"] = x.sumChg; o["h"] = x.sumHome; o["sec"] = x.secs;
+    }
+    File f2 = LittleFS.open("/daily.json", "w");
+    if (f2) { serializeJson(dd, f2); f2.close(); }
+  }
+}
+
+static void loadStats() {
+  g_dayCount = 0;
+  File f = LittleFS.open("/stats.json", "r");
+  if (f) {
+    JsonDocument db;
+    if (!deserializeJson(db, f)) {
+      for (JsonObject o : db.as<JsonArray>()) {
+        StatBucket& x = g_buckets[(int)((o["ts"].as<uint32_t>() / 900) % STAT_BUCKETS)];
+        x = StatBucket();
+        x.ts = o["ts"] | 0; x.sumPv = o["pv"] | 0.0f; x.sumGrid = o["g"] | 0.0f; x.sumGi = o["gi"] | 0.0f; x.sumGe = o["ge"] | 0.0f;
+        x.sumDis = o["d"] | 0.0f; x.sumChg = o["c"] | 0.0f; x.sumHome = o["h"] | 0.0f; x.socSum = o["s"] | 0.0f;
+        x.secs = o["sec"] | 0.0f; x.n = o["n"] | 0;
+      }
+    }
+    f.close();
+  }
+  File f2 = LittleFS.open("/daily.json", "r");
+  if (f2) {
+    JsonDocument dd;
+    if (!deserializeJson(dd, f2)) {
+      for (JsonObject o : dd.as<JsonArray>()) {
+        if (g_dayCount >= MAX_DAYS) break;
+        DayStat& x = g_days[g_dayCount++];
+        x = DayStat();
+        strncpy(x.date, (const char*)(o["date"] | ""), sizeof(x.date) - 1);
+        x.sumPv = o["pv"] | 0.0f; x.sumGrid = o["g"] | 0.0f; x.sumGi = o["gi"] | 0.0f; x.sumGe = o["ge"] | 0.0f;
+        x.sumDis = o["d"] | 0.0f; x.sumChg = o["c"] | 0.0f; x.sumHome = o["h"] | 0.0f; x.secs = o["sec"] | 0.0f;
+      }
+    }
+    f2.close();
+  }
+}
 
 // ---------------------------------------------------------------- HTTP-Helfer
 static bool httpGet(const String& url, String& out, uint16_t timeoutMs = 4000) {
@@ -391,10 +541,27 @@ static void buildSnapshot() {
   tot["pv"] = pv;
   tot["discharge"] = dis;
   tot["charge"] = chg;
-  if (avail) tot["socAvg"] = (float)socSum / avail;
+  float socAvg = avail ? (float)socSum / avail : 0.0f;
+  if (avail) tot["socAvg"] = socAvg;
   else tot["socAvg"] = nullptr;
   tot["available"] = avail;
   tot["count"] = count;
+  g_lastPv = pv; g_lastDis = dis; g_lastChg = chg; g_lastAvail = avail; g_lastSocAvg = socAvg;
+
+  // Tageswerte fürs Dashboard
+  time_t nowT = time(nullptr);
+  DayStat* ds = (nowT > 1700000000) ? findDay(dateKey(nowT)) : nullptr;
+  if (ds && ds->secs > 0) {
+    JsonObject t = s["today"].to<JsonObject>();
+    t["pv_kwh"] = ds->sumPv / 3600000.0f;
+    t["grid_import_kwh"] = ds->sumGi / 3600000.0f;
+    t["grid_export_kwh"] = ds->sumGe / 3600000.0f;
+    t["charge_kwh"] = ds->sumChg / 3600000.0f;
+    t["discharge_kwh"] = ds->sumDis / 3600000.0f;
+    t["home_kwh"] = ds->sumHome / 3600000.0f;
+  } else {
+    s["today"] = nullptr;
+  }
 
   serializeJson(s, g_stateJson);
 }
@@ -406,7 +573,14 @@ static void runCycle() {
   readGrid();
   readDevices();
   buildSnapshot();
-  String line = "Netzsaldo: " + String(g_gridPower) + " W | Ist-Summe: 0 W | Regelsignal: 0 W | Ladekorrektur: 0 W";
+  {
+    float dt = (g_lastSampleMs == 0) ? 4.5f : (float)(millis() - g_lastSampleMs) / 1000.0f;
+    g_lastSampleMs = millis();
+    if (dt < 0.5f) dt = 0.5f;
+    if (dt > 60.0f) dt = 60.0f;
+    recordSample(time(nullptr), g_lastPv, g_lastDis, g_lastChg, g_gridPower, g_lastSocAvg, dt);
+  }
+  String line = "Netzsaldo: " + String(g_gridPower) + " W | Ist-Summe: " + String(g_lastDis) + " W | Regelsignal: 0 W | Ladekorrektur: 0 W";
   logLine(line);
 }
 
@@ -427,6 +601,15 @@ static void sendJson(int code, const String& body) {
 static void h_root() {
   if (g_server->method() == HTTP_OPTIONS) { addCors(); g_server->send(204); return; }
   addCors();
+  if (g_server->method() == HTTP_GET && LittleFS.exists("/index.html")) {
+    File f = LittleFS.open("/index.html", "r");
+    if (f) {
+      g_server->sendHeader("Cache-Control", "no-store");
+      g_server->streamFile(f, "text/html; charset=utf-8");
+      f.close();
+      return;
+    }
+  }
   g_server->send(200, "text/html; charset=utf-8",
     "<!doctype html><html lang='de'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
     "<title>Zendure One ESP32</title><style>body{font:15px system-ui;background:#0e1116;color:#e6edf3;padding:18px}a{color:#58a6ff}"
@@ -500,6 +683,237 @@ static void h_log() {
   sendJson(200, out);
 }
 
+// ---------------------------------------------------------------- Statistik-/Bericht-Endpunkte
+static void h_stats() {
+  addCors();
+  long now = (long)time(nullptr);
+  long from = g_server->hasArg("from") ? atol(g_server->arg("from").c_str()) : now - 86400;
+  long to = g_server->hasArg("to") ? atol(g_server->arg("to").c_str()) : now;
+  JsonDocument d;
+  d["ok"] = true;
+  d["from"] = from;
+  d["to"] = to;
+  d["bucket"] = 900;
+  JsonArray bs = d["buckets"].to<JsonArray>();
+  for (int i = 0; i < STAT_BUCKETS; i++) {
+    StatBucket& b = g_buckets[i];
+    if (b.n == 0 || b.secs <= 0) continue;
+    if ((long)b.ts < from || (long)b.ts > to) continue;
+    JsonObject o = bs.add<JsonObject>();
+    o["ts"] = b.ts;
+    o["grid"] = b.sumGrid / b.secs;
+    o["pv"] = b.sumPv / b.secs;
+    o["dis"] = b.sumDis / b.secs;
+    o["chg"] = b.sumChg / b.secs;
+    o["home"] = b.sumHome / b.secs;
+    o["soc"] = b.socSum / b.secs;
+    o["n"] = b.n;
+  }
+  double pv = 0, gi = 0, ge = 0, ch = 0, di = 0, ho = 0;
+  for (int i = 0; i < g_dayCount; i++) {
+    DayStat& x = g_days[i];
+    pv += x.sumPv; gi += x.sumGi; ge += x.sumGe; ch += x.sumChg; di += x.sumDis; ho += x.sumHome;
+  }
+  JsonObject e = d["energy"].to<JsonObject>();
+  e["pv_kwh"] = pv / 3600000.0;
+  e["grid_import_kwh"] = gi / 3600000.0;
+  e["grid_export_kwh"] = ge / 3600000.0;
+  e["charge_kwh"] = ch / 3600000.0;
+  e["discharge_kwh"] = di / 3600000.0;
+  e["home_kwh"] = ho / 3600000.0;
+  String out;
+  serializeJson(d, out);
+  sendJson(200, out);
+}
+
+static void h_report() {
+  addCors();
+  int n = g_server->hasArg("days") ? g_server->arg("days").toInt() : 30;
+  if (n < 1) n = 1;
+  if (n > 366) n = 366;
+  JsonDocument d;
+  d["ok"] = true;
+  JsonArray devs = d["devices"].to<JsonArray>();
+  for (JsonObject dv : g_cfg["devices"].as<JsonArray>()) {
+    JsonObject o = devs.add<JsonObject>();
+    o["id"] = dv["id"] | "";
+    o["label"] = dv["label"] | "";
+  }
+  d["intervalMs"] = g_cfg["regulation"]["intervalMs"] | 4500;
+  JsonArray days = d["days"].to<JsonArray>();
+  double tpv = 0, tgi = 0, tge = 0, tch = 0, tdi = 0, tho = 0;
+  int start = g_dayCount - n;
+  if (start < 0) start = 0;
+  for (int i = start; i < g_dayCount; i++) {
+    DayStat& x = g_days[i];
+    if (x.secs < 1) continue;
+    double pv = x.sumPv / 3600000.0, gi = x.sumGi / 3600000.0, ge = x.sumGe / 3600000.0;
+    double ch = x.sumChg / 3600000.0, di = x.sumDis / 3600000.0, ho = x.sumHome / 3600000.0;
+    tpv += pv; tgi += gi; tge += ge; tch += ch; tdi += di; tho += ho;
+    JsonObject o = days.add<JsonObject>();
+    o["date"] = x.date;
+    o["pv_kwh"] = pv; o["grid_import_kwh"] = gi; o["grid_export_kwh"] = ge;
+    o["charge_kwh"] = ch; o["discharge_kwh"] = di; o["home_kwh"] = ho;
+    o["soc_min"] = nullptr; o["soc_max"] = nullptr;
+    if (ho > 0) o["autarky_pct"] = (1.0 - gi / ho) * 100.0;
+    else o["autarky_pct"] = nullptr;
+    o["samples"] = (int)x.secs;
+    o["regel_im_band_pct"] = nullptr; o["regel_median_abw_w"] = nullptr; o["regel_versatz_w"] = nullptr;
+  }
+  d["hourly"].to<JsonArray>();
+  JsonObject tot = d["totals"].to<JsonObject>();
+  tot["pv_kwh"] = tpv; tot["grid_import_kwh"] = tgi; tot["grid_export_kwh"] = tge;
+  tot["charge_kwh"] = tch; tot["discharge_kwh"] = tdi; tot["home_kwh"] = tho;
+  if (tho > 0) tot["autarky_pct"] = (1.0 - tgi / tho) * 100.0;
+  else tot["autarky_pct"] = nullptr;
+  String out;
+  serializeJson(d, out);
+  sendJson(200, out);
+}
+
+static void h_timeline() {
+  addCors();
+  JsonDocument d;
+  d["ok"] = true;
+  d["segments"].to<JsonArray>();
+  d["location"] = nullptr;
+  d["sun"] = nullptr;
+  String out;
+  serializeJson(d, out);
+  sendJson(200, out);
+}
+
+static void h_testgrid() {
+  addCors();
+  readGrid();
+  JsonDocument d;
+  d["ok"] = g_gridOnline;
+  d["power"] = g_gridPower;
+  if (!g_gridOnline) d["error"] = "Netzmessung nicht erreichbar";
+  String out;
+  serializeJson(d, out);
+  sendJson(200, out);
+}
+
+static void h_testdevice() {
+  addCors();
+  String body = g_server->arg("plain");
+  JsonDocument in;
+  if (deserializeJson(in, body)) {
+    sendJson(400, "{\"ok\":false,\"error\":\"JSON unlesbar\"}");
+    return;
+  }
+  String ip = in["ip"] | "";
+  String rep;
+  JsonDocument d;
+  d["ok"] = false;
+  if (ip.length() && httpGet("http://" + ip + "/properties/report", rep)) {
+    JsonDocument r;
+    if (!deserializeJson(r, rep)) {
+      JsonObject p = r["properties"].is<JsonObject>() ? r["properties"].as<JsonObject>() : r.as<JsonObject>();
+      d["ok"] = true;
+      JsonObject dv = d["device"].to<JsonObject>();
+      dv["serial"] = r["sn"] | (p["sn"] | "");
+      dv["soc"] = jnum(p["electricLevel"], 0);
+      dv["acMode"] = jnum(p["acMode"], -1);
+    } else {
+      d["error"] = "Antwort unlesbar";
+    }
+  } else {
+    d["error"] = "Gerät nicht erreichbar";
+  }
+  String out;
+  serializeJson(d, out);
+  sendJson(200, out);
+}
+
+static void h_dryrun() {
+  addCors();
+  String body = g_server->arg("plain");
+  JsonDocument in;
+  if (deserializeJson(in, body)) {
+    sendJson(400, "{\"ok\":false,\"error\":\"JSON unlesbar\"}");
+    return;
+  }
+  bool val = in["value"] | false;
+  g_cfg["dryRun"] = val;
+  File f = LittleFS.open("/config.json", "w");
+  if (f) { serializeJsonPretty(g_cfg, f); f.close(); }
+  JsonDocument d;
+  d["ok"] = true;
+  d["dryRun"] = val;
+  String out;
+  serializeJson(d, out);
+  sendJson(200, out);
+}
+
+static void h_app_restart() {
+  addCors();
+  sendJson(200, "{\"ok\":true}");
+  g_restartAt = millis() + 300;
+}
+
+static void h_cloud() {
+  addCors();
+  sendJson(200, "{\"ok\":false,\"error\":\"Cloud-Import auf dem ESP nicht verfügbar\"}");
+}
+
+static void h_update() {
+  addCors();
+  JsonDocument d;
+  d["ok"] = true;
+  JsonObject loc = d["local"].to<JsonObject>();
+  loc["version"] = ZO_VERSION;
+  loc["commit"] = nullptr;
+  loc["date"] = nullptr;
+  d["remote"] = nullptr;
+  d["updateAvailable"] = false;
+  d["repo"] = "https://github.com/3IUN/zendure-one";
+  String out;
+  serializeJson(d, out);
+  sendJson(200, out);
+}
+
+// ---------------------------------------------------------------- statische Dateien (LittleFS)
+static String mimeFor(const String& path) {
+  if (path.endsWith(".html")) return "text/html; charset=utf-8";
+  if (path.endsWith(".js")) return "text/javascript; charset=utf-8";
+  if (path.endsWith(".css")) return "text/css; charset=utf-8";
+  if (path.endsWith(".json")) return "application/json; charset=utf-8";
+  if (path.endsWith(".svg")) return "image/svg+xml";
+  if (path.endsWith(".png")) return "image/png";
+  if (path.endsWith(".ico")) return "image/x-icon";
+  if (path.endsWith(".mp4")) return "video/mp4";
+  if (path.endsWith(".woff2")) return "font/woff2";
+  return "application/octet-stream";
+}
+
+static void h_notFound() {
+  addCors();
+  String path = g_server->uri();
+  if (path.startsWith("/api/")) {
+    sendJson(404, "{\"ok\":false,\"error\":\"not found\"}");
+    return;
+  }
+  if (g_server->method() != HTTP_GET && g_server->method() != HTTP_HEAD) {
+    g_server->send(405, "text/plain", "method not allowed");
+    return;
+  }
+  if (path == "/") path = "/index.html";
+  if (path.indexOf("..") >= 0 || !LittleFS.exists(path)) {
+    g_server->send(404, "text/plain", "not found");
+    return;
+  }
+  File f = LittleFS.open(path, "r");
+  if (!f) {
+    g_server->send(404, "text/plain", "not found");
+    return;
+  }
+  g_server->sendHeader("Cache-Control", "no-store");
+  g_server->streamFile(f, mimeFor(path));
+  f.close();
+}
+
 // ---------------------------------------------------------------- Setup
 static void startWifi() {
   WiFi.mode(WIFI_STA);
@@ -532,7 +946,10 @@ void setup() {
   if (!LittleFS.begin(true)) {
     Serial.println("LittleFS Mount fehlgeschlagen");
   }
+  setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+  tzset();
   loadConfig();
+  loadStats();
   g_cfgMasked = maskedConfig();
   logLine("Config geladen, Geräte: " + String(g_cfg["devices"].as<JsonArray>().size()));
 
@@ -545,6 +962,16 @@ void setup() {
   g_server->on("/api/state", h_state);
   g_server->on("/api/config", h_config);
   g_server->on("/api/log", h_log);
+  g_server->on("/api/stats", h_stats);
+  g_server->on("/api/report", h_report);
+  g_server->on("/api/schedule/timeline", h_timeline);
+  g_server->on("/api/test/grid", h_testgrid);
+  g_server->on("/api/test/device", h_testdevice);
+  g_server->on("/api/actions/dryrun", h_dryrun);
+  g_server->on("/api/app/restart", h_app_restart);
+  g_server->on("/api/cloud/devices", h_cloud);
+  g_server->on("/api/update", h_update);
+  g_server->onNotFound(h_notFound);
   g_server->begin();
   logLine("HTTP-Server läuft auf Port 80");
   logLine(WiFi.status() == WL_CONNECTED ? (String("WLAN verbunden: ") + WiFi.localIP().toString()) : String("WLAN nicht verbunden"));

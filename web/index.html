@@ -382,14 +382,26 @@ async function toggleKiosk(){
 
 function connect(){
   const usePoll = location.search.includes('poll=1');
-  if (!usePoll && typeof EventSource !== 'undefined'){
-    const es = new EventSource('/api/events');
-    es.onmessage = (ev) => { try { render(JSON.parse(ev.data)); } catch(e){} };
-    es.onerror = () => { /* EventSource reconnectet selbst */ };
-  } else {
+  function startPolling(){
     const tick = async () => { try { render(await (await fetch('/api/state')).json()); } catch(e){} };
     tick();
     setInterval(tick, 2000);
+  }
+  if (!usePoll && typeof EventSource !== 'undefined'){
+    const es = new EventSource('/api/events');
+    let errs = 0, polling = false, gotMsg = false;
+    const fallback = () => { if (polling) return; polling = true; try { es.close(); } catch(e){} startPolling(); };
+    es.onopen = () => { errs = 0; };
+    es.onmessage = (ev) => { gotMsg = true; errs = 0; try { render(JSON.parse(ev.data)); } catch(e){} };
+    es.onerror = () => {
+      if (polling) return;
+      errs++;
+      if (errs >= 2 || es.readyState === 2) fallback();
+    };
+    // Endpunkte ohne SSE (z. B. ESP32) antworten mit 404 → nach 3 s auf Polling umschalten
+    setTimeout(() => { if (!gotMsg && !polling) fallback(); }, 3000);
+  } else {
+    startPolling();
   }
 }
 
