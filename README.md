@@ -36,3 +36,5 @@ LICENSE          MIT
 ## Lizenz
 
 MIT — siehe [LICENSE](LICENSE).
+
+_Release 0.2.0: Pi/Linux + ESP32-S3, Bericht mit Kalender, lokaler MQTT-Broker auf dem ESP._
