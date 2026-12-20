@@ -514,7 +514,14 @@ async function doUpdate() {
     if (!r.ok || !j.ok) throw new Error(j.error || ('Fehler ' + r.status));
     if (j.changed) {
       btn.textContent = 'Neustart …';
-      setTimeout(() => location.reload(), 5000);
+      const started = Date.now();
+      const ping = setInterval(async () => {
+        try {
+          const h = await fetch('/api/health', { cache: 'no-store' });
+          if (h.ok && Date.now() - started > 4000) { clearInterval(ping); location.reload(); }
+        } catch (e) { /* Gerät startet noch */ }
+      }, 2000);
+      setTimeout(() => { clearInterval(ping); location.reload(); }, 45000);
     } else {
       btn.textContent = 'aktuell';
       setTimeout(() => loadUpdate(true), 1500);
