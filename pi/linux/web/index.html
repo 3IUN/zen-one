@@ -798,13 +798,23 @@ function drawRegel(days) {
   svg.innerHTML = out;
 }
 
+let TABLE_DAYS = [];
+let TABLE_OPEN = false;
 function drawTable(days) {
+  TABLE_DAYS = days || [];
+  renderDayTable();
+}
+function renderDayTable() {
+  const days = TABLE_DAYS;
   const tb = document.querySelector('#dayTable tbody');
   const note = document.getElementById('zoTableNote');
+  const tbl = document.getElementById('dayTable');
+  let tog = document.getElementById('zoTableToggle');
   if (!days.length) {
     tb.innerHTML = '';
     document.getElementById('emptyMsg').style.display = 'block';
     if (note) note.remove();
+    if (tog) tog.remove();
     return;
   }
   document.getElementById('emptyMsg').style.display = 'none';
@@ -817,14 +827,15 @@ function drawTable(days) {
       n.id = 'zoTableNote';
       n.className = 'msg muted';
       n.style.cssText = 'margin-top:8px';
-      const tbl = document.getElementById('dayTable');
       if (tbl) tbl.insertAdjacentElement('afterend', n);
     }
     n.textContent = 'Tabelle: neueste 250 von ' + days.length + ' Tagen – die Diagramme zeigen den ganzen Zeitraum.';
   } else if (note) {
     note.remove();
   }
-  tb.innerHTML = shown.slice().reverse().map(d => `
+  const newestFirst = shown.slice().reverse();
+  const visible = TABLE_OPEN ? newestFirst : newestFirst.slice(0, 5);
+  tb.innerHTML = visible.map(d => `
     <tr>
       <td>${esc(d.date.slice(8, 10) + '.' + d.date.slice(5, 7) + '.')}</td>
       <td>${fmtR(d.pv_kwh, 2)}</td>
@@ -838,6 +849,20 @@ function drawTable(days) {
       <td>${d.regel_median_abw_w === null || d.regel_median_abw_w === undefined ? '—' : fmtR(d.regel_median_abw_w, 0) + ' W'}</td>
       <td>${d.soc_min === null ? '—' : Math.round(d.soc_min) + '–' + Math.round(d.soc_max) + ' %'}</td>
     </tr>`).join('');
+  if (shown.length > 5) {
+    if (!tog) {
+      tog = document.createElement('button');
+      tog.id = 'zoTableToggle';
+      tog.type = 'button';
+      tog.className = 'dlbtn';
+      tog.style.cssText = 'margin-top:8px';
+      tog.addEventListener('click', () => { TABLE_OPEN = !TABLE_OPEN; renderDayTable(); });
+      if (tbl) tbl.insertAdjacentElement('afterend', tog);
+    }
+    tog.textContent = TABLE_OPEN ? '▴ Weniger anzeigen' : '▾ Alle ' + shown.length + ' Tage anzeigen';
+  } else if (tog) {
+    tog.remove();
+  }
 }
 
 // Bericht ein-/ausklappen, Zustand merken
