@@ -3069,8 +3069,18 @@ static void brkInit() {
   logLine("MQTT-Broker gestartet (Port " + String(port) + ", max " + String(BRK_MAX_CLIENTS) + " Clients)");
 }
 
+static void brkStop() {
+  for (int i = 0; i < BRK_MAX_CLIENTS; i++) if (g_brk[i].used) brkClose(g_brk[i]);
+  if (g_brkSrv) {
+    g_brkSrv->end();
+    delete g_brkSrv;
+    g_brkSrv = nullptr;
+    logLine("MQTT-Broker gestoppt");
+  }
+}
+
 static void brokerTick() {
-  if (!brkEnabled()) return;
+  if (!brkEnabled()) { if (g_brkSrv) brkStop(); return; }
   if (WiFi.status() != WL_CONNECTED) return;
   if (!g_brkSrv) brkInit();
 
