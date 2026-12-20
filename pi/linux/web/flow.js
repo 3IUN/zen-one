@@ -588,7 +588,7 @@ class ZoFlow extends HTMLElement {
   _applyWeather(wx) {
     // Demo-Schleife (?wxloop=1): alle 20 s der nächste Wetter-Effekt
     if (!this._wxLoop && typeof location !== 'undefined') {
-      try { this._wxLoop = new URLSearchParams(location.search).has('wxloop'); } catch (e) { this._wxLoop = false; }
+      try { this._wxLoop = /wxloop/i.test(location.href); } catch (e) { this._wxLoop = false; }
       this._wxIdx = 0;
     }
     if (this._wxLoop) {
