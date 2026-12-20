@@ -136,6 +136,11 @@ export class Stats {
       home_kwh REAL, soc_min REAL, soc_max REAL, autarky_pct REAL, samples INTEGER,
       regel_im_band_pct REAL, regel_median_abw_w REAL, regel_versatz_w REAL
     )`);
+    // Migration: Zyklusdauer-Spalten im Tagesarchiv nachrüsten
+    const dc = this.db.prepare("PRAGMA table_info(daily_summary)").all() as Array<{ name?: string }>;
+    if (!dc.some((c) => c.name === "zyklus_avg_ms")) this.db.exec("ALTER TABLE daily_summary ADD COLUMN zyklus_avg_ms REAL");
+    if (!dc.some((c) => c.name === "zyklus_max_ms")) this.db.exec("ALTER TABLE daily_summary ADD COLUMN zyklus_max_ms REAL");
+    if (!dc.some((c) => c.name === "zyklus_n")) this.db.exec("ALTER TABLE daily_summary ADD COLUMN zyklus_n INTEGER");
   }
 
   add(s: SampleInput): void {
@@ -308,6 +313,9 @@ export class Stats {
         regel_im_band_pct: r.regel_im_band_pct === null || r.regel_im_band_pct === undefined ? null : Number(r.regel_im_band_pct),
         regel_median_abw_w: r.regel_median_abw_w === null || r.regel_median_abw_w === undefined ? null : Number(r.regel_median_abw_w),
         regel_versatz_w: r.regel_versatz_w === null || r.regel_versatz_w === undefined ? null : Number(r.regel_versatz_w),
+        zyklus_avg_ms: r.zyklus_avg_ms === null || r.zyklus_avg_ms === undefined ? null : Number(r.zyklus_avg_ms),
+        zyklus_max_ms: r.zyklus_max_ms === null || r.zyklus_max_ms === undefined ? null : Number(r.zyklus_max_ms),
+        zyklus_n: Number(r.zyklus_n ?? 0),
       });
     }
 
@@ -442,11 +450,15 @@ export class Stats {
       const dsum = this.daily(from, to).find((x) => x.date === date);
       if (!dsum) continue;
       const rg = this.regelguete(from, to).find((x) => x.date === date);
+      const cy = this.db
+        .prepare("SELECT COUNT(*) AS n, AVG(cycle_ms) AS avg, MAX(cycle_ms) AS max FROM samples WHERE ts >= ? AND ts < ? AND cycle_ms IS NOT NULL")
+        .get(from, to) as { n?: number; avg?: number | null; max?: number | null };
       this.db
         .prepare(
           `INSERT OR REPLACE INTO daily_summary(date, pv_kwh, grid_import_kwh, grid_export_kwh, charge_kwh, discharge_kwh,
-             home_kwh, soc_min, soc_max, autarky_pct, samples, regel_im_band_pct, regel_median_abw_w, regel_versatz_w)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             home_kwh, soc_min, soc_max, autarky_pct, samples, regel_im_band_pct, regel_median_abw_w, regel_versatz_w,
+             zyklus_avg_ms, zyklus_max_ms, zyklus_n)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           date,
@@ -463,6 +475,9 @@ export class Stats {
           rg?.in_band_pct ?? null,
           rg?.median_abw_w ?? null,
           rg?.versatz_w ?? null,
+          cy?.avg ?? null,
+          cy?.max ?? null,
+          Number(cy?.n ?? 0),
         );
       archived++;
     }

@@ -1381,15 +1381,16 @@ export class Regulator {
     const extras = this.stats.reportExtras(from, to);
     for (const d of dd) {
       const r = rg.get(d.date);
-      d.regel_im_band_pct = r ? r.in_band_pct : null;
-      d.regel_median_abw_w = r ? r.median_abw_w : null;
-      d.regel_versatz_w = r ? r.versatz_w : null;
+      // frische Rohdaten haben Vorrang; sonst die im Tagesarchiv gespeicherten Werte behalten
+      d.regel_im_band_pct = r ? r.in_band_pct : (d.regel_im_band_pct ?? null);
+      d.regel_median_abw_w = r ? r.median_abw_w : (d.regel_median_abw_w ?? null);
+      d.regel_versatz_w = r ? r.versatz_w : (d.regel_versatz_w ?? null);
       d.stellbefehle = extras.writes[d.date] ?? {};
       d.stoerungen = extras.events[d.date] ?? { nicht_erreichbar: 0, takt_uebersprungen: 0, watchdog: 0 };
       const c = extras.cycles[d.date];
-      d.zyklus_avg_ms = c ? Math.round(c.avg_ms) : null;
-      d.zyklus_max_ms = c ? Math.round(c.max_ms) : null;
-      d.zyklus_n = c ? c.n : 0;
+      d.zyklus_avg_ms = c ? Math.round(c.avg_ms) : (d.zyklus_avg_ms ?? null);
+      d.zyklus_max_ms = c ? Math.round(c.max_ms) : (d.zyklus_max_ms ?? null);
+      d.zyklus_n = c ? c.n : (d.zyklus_n ?? 0);
     }
     const totals = { pv_kwh: 0, grid_import_kwh: 0, grid_export_kwh: 0, charge_kwh: 0, discharge_kwh: 0, home_kwh: 0 };
     for (const d of dd) {
