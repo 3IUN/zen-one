@@ -294,8 +294,10 @@
       <label>Pack-Resetspannung (V) <input type="number" id="wd-resetvolt" step="0.01"></label>
       <label>Pack-Temp-Warnung ab (°C) <input type="number" id="wd-tempwarn" step="0.5"></label>
       <label>Pack-Temp-Reset unter (°C) <input type="number" id="wd-temprest" step="0.5"></label>
-      <label class="chk"><input type="checkbox" id="wd-daily"> Tagesübersicht senden</label>
+      <label class="chk"><input type="checkbox" id="wd-daily"> Morgenbericht senden</label>
       <label>Uhrzeit (HH:MM) <input type="text" id="wd-time" placeholder="08:00"></label>
+      <label class="chk"><input type="checkbox" id="wd-evening"> Abendbericht bei PV 0</label>
+      <label>PV-0-Dauer bis Abendbericht (Min) <input type="number" id="wd-eveningmin" min="5" step="5"></label>
     </div>
     <p class="sub">Prüft alle &bdquo;Intervall&ldquo; Sekunden: Gerät offline (Meldung nach Minuten), Pack-Spannung, Pack-Temperatur, &bdquo;voll&ldquo; (einmal ab Voll-Schwelle, neu bewaffnet unter Voll-Reset), Heizung an.</p>
   </section>
@@ -558,6 +560,8 @@ function renderAll(){
   $('wd-resetvolt').value = wd.packResetVolt ?? 3.1;
   $('wd-daily').checked = wd.dailySummary !== false;
   $('wd-time').value = wd.dailySummaryTime || '08:00';
+  $('wd-evening').checked = wd.eveningReport !== false;
+  $('wd-eveningmin').value = wd.eveningPvZeroMin ?? 30;
 
   applyMode();
 }
@@ -791,6 +795,8 @@ function collectForm(){
     tempReset: num($('wd-temprest').value, 30),
     dailySummary: $('wd-daily').checked,
     dailySummaryTime: $('wd-time').value.trim() || '08:00',
+    eveningReport: $('wd-evening').checked,
+    eveningPvZeroMin: num($('wd-eveningmin').value, 30),
   };
 
   CFG = c;

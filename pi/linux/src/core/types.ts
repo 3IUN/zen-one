@@ -178,8 +178,13 @@ export interface WatchdogConfig {
   tempWarn: number;
   /** Reset der Temperaturwarnung unter °C */
   tempReset: number;
+  /** Morgenbericht (SOC/Temp/Spannung, Entladung seit Sonnenuntergang, PV-Prognose, Tageswerte gestern) */
   dailySummary: boolean;
   dailySummaryTime: string; // "HH:MM"
+  /** Abendbericht, sobald PV eine Weile 0 W liefert */
+  eveningReport: boolean;
+  /** Dauer PV 0 W bis zum Abendbericht (Minuten) */
+  eveningPvZeroMin: number;
 }
 
 export interface AppConfig {

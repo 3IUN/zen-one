@@ -70,6 +70,8 @@ export const DEFAULT_WATCHDOG: WatchdogConfig = {
   tempReset: 30,
   dailySummary: true,
   dailySummaryTime: "08:00",
+  eveningReport: true,
+  eveningPvZeroMin: 30,
 };
 
 export const DEFAULT_CALIB: CalibConfig = { enabled: false, start: "01:00", sun: false, serial: false, devices: [] };
@@ -274,6 +276,8 @@ function normalizeWatchdog(raw: unknown): WatchdogConfig {
     tempReset,
     dailySummary: r.dailySummary !== false,
     dailySummaryTime: String(r.dailySummaryTime ?? d.dailySummaryTime),
+    eveningReport: r.eveningReport !== false,
+    eveningPvZeroMin: Math.max(5, num(r.eveningPvZeroMin, d.eveningPvZeroMin)),
   };
 }
 

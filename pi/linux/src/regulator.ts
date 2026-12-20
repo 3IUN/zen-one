@@ -211,6 +211,8 @@ export class Regulator {
   private fullRelease = new Map<number, { cnt: number }>();
   private lastSetpointForSample: number | null = null;
   private lastMaintainAt = 0;
+  /** Beginn der aktuellen PV-0-Phase (ms) für den Abendbericht */
+  private pvZeroSince = 0;
   private forecast: ForecastData | null = null;
   private forecastAt = 0;
   private forecastErr: string | null = null;
@@ -264,6 +266,7 @@ export class Regulator {
     this.vollSent.clear();
     this.heatSent.clear();
     this.lastWatchAt = 0;
+    this.pvZeroSince = 0;
     this.lastWindowId = null;
     this.schedKey = null;
     this.charging.clear();
@@ -568,6 +571,7 @@ export class Regulator {
 
     const now = new Date();
     this.watchDevices(now);
+    this.maybeEveningReport(now);
     await this.maybeRefreshForecast(now);
     await this.maybeRefreshWeather(now);
 
@@ -1290,31 +1294,135 @@ export class Regulator {
     if (now.getHours() * 60 + now.getMinutes() < hm) return;
     const today = dateStr(now);
     if (this.stateStore?.data.lastSummaryDate === today) return;
-    const text = this.buildSummary(now);
+    const text = this.buildMorningReport(now);
     this.notifier.send(text);
     if (this.stateStore) {
       this.stateStore.data.lastSummaryDate = today;
       this.stateStore.save();
     }
-    this.log("Tagesübersicht gesendet");
+    this.log("Morgenbericht gesendet");
   }
 
-  private buildSummary(now: Date): string {
+  /** Batterie-Kurzstatus (SOC, Pack-Temperatur, Zellspannung) über alle erreichbaren Geräte. */
+  private batteryLine(): string | null {
+    const devs = this.st.devices.filter((d) => d.available);
+    if (!devs.length) return null;
+    const soc = Math.round(devs.reduce((a, d) => a + d.soc, 0) / devs.length);
+    let tmin: number | null = null;
+    let tmax: number | null = null;
+    let vmin: number | null = null;
+    let vmax: number | null = null;
+    for (const d of devs) {
+      for (const pk of d.packs) {
+        if (pk.temp !== null) {
+          tmin = tmin === null ? pk.temp : Math.min(tmin, pk.temp);
+          tmax = tmax === null ? pk.temp : Math.max(tmax, pk.temp);
+        }
+        if (pk.minVolt !== null) vmin = vmin === null ? pk.minVolt : Math.min(vmin, pk.minVolt);
+        if (pk.maxVolt !== null) vmax = vmax === null ? pk.maxVolt : Math.max(vmax, pk.maxVolt);
+      }
+    }
+    const f1 = (v: number) => v.toFixed(1).replace(".", ",");
+    const f2 = (v: number) => v.toFixed(2).replace(".", ",");
+    const parts = [`🔋 SOC ${soc} %`];
+    if (tmin !== null && tmax !== null) parts.push(tmin === tmax ? `Temp ${f1(tmin)} °C` : `Temp ${f1(tmin)}–${f1(tmax)} °C`);
+    if (vmin !== null && vmax !== null) parts.push(vmin === vmax ? `Spannung ${f2(vmin)} V` : `Spannung ${f2(vmin)}–${f2(vmax)} V`);
+    return parts.join(" · ");
+  }
+
+  private fmtKwh(v: number): string {
+    return v.toFixed(2).replace(".", ",");
+  }
+
+  private buildMorningReport(now: Date): string {
     const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0);
     const from = Math.floor(y.getTime() / 1000);
     const to = from + 86400;
     const p2 = (n: number) => String(n).padStart(2, "0");
     const dateLabel = `${p2(y.getDate())}.${p2(y.getMonth() + 1)}.`;
+    const todayLabel = `${p2(now.getDate())}.${p2(now.getMonth() + 1)}.`;
+    const lines = [`🌅 Morgenbericht ${todayLabel}`];
+    const bat = this.batteryLine();
+    if (bat) lines.push(bat);
+
+    // Entladung seit Sonnenuntergang (gestern) bis jetzt
+    if (this.stats) {
+      const st = sunTimes(y, this.cfg.location);
+      const yStart = Math.floor(y.getTime() / 1000);
+      const sunsetSec = st ? yStart + st.sunset * 60 : yStart + 18 * 3600;
+      const toSec = Math.floor(now.getTime() / 1000);
+      if (sunsetSec < toSec) {
+        const e = this.stats.energy(sunsetSec, toSec);
+        lines.push(`🌙 entladen seit Sonnenuntergang: ${this.fmtKwh(e.discharge_kwh)} kWh`);
+      }
+    }
+    // PV-Prognose für heute
+    const f = this.forecast;
+    if (f && f.today_kwh !== null && f.today_kwh !== undefined) {
+      lines.push(`☀️ PV-Prognose heute: ${this.fmtKwh(f.today_kwh)} kWh`);
+    }
+    // Tageswerte von gestern
     const e = this.stats?.energy(from, to);
-    if (!e) return `📊 Tagesübersicht ${dateLabel}\n(keine Statistikdaten)`;
-    const fmt = (v: number) => v.toFixed(2).replace(".", ",");
-    return [
-      `📊 Tagesübersicht ${dateLabel}`,
-      `☀️ Solar: ${fmt(e.pv_kwh)} kWh`,
-      `🔋 geladen ${fmt(e.charge_kwh)} kWh · entladen ${fmt(e.discharge_kwh)} kWh`,
-      `🏠 Haus: ${fmt(e.home_kwh)} kWh`,
-      `⚡ Netz: Bezug ${fmt(e.grid_import_kwh)} kWh · Einspeisung ${fmt(e.grid_export_kwh)} kWh`,
-    ].join("\n");
+    if (e) {
+      lines.push(`📊 ${dateLabel} Solar ${this.fmtKwh(e.pv_kwh)} kWh · Haus ${this.fmtKwh(e.home_kwh)} kWh`);
+      lines.push(`🔋 geladen ${this.fmtKwh(e.charge_kwh)} kWh · entladen ${this.fmtKwh(e.discharge_kwh)} kWh`);
+      lines.push(`⚡ Netz: Bezug ${this.fmtKwh(e.grid_import_kwh)} kWh · Einspeisung ${this.fmtKwh(e.grid_export_kwh)} kWh`);
+    }
+    return lines.join("\n");
+  }
+
+  /** Abendbericht: nach `eveningPvZeroMin` Minuten mit PV 0 W (einmal je Tag, ab Mittag). */
+  private maybeEveningReport(now: Date): void {
+    const w = this.cfg.watchdog;
+    if (!w || w.eveningReport === false) return;
+    if (!this.notifier.configured()) return;
+    const today = dateStr(now);
+    if (this.stateStore?.data.lastEveningDate === today) return;
+    if (now.getHours() < 12) {
+      this.pvZeroSince = 0;
+      return;
+    }
+    const avail = this.st.devices.filter((d) => d.available);
+    if (!avail.length) return; // ohne Gerätedaten keine Entscheidung
+    const pv = avail.reduce((a, d) => a + devicePv(d), 0);
+    if (pv > 5) {
+      this.pvZeroSince = 0;
+      return;
+    }
+    if (this.pvZeroSince === 0) {
+      this.pvZeroSince = now.getTime();
+      return;
+    }
+    const needMs = Math.max(5, w.eveningPvZeroMin || 30) * 60000;
+    if (now.getTime() - this.pvZeroSince < needMs) return;
+    const text = this.buildEveningReport(now);
+    this.notifier.send(text);
+    if (this.stateStore) {
+      this.stateStore.data.lastEveningDate = today;
+      this.stateStore.save();
+    }
+    this.log(`Abendbericht gesendet (PV ${Math.round(needMs / 60000)} min 0 W)`);
+  }
+
+  private buildEveningReport(now: Date): string {
+    const p2 = (n: number) => String(n).padStart(2, "0");
+    const todayLabel = `${p2(now.getDate())}.${p2(now.getMonth() + 1)}.`;
+    const dayStart = Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0).getTime() / 1000);
+    const to = Math.floor(now.getTime() / 1000);
+    const e = this.stats?.energy(dayStart, to);
+    const lines = [`🌇 Abendbericht ${todayLabel}`];
+    const bat = this.batteryLine();
+    if (bat) lines.push(bat);
+    if (e) {
+      lines.push(`☀️ Solar ${this.fmtKwh(e.pv_kwh)} kWh · 🏠 Haus ${this.fmtKwh(e.home_kwh)} kWh`);
+      lines.push(`🔋 geladen ${this.fmtKwh(e.charge_kwh)} kWh · entladen ${this.fmtKwh(e.discharge_kwh)} kWh`);
+      lines.push(`⚡ Netz: Bezug ${this.fmtKwh(e.grid_import_kwh)} kWh · Einspeisung ${this.fmtKwh(e.grid_export_kwh)} kWh`);
+    }
+    const f = this.forecast;
+    if (f && f.tomorrow_kwh !== null && f.tomorrow_kwh !== undefined) {
+      lines.push(`☀️ PV-Prognose morgen: ${this.fmtKwh(f.tomorrow_kwh)} kWh`);
+    }
+    return lines.join("\n");
   }
 
   /** Geräte-Write: HTTP-zenSDK oder MQTT-Broker (je nach transport der Config). */

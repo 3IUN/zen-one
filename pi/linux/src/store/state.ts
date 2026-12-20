@@ -6,6 +6,8 @@ export interface PersistentState {
   lastFull: Record<string, string>;
   /** Datum der zuletzt gesendeten Tagesübersicht */
   lastSummaryDate: string | null;
+  /** Datum des zuletzt gesendeten Abendberichts (PV 0 W) */
+  lastEveningDate?: string | null;
   /** Bereits gemeldete schwache Packs (Schlüssel: deviceId:packSn) */
   packLow: Record<string, boolean>;
   /** Zuletzt erfolgreich geholte PV-Prognose (überlebt Neustarts / 429er) */
@@ -15,7 +17,7 @@ export interface PersistentState {
 }
 
 export function defaultPersistentState(): PersistentState {
-  return { lastFull: {}, lastSummaryDate: null, packLow: {}, cold: {} };
+  return { lastFull: {}, lastSummaryDate: null, lastEveningDate: null, packLow: {}, cold: {} };
 }
 
 /** Kleiner JSON-Zustandsspeicher (data/state.json), atomar geschrieben. */
@@ -36,6 +38,7 @@ export class StateStore {
     this.data = {
       lastFull: loaded.lastFull && typeof loaded.lastFull === "object" ? loaded.lastFull : {},
       lastSummaryDate: loaded.lastSummaryDate ?? null,
+      lastEveningDate: loaded.lastEveningDate ?? null,
       packLow: loaded.packLow && typeof loaded.packLow === "object" ? loaded.packLow : {},
       forecast: loaded.forecast ?? null,
       cold: loaded.cold && typeof loaded.cold === "object" ? loaded.cold : {},
