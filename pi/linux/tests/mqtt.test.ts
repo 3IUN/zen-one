@@ -294,9 +294,10 @@ test("Regulator: MQTT-Gerät liest/schreibt über die MQTT-Hooks", async () => {
   const reg = new Regulator(prepare(cfg), io);
   await reg.cycle();
   assert.ok(reads >= 1);
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0].acMode, 2);
-  assert.equal(writes[0].outputLimit, 500);
+  const ctrl = writes.filter((w) => "acMode" in w);
+  assert.equal(ctrl.length, 1);
+  assert.equal(ctrl[0].acMode, 2);
+  assert.equal(ctrl[0].outputLimit, 500);
   assert.equal(reg.getSnapshot().devices[0].available, true);
 });
 

@@ -593,7 +593,7 @@ function renderDevices(){
         <input type="hidden" data-f="sn" value="${esc(d.sn || '')}">
         <label>Label <input type="text" data-f="label" value="${esc(d.label)}"></label>
         ${mq ? '' : `<label>IP <input type="text" data-f="ip" value="${esc(d.ip)}"></label>`}
-        <label>min SOC % <input type="number" data-f="minSoc" value="${d.minSoc}"></label>
+        <label>min SOC % <input type="number" data-f="minSoc" min="5" max="95" step="1" value="${d.minSoc}"></label>
         <label>max SOC % <input type="number" data-f="maxSoc" value="${d.maxSoc}"></label>
         <label>max Entladen (W) <input type="number" data-f="maxOutput" value="${d.maxOutput}"></label>
         <label>max Laden (W) <input type="number" data-f="maxInputPower" value="${d.maxInputPower}"></label>
@@ -886,7 +886,7 @@ function removeWindow(i){
 function renderMinSocGrid(){
   const el = $('msGrid');
   const vals = (CFG.schedule && CFG.schedule.minSoc && CFG.schedule.minSoc.values) || Array(12).fill(15);
-  el.innerHTML = MONTHS.map((m, i) => `<label>${m} <input type="number" data-ms="${i}" min="10" max="95" value="${vals[i] ?? 15}"></label>`).join('');
+  el.innerHTML = MONTHS.map((m, i) => `<label>${m} <input type="number" data-ms="${i}" min="5" max="95" value="${vals[i] ?? 15}"></label>`).join('');
 }
 
 function renderCalibList(){
@@ -1189,7 +1189,7 @@ async function refreshModeBadge(){
   try {
     const st = await api('/api/state');
     const b = $('modeBadge');
-    b.textContent = st.dryRun ? 'DRYRUN' : 'SCHARF';
+    b.textContent = st.dryRun ? 'DRYRUN' : 'ON';
     b.className = 'badge ' + (st.dryRun ? 'dry' : 'live');
     $('btnDryToggle').textContent = st.dryRun ? 'dryRun ausschalten (scharf)' : 'dryRun einschalten';
   } catch(e){ /* egal */ }

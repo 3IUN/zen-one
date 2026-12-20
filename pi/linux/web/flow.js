@@ -389,9 +389,12 @@ class ZoFlow extends HTMLElement {
       gridNode.classList.remove('on');
       gridNode.querySelector('.tag').textContent = gridOk ? 'Inaktiv' : 'Offline';
     }
-    gridNode.querySelector('.sub').innerHTML = t
-      ? `<div class="sr"><span>Bezug</span><b>${fmtKwh(t.grid_import_kwh)} kWh</b></div><div class="sr"><span>Einspeisung</span><b>${fmtKwh(t.grid_export_kwh)} kWh</b></div>`
-      : '';
+    const soll = Math.round(Number(st.setpoint ?? 0));
+    gridNode.querySelector('.sub').innerHTML =
+      `<div class="sr"><span>Sollwert</span><b>${soll} W</b></div>` +
+      (t
+        ? `<div class="sr"><span>Bezug</span><b>${fmtKwh(t.grid_import_kwh)} kWh</b></div><div class="sr"><span>Einspeisung</span><b>${fmtKwh(t.grid_export_kwh)} kWh</b></div>`
+        : '');
 
     // Batterien
     (st.devices || []).forEach((d, i) => {

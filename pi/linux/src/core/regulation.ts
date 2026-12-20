@@ -37,7 +37,7 @@ export function prepare(raw: AppConfig): PreparedConfig {
   for (const d of cfg.devices) {
     if (typeof d.minSoc !== "number") d.minSoc = 10;
     if (typeof d.maxSoc !== "number") d.maxSoc = 100;
-    d.minSoc = Math.max(10, Math.min(100 - SOC_GAP, d.minSoc));
+    d.minSoc = Math.max(5, Math.min(100 - SOC_GAP, d.minSoc));
     d.maxSoc = Math.max(d.minSoc + SOC_GAP, Math.min(100, d.maxSoc));
     if (typeof d.inputLimit !== "number") d.inputLimit = 0;
     d.inputLimit = Math.max(0, Math.min(d.maxInputPower, d.inputLimit));

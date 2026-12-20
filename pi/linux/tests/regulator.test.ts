@@ -100,26 +100,30 @@ test("scharfer Zyklus: schreibt acMode 2 / outputLimit 500 und merkt sich das", 
   const reg = new Regulator(prepare(makeCfg(false)), io);
   await reg.cycle();
 
-  assert.equal(io.writes.length, 1);
-  assert.deepEqual(io.writes[0].props, { acMode: 2, outputLimit: 500, inputLimit: 0, smartMode: 1 });
-  assert.equal(io.writes[0].ip, "10.0.0.2");
-  assert.equal(io.writes[0].sn, "SN123");
+  const ctrl = () => io.writes.filter((w) => "acMode" in w.props);
+  assert.equal(ctrl().length, 1);
+  assert.deepEqual(io.writes.find((w) => "minSoc" in w.props)?.props, { minSoc: 100, socSet: 1000 });
+  assert.deepEqual(ctrl()[0].props, { acMode: 2, outputLimit: 500, inputLimit: 0, smartMode: 1 });
+  assert.equal(ctrl()[0].ip, "10.0.0.2");
+  assert.equal(ctrl()[0].sn, "SN123");
 
   const snap = reg.getSnapshot();
   assert.equal(snap.devices[0].acMode, 2);
   assert.equal(snap.devices[0].outputLimit, 500);
 
   // zweiter Zyklus mit fast gleichem Netzsaldo → Hysterese verhindert weiteren Write
+  const before = io.writes.length;
   await reg.cycle();
-  assert.equal(io.writes.length, 1);
+  assert.equal(io.writes.length, before);
 });
 
 test("Einspeisung: schreibt Laden (acMode 1, inputLimit 300)", async () => {
   const io = mockIo({ grid: -300 });
   const reg = new Regulator(prepare(makeCfg(false)), io);
   await reg.cycle();
-  assert.equal(io.writes.length, 1);
-  assert.deepEqual(io.writes[0].props, { acMode: 1, outputLimit: 0, inputLimit: 300, smartMode: 1 });
+  const ctrl = io.writes.filter((w) => "acMode" in w.props);
+  assert.equal(ctrl.length, 1);
+  assert.deepEqual(ctrl[0].props, { acMode: 1, outputLimit: 0, inputLimit: 300, smartMode: 1 });
   assert.equal(reg.getSnapshot().devices[0].outputLimit, -300);
 });
 

@@ -371,7 +371,7 @@ static void loadRegConfig() {
     rd.ip = d["ip"] | "";
     rd.minSoc = cfgInt(d["minSoc"], 10);
     rd.maxSoc = cfgInt(d["maxSoc"], 100);
-    if (rd.minSoc < 10) rd.minSoc = 10;
+    if (rd.minSoc < 5) rd.minSoc = 5;
     if (rd.minSoc > 95) rd.minSoc = 95;
     if (rd.maxSoc < rd.minSoc + 5) rd.maxSoc = rd.minSoc + 5;
     if (rd.maxSoc > 100) rd.maxSoc = 100;

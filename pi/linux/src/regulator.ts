@@ -213,6 +213,8 @@ export class Regulator {
   private lastMaintainAt = 0;
   /** Beginn der aktuellen PV-0-Phase (ms) für den Abendbericht */
   private pvZeroSince = 0;
+  /** Zuletzt ans Gerät gemeldete SOC-Grenzen (Schlüssel: "min:max") je Geräte-Index */
+  private socSync = new Map<number, string>();
   private forecast: ForecastData | null = null;
   private forecastAt = 0;
   private forecastErr: string | null = null;
@@ -267,6 +269,7 @@ export class Regulator {
     this.heatSent.clear();
     this.lastWatchAt = 0;
     this.pvZeroSince = 0;
+    this.socSync.clear();
     this.lastWindowId = null;
     this.schedKey = null;
     this.charging.clear();
@@ -587,6 +590,8 @@ export class Regulator {
       return;
     }
 
+    await this.syncSocLimits();
+
     // Auto-Kalibrierung (vor dem Zeitplan: laufende Kalibrierung hat Vorrang)
     await this.calibTick(now);
 
@@ -714,7 +719,7 @@ export class Regulator {
     const devices = cfg.devices.map((dc, i) => {
       const d = { ...dc };
       if (excluded.has(dc.id)) return d;
-      if (monthly !== null) d.minSoc = Math.max(10, Math.min(d.maxSoc - 5, monthly));
+      if (monthly !== null) d.minSoc = Math.max(5, Math.min(d.maxSoc - 5, monthly));
 
       // Laufende Kalibrierung: Gerät lädt manuell mit maxInputPower, alle Pläne halten sich raus.
       if (this.calibRun.has(i)) {
@@ -1179,6 +1184,31 @@ export class Regulator {
       setpoint: this.lastSetpointForSample ?? this.cfg.regulation.setpoint,
       cycleMs: cycleMs === null ? null : Math.max(1, Math.round(cycleMs)),
     });
+  }
+
+  /** minSoc/maxSoc ans Gerät schreiben (wie Referenz: minSoc*10, socSet*10) – einmal je Änderung. */
+  private async syncSocLimits(): Promise<void> {
+    const { cfg, st } = this;
+    for (let i = 0; i < cfg.devices.length; i++) {
+      const dc = cfg.devices[i];
+      const ds = st.devices[i];
+      if (!ds.available) continue;
+      const key = `${Math.round(dc.minSoc)}:${Math.round(dc.maxSoc)}`;
+      if (this.socSync.get(i) === key) continue;
+      const props = { minSoc: Math.round(dc.minSoc * 10), socSet: Math.round(dc.maxSoc * 10) };
+      if (cfg.dryRun) {
+        this.socSync.set(i, key);
+        this.log(`  ${dc.label}: [DRYRUN] wuerde SOC-Grenzen setzen (minSoc ${dc.minSoc} %, socSet ${dc.maxSoc} %)`);
+        continue;
+      }
+      try {
+        await this.writeDeviceProps(dc, ds, props);
+        this.socSync.set(i, key);
+        this.log(`${dc.label}: SOC-Grenzen gesetzt (minSoc ${dc.minSoc} %, socSet ${dc.maxSoc} %)`);
+      } catch (e) {
+        this.log(`${dc.label}: SOC-Grenzen setzen fehlgeschlagen (${msg(e)})`);
+      }
+    }
   }
 
   private watchDevices(now: Date): void {
