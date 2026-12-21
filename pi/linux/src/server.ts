@@ -342,10 +342,11 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       if (!Number.isInteger(index) || index < 0 || index >= regulator.cfg.devices.length) {
         return sendJson(res, 400, { ok: false, error: "Gerät nicht gefunden" });
       }
-      const patch: { dischargeAllowed?: boolean; reverse?: boolean; inputLimit?: number } = {};
+      const patch: { dischargeAllowed?: boolean; reverse?: boolean; inputLimit?: number; minSoc?: number } = {};
       if (typeof body?.dischargeAllowed === "boolean") patch.dischargeAllowed = body.dischargeAllowed;
       if (typeof body?.reverse === "boolean") patch.reverse = body.reverse;
       if (body?.inputLimit !== undefined) patch.inputLimit = Number(body.inputLimit);
+      if (body?.minSoc !== undefined) patch.minSoc = Number(body.minSoc);
       try {
         const control = await regulator.setDeviceControl(index, patch);
         saveConfig(regulator.cfg);

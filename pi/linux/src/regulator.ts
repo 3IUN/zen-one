@@ -346,7 +346,7 @@ export class Regulator {
   /** Schalter bzw. Ladegrenze eines Geräts ändern. */
   async setDeviceControl(
     index: number,
-    patch: { dischargeAllowed?: boolean; reverse?: boolean; inputLimit?: number },
+    patch: { dischargeAllowed?: boolean; reverse?: boolean; inputLimit?: number; minSoc?: number },
   ): Promise<{ dischargeAllowed: boolean; reverse: boolean; inputLimit: number; manualActive: boolean }> {
     const dc = this.cfg.devices[index];
     if (!dc) throw new Error("Gerät nicht gefunden");
@@ -364,6 +364,22 @@ export class Regulator {
       const n = Math.round(Number(patch.inputLimit));
       if (!Number.isFinite(n) || n < 0) throw new Error("inputLimit ungültig");
       dc.inputLimit = Math.min(Math.round(dc.maxInputPower || 2400), n);
+    }
+    if (patch.minSoc !== undefined) {
+      const n = Math.round(Number(patch.minSoc));
+      if (!Number.isFinite(n)) throw new Error("minSoc ungültig");
+      const maxAllowed = Math.min(80, Math.round((dc.maxSoc ?? 100) - 5));
+      const next = Math.max(5, Math.min(maxAllowed, n));
+      if (next !== dc.minSoc) {
+        dc.minSoc = next;
+        this.log(`${dc.label}: minSoc auf ${dc.minSoc} % gesetzt`);
+        // Sperrzeustand sofort neu bewerten (gleiche Regel wie bei Config-Änderung)
+        const ds = this.st.devices[index];
+        if (ds && ds.available) {
+          if (ds.socLimit === 2 || ds.soc <= dc.minSoc) ds.dischargeLocked = true;
+          else if (ds.soc >= dc.minSoc + dischargeResetMarginFor(dc, this.cfg)) ds.dischargeLocked = false;
+        }
+      }
     }
     const nowManual = this.isManualCharge(dc);
     const limit = Math.round(Number(dc.inputLimit) || 0);

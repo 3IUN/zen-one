@@ -161,6 +161,10 @@ dialog.det::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(2px)}
 .ctl-w{width:88px;font:inherit;font-size:.8em;font-variant-numeric:tabular-nums;padding:7px 9px;border-radius:10px;border:1px solid rgba(var(--ov),.16);background:rgba(0,0,0,.28);color:var(--txt)}
 .ctl-hint{font-size:.72em;color:rgb(var(--mut));line-height:1.45;margin:2px 0 6px}
 .ctl-msg{font-size:.74em;color:#ff8ba0;margin:4px 0 6px}
+.ctl-soc{display:flex;align-items:center;gap:10px;margin:6px 0 2px}
+.ctl-soc-l{font-size:.78em;color:rgb(var(--mut));min-width:44px}
+.ctl-soc-r{flex:1 1 auto;min-width:0;height:30px;accent-color:rgb(var(--bat))}
+.ctl-soc-v{font-size:.84em;font-weight:650;min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
 .dchart{width:100%;height:130px;display:block;margin-top:2px}
 table.packs{width:100%;border-collapse:collapse;font-size:.78em}
 table.packs th{text-align:left;color:rgb(var(--mut));font-weight:600;padding:3px 4px}
@@ -335,11 +339,15 @@ class ZoFlow extends HTMLElement {
     if (dlg) {
       dlg.querySelector('.det-x').addEventListener('click', () => dlg.close());
       dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-      dlg.addEventListener('close', () => this._stopDetailRefresh());
+      dlg.addEventListener('close', () => { this._socStop(); this._stopDetailRefresh(); });
       const detBody = dlg.querySelector('.det-b');
       if (detBody) detBody.addEventListener('click', (e) => {
         const btn = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
         if (btn) this._ctlClick(btn);
+      });
+      if (detBody) detBody.addEventListener('input', (e) => {
+        const r = e.target && e.target.closest ? e.target.closest('input.ctl-soc-r') : null;
+        if (r) this._socSlide(r);
       });
     }
     this._fitFill();
@@ -1005,6 +1013,48 @@ class ZoFlow extends HTMLElement {
     }
   }
 
+  // ---- minSoc-Schieberegler: erst nach 10 s unverändertem Wert übernehmen ----
+  _socStop() {
+    if (this._socTimer) { clearInterval(this._socTimer); this._socTimer = null; }
+  }
+
+  _socSlide(inp) {
+    const i = Number(inp.dataset.i);
+    let val = Math.round(Number(inp.value) / 5) * 5;
+    if (Number(inp.value) !== val) inp.value = String(val);
+    const wrap = inp.closest('.ctl-soc');
+    const vb = wrap ? wrap.querySelector('.ctl-soc-v') : null;
+    if (vb) vb.textContent = val + ' %';
+    const hint = this._$('dialog.det .ctl-soc-hint');
+    this._socStop();
+    let remain = 10;
+    const paint = () => {
+      if (hint) hint.textContent = `minSoc ${val} % — wird in ${remain} s übernommen (Wert muss 10 s stehen bleiben) …`;
+    };
+    paint();
+    this._socTimer = setInterval(async () => {
+      remain -= 1;
+      if (remain > 0) { paint(); return; }
+      this._socStop();
+      await this._socCommit(i, val);
+    }, 1000);
+  }
+
+  async _socCommit(i, val) {
+    const hint = this._$('dialog.det .ctl-soc-hint');
+    try {
+      const r = await fetch('/api/device/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ index: i, minSoc: val }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j && j.error ? j.error : 'Fehler ' + r.status);
+      try { const rs = await fetch('/api/state'); if (rs.ok) this.setState(await rs.json()); } catch (e) { /* nächster Tick */ }
+      this._openDetail('bat' + i);
+      const h2 = this._$('dialog.det .ctl-soc-hint');
+      if (h2) h2.textContent = `minSoc ${val} % übernommen.`;
+    } catch (e) {
+      if (hint) hint.textContent = 'Fehler: ' + (e && e.message ? e.message : String(e));
+    }
+  }
+
   _openDetail(k) {
     const st = this._st;
     if (!st) return;
@@ -1132,6 +1182,12 @@ class ZoFlow extends HTMLElement {
       const lim = Number(d.inputLimit) || 0;
       const manual = d.manualActive === true || (!da && !rv && lim > 0);
       html += '<div class="det-sub">Steuerung</div>';
+      html += `<div class="ctl-soc">
+        <span class="ctl-soc-l">minSoc</span>
+        <input class="ctl-soc-r" type="range" min="5" max="80" step="5" value="${d.minSoc}" data-i="${i}" aria-label="minSoc in Prozent">
+        <b class="ctl-soc-v">${d.minSoc} %</b>
+      </div>`;
+      html += '<div class="ctl-hint ctl-soc-hint">Schieberegler 5–80 % in 5er-Schritten – der Wert wird erst übernommen, wenn er 10 s lang unverändert steht.</div>';
       html += `<div class="ctl">
         <button class="ctl-b ${da ? 'on' : 'off'}" data-act="ctl-discharge" data-i="${i}" data-v="${da ? '0' : '1'}">${da ? '● Entladen erlaubt' : '○ Entladen gesperrt'}</button>
         <button class="ctl-b ${rv ? 'on' : 'off'}" data-act="ctl-reverse" data-i="${i}" data-v="${rv ? '0' : '1'}">${rv ? '● Netzladen erlaubt' : '○ Netzladen gesperrt'}</button>
@@ -1187,6 +1243,7 @@ class ZoFlow extends HTMLElement {
     const dlg = this._$('dialog.det');
     const k = this._detailK;
     if (!dlg || !dlg.open || !k) { this._stopDetailRefresh(); return; }
+    if (this._socTimer) { void this._loadDetailChart(k); return; }
     const active = this.shadowRoot && this.shadowRoot.activeElement;
     if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
       void this._loadDetailChart(k); // nicht neu aufbauen, während getippt wird

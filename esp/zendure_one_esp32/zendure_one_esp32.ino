@@ -2039,6 +2039,14 @@ static void h_device_control() {
     if (lim > maxIn) lim = maxIn;
     dv["inputLimit"] = lim;
   }
+  if (!in["minSoc"].isNull()) {
+    int ms = in["minSoc"] | 10;
+    int mx = dv["maxSoc"] | 100;
+    int hi = mx - 5; if (hi > 80) hi = 80;
+    if (ms < 5) ms = 5;
+    if (ms > hi) ms = hi;
+    dv["minSoc"] = ms;
+  }
   saveCfgFile();
   loadRegConfig();
   buildSnapshot();

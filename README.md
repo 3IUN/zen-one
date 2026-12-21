@@ -38,7 +38,7 @@ Im Repo liegen zwei Editionen:
 - **Solar**: Erzeugung jetzt, Solar heute, Prognose heute/morgen, Wetter, Eingang je Gerät, Tages-Chart
 - **Netz**: Leistung, Bezug/Einspeisung heute, Sollwert, Chart
 - **Haus**: Verbrauch, Autarkie/Eigenverbrauch, Herkunft des Stroms, Chart
-- **Gerät**: Ladestand, WLAN-Signal, Leistung, Vorgabe der Regelung, Solar-Eingang, verfügbar bis minSoc, Akku-Größe, Ladegrenzen, Max-Leistung, Zustand (Ladestatus-Grenze, Einspeisung, Betriebsart, Off-Grid-Steckdose/-Leistung), zuletzt voll geladen, **Steuerung** (Entladen erlauben, Netzladen erlauben, manuelles Laden starten/stoppen), Akkupacks (SOC, Zellspannung, Temperatur), Batterieleistungs-Chart
+- **Gerät**: Ladestand, WLAN-Signal, Leistung, Vorgabe der Regelung, Solar-Eingang, verfügbar bis minSoc, Akku-Größe, Ladegrenzen, Max-Leistung, Zustand (Ladestatus-Grenze, Einspeisung, Betriebsart, Off-Grid-Steckdose/-Leistung), zuletzt voll geladen, **Steuerung** (minSoc-Schieberegler 5–80 % in 5er-Schritten – wird erst nach 10 s unverändertem Wert übernommen; Entladen erlauben, Netzladen erlauben, manuelles Laden starten/stoppen), Akkupacks (SOC, Zellspannung, Temperatur), Batterieleistungs-Chart
 
 **Bereiche unter dem Fluss**
 - **Statistik 24 h**, **Energie je Tag** (5 Tage sichtbar, aufklappbar), Chart-Tabs (Energie, Leistung, Solar/Batterie/Netz, Typischer Tagesverlauf, Regelgüte, Stellbefehle, Störungen, Zyklusdauer)
