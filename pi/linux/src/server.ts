@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { WEB_EMBED } from "./web_embed.ts";
 import { extname, join, normalize, sep } from "node:path";
 import { normalizeConfig, saveConfig } from "./config.ts";
 import { prepare } from "./core/regulation.ts";
@@ -410,6 +411,21 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       return sendJson(res, 404, { ok: false, error: "not found" });
     }
     if (!existsSync(full) || !statSync(full).isFile()) {
+      // Eingebettete Assets (Windows-exe ohne Web-Ordner)
+      const key = "/" + rel.replace(/\\/g, "/");
+      const emb = WEB_EMBED[key];
+      if (emb) {
+        const buf = Buffer.from(emb.b64, "base64");
+        const headers: Record<string, string | number> = {
+          "Content-Type": emb.ct,
+          "Content-Length": buf.length,
+          "Cache-Control": "no-store",
+        };
+        if (emb.gz) headers["Content-Encoding"] = "gzip";
+        res.writeHead(200, headers);
+        res.end(req.method === "HEAD" ? undefined : buf);
+        return;
+      }
       return sendJson(res, 404, { ok: false, error: "not found" });
     }
     return sendFile(res, full);

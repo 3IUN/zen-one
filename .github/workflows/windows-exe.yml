@@ -1,0 +1,74 @@
+name: Windows EXE
+
+on:
+  release:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release-Tag (leer = aktueller Ref)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Web-Assets einbetten
+        working-directory: pi/linux
+        run: node tools/gen_web_embed.mjs
+
+      - name: Buendeln (esbuild)
+        working-directory: pi/linux
+        run: npx --yes esbuild@0.25.0 src/main.ts --bundle --platform=node --format=cjs --target=node24 --outfile=build/zen-one.cjs
+
+      - name: SEA-Blob erzeugen
+        working-directory: pi/linux
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          Set-Content -Path build/sea-config.json -Value '{"main":"build/zen-one.cjs","output":"build/sea-prep.blob","disableExperimentalSEAWarning":true}'
+          node --experimental-sea-config build/sea-config.json
+
+      - name: zen-one-win-x64.exe bauen
+        working-directory: pi/linux
+        shell: pwsh
+        run: |
+          Copy-Item (Get-Command node).Source build/zen-one-win-x64.exe
+          npx --yes postject@1.0.0-alpha.6 build/zen-one-win-x64.exe NODE_SEA_BLOB build/sea-prep.blob --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
+
+      - name: Smoke-Test
+        working-directory: pi/linux
+        shell: pwsh
+        run: |
+          $env:ZENDURE_PORT = "18099"
+          $p = Start-Process -FilePath build/zen-one-win-x64.exe -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 5
+          $ok = $false
+          try {
+            $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:18099/api/health
+            Write-Host $r.Content
+            $dash = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:18099/
+            Write-Host "dashboard bytes:" $dash.RawContentLength
+            if ($r.StatusCode -eq 200) { $ok = $true }
+          } catch {
+            Write-Host "Fehler:" $_
+          }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { exit 1 }
+
+      - name: Release-Asset anhaengen
+        if: github.event_name == 'release' || inputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+          files: pi/linux/build/zen-one-win-x64.exe

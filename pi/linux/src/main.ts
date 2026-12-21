@@ -1,6 +1,6 @@
 #!/usr/bin/env node
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { dataDir, loadConfig, saveConfig } from "./config.ts";
 import { prepare } from "./core/regulation.ts";
 import { defaultIo, Regulator, type RegulatorIo } from "./regulator.ts";
@@ -10,8 +10,18 @@ import { StateStore } from "./store/state.ts";
 import { createApp } from "./server.ts";
 import { APP_NAME, VERSION } from "./version.ts";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const webDir = join(here, "..", "web");
+// Web-Ordner: Reihenfolge ZENDURE_WEB_DIR, ./web (cwd), ../web relativ zum Skript.
+// Fehlt er (z. B. Windows-exe), liefert der Server eingebettete Assets.
+function resolveWebDir(): string {
+  const cands = [
+    process.env.ZENDURE_WEB_DIR,
+    join(process.cwd(), "web"),
+    process.argv[1] ? join(dirname(process.argv[1]), "..", "web") : null,
+  ].filter((x): x is string => !!x);
+  for (const c of cands) if (existsSync(c)) return c;
+  return cands[1] ?? "";
+}
+const webDir = resolveWebDir();
 
 const raw = loadConfig();
 // Beim ersten Start: Config mit Defaults schreiben (sichtbar machen, was gilt).

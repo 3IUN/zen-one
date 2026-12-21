@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type {
   AppConfig,
   BrokerConfig,
@@ -104,9 +104,13 @@ export const DEFAULT_CONFIG: AppConfig = {
   location: null,
 };
 
-/** Datenverzeichnis: ZENDURE_DATA_DIR oder ./data (relativ zum Arbeitsverzeichnis). */
+/** Datenverzeichnis: ZENDURE_DATA_DIR, bei portablem Windows-exe neben der exe, sonst ./data. */
 export function dataDir(): string {
-  return process.env.ZENDURE_DATA_DIR || join(process.cwd(), "data");
+  if (process.env.ZENDURE_DATA_DIR) return process.env.ZENDURE_DATA_DIR;
+  if (process.platform === "win32" && process.execPath.toLowerCase().endsWith(".exe")) {
+    return join(dirname(process.execPath), "data");
+  }
+  return join(process.cwd(), "data");
 }
 
 export function configPath(): string {

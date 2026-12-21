@@ -2,14 +2,18 @@
 // Lokaler Build: package.json-Version + Git-Commit (wenn ein Checkout vorliegt).
 // Remote: neuestes Release (tag_name, published_at) von GitHub.
 
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { VERSION } from "./version.ts";
 
 export const REPO = "3IUN/zen-one";
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+// Projektwurzel (pi/linux) ohne import.meta (funktioniert auch gebuendelt/in SEA).
+const ROOT = (() => {
+  const fromArgv = process.argv[1] ? join(dirname(process.argv[1]), "..") : "";
+  if (fromArgv && existsSync(join(fromArgv, "package.json"))) return fromArgv;
+  return process.cwd();
+})();
 
 export interface BuildInfo {
   version: string;
@@ -139,6 +143,11 @@ export async function runUpdate(): Promise<{ changed: boolean; message: string; 
   if (!info.remote || !info.releaseTag) throw new Error("keine Release-Information von GitHub");
   if (!info.updateAvailable) return { changed: false, message: "aktuell" };
 
+  // Portable Windows-exe: neue exe aus dem Release laden und sich selbst ersetzen.
+  if (process.platform === "win32" && process.execPath.toLowerCase().endsWith(".exe")) {
+    return await runExeUpdate(info.releaseTag);
+  }
+
   const tag = info.releaseTag;
   const token = githubToken();
   const auth = gitAuthArgs(token);
@@ -164,4 +173,44 @@ export async function runUpdate(): Promise<{ changed: boolean; message: string; 
   const after = git(["rev-parse", "HEAD"]);
   const changed = !!before && before !== after;
   return { changed, message: changed ? `Release ${tag} ausgecheckt` : "aktuell", tag };
+}
+
+
+/** Windows-exe: Release-Asset `zen-one-win-x64.exe` laden, laufende exe tauschen, neu starten. */
+async function runExeUpdate(tag: string): Promise<{ changed: boolean; message: string; tag?: string }> {
+  const tok = githubToken();
+  const headers: Record<string, string> = { Accept: "application/vnd.github+json", "User-Agent": "zendure-one" };
+  if (tok) headers.Authorization = `Bearer ${tok}`;
+  const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers, signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error(`GitHub Release HTTP ${res.status}`);
+  const j = (await res.json()) as { assets?: Array<{ name?: string; browser_download_url?: string }> };
+  const asset = (j.assets ?? []).find((a) => a.name === "zen-one-win-x64.exe");
+  if (!asset || !asset.browser_download_url) throw new Error("Release-Asset zen-one-win-x64.exe fehlt");
+  const dl = await fetch(asset.browser_download_url, {
+    headers: { "User-Agent": "zendure-one", ...(tok ? { Authorization: `Bearer ${tok}` } : {}) },
+    signal: AbortSignal.timeout(120000),
+  });
+  if (!dl.ok) throw new Error(`Download HTTP ${dl.status}`);
+  const buf = Buffer.from(await dl.arrayBuffer());
+  const exe = process.execPath;
+  const tmp = exe + ".new";
+  const old = exe + ".old";
+  writeFileSync(tmp, buf);
+  try { rmSync(old, { force: true }); } catch { /* egal */ }
+  renameSync(exe, old); // laufende exe darf unter Windows umbenannt werden
+  try {
+    renameSync(tmp, exe);
+  } catch (e) {
+    try { renameSync(old, exe); } catch { /* Rollback fehlgeschlagen */ }
+    throw e;
+  }
+  // Neustart mit kleiner Verzoegerung, damit der alte Prozess den Port freigibt
+  const cmd = process.env.ComSpec || "cmd.exe";
+  spawn(cmd, ["/c", `ping -n 3 127.0.0.1 >nul & start "" "${exe}"`], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  }).unref();
+  setTimeout(() => { try { rmSync(old, { force: true }); } catch { /* egal */ } }, 15000).unref();
+  return { changed: true, message: `Release ${tag} geladen – Neustart`, tag };
 }

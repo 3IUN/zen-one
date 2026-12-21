@@ -21,3 +21,6 @@ esp/**/secrets.h
 
 # ESP-Firmware-Binaries (nur lokal/Release-Assets, nie im Repo)
 esp/firmware/
+
+# Windows-Build-Artefakte
+pi/linux/build/
