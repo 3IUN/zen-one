@@ -89,9 +89,9 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .brand{margin-left:14px;font-size:.95em;font-weight:650;letter-spacing:.01em;color:var(--txt);cursor:pointer;user-select:none;text-shadow:0 0 10px rgba(var(--home),.55),0 0 26px rgba(var(--home),.3)}
 .brand:hover{text-shadow:0 0 12px rgba(var(--home),.8),0 0 32px rgba(var(--home),.45)}
 .brand .brand-z{position:relative;display:inline-block;font-size:1.34em;line-height:.9}
-.brand .brand-o{display:inline-block;font-size:1.34em;line-height:.9}
+.brand .brand-o{position:relative;display:inline-block;font-size:1.34em;line-height:.9}
 .brand svg.hat,.brand svg.ears,.brand svg.egg{display:none;position:absolute;pointer-events:none;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))}
-.brand.xmas svg.hat{display:block;width:24px;height:18px;left:-9px;top:-12px;transform:rotate(-26deg)}
+.brand.xmas svg.hat{display:block;width:27px;height:20px;left:-4px;top:-14px;transform:rotate(-10deg);opacity:.8}
 .brand.easter svg.ears{display:block;width:23px;height:26px;left:-3px;top:-24px}
 .brand.easter svg.egg{display:block;width:11px;height:14px;right:-13px;bottom:-3px;transform:rotate(16deg)}
 .wx-demo{display:none;margin-left:14px;font-size:.62em;letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:rgb(var(--pv));opacity:.9}
@@ -241,7 +241,7 @@ class ZoFlow extends HTMLElement {
         </div>
         <div class="content">
         <header>
-          <div class="title"><span class="live"></span><span class="clock"></span><span class="temp"></span><span class="brand" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden" onclick="toggleBelow()"><span class="brand-z">Z<svg class="hat" viewBox="0 0 40 30" aria-hidden="true"><path d="M3 24 L13 7 Q20 1 29 5 Q36 9 34 21 Z" fill="#d63a3a"/><path d="M11 12 Q18 7 26 9" stroke="#f3f3f3" stroke-width="3" fill="none" opacity=".85"/><rect x="1" y="20" width="35" height="8" rx="4" fill="#f7f7f7"/><circle cx="31" cy="4" r="4" fill="#f7f7f7"/></svg><svg class="ears" viewBox="0 0 32 34" aria-hidden="true"><g transform="rotate(-14 10 20)"><ellipse cx="10" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="10" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g><g transform="rotate(12 22 20)"><ellipse cx="22" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="22" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g></svg><svg class="egg" viewBox="0 0 14 18" aria-hidden="true"><ellipse cx="7" cy="9.5" rx="6.2" ry="8" fill="#f7d6e0"/><path d="M2.2 8 Q4 6 6 8 T10 8 T12.6 7.6" stroke="#7ee787" stroke-width="1.6" fill="none"/><path d="M1.6 12 Q4 10 6.5 12 T11.8 12" stroke="#f6c453" stroke-width="1.6" fill="none"/></svg></span>EN <span class="brand-o">O</span>NE</span><span class="wx-demo"></span></div>
+          <div class="title"><span class="live"></span><span class="clock"></span><span class="temp"></span><span class="brand" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden" onclick="toggleBelow()"><span class="brand-z">Z<svg class="ears" viewBox="0 0 32 34" aria-hidden="true"><g transform="rotate(-14 10 20)"><ellipse cx="10" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="10" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g><g transform="rotate(12 22 20)"><ellipse cx="22" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="22" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g></svg><svg class="egg" viewBox="0 0 14 18" aria-hidden="true"><ellipse cx="7" cy="9.5" rx="6.2" ry="8" fill="#f7d6e0"/><path d="M2.2 8 Q4 6 6 8 T10 8 T12.6 7.6" stroke="#7ee787" stroke-width="1.6" fill="none"/><path d="M1.6 12 Q4 10 6.5 12 T11.8 12" stroke="#f6c453" stroke-width="1.6" fill="none"/></svg></span>EN <span class="brand-o">O<svg class="hat" viewBox="0 0 40 30" aria-hidden="true"><path d="M3 24 L13 7 Q20 1 29 5 Q36 9 34 21 Z" fill="#d63a3a"/><path d="M11 12 Q18 7 26 9" stroke="#f3f3f3" stroke-width="3" fill="none" opacity=".85"/><rect x="1" y="20" width="35" height="8" rx="4" fill="#f7f7f7"/><circle cx="31" cy="4" r="4" fill="#f7f7f7"/></svg></span>NE</span><span class="wx-demo"></span></div>
           <slot name="appbar"></slot>
         </header>
         <div class="stage">
