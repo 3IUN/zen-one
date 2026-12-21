@@ -88,7 +88,7 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .core .val{margin:0}
 .core .num{font-size:2.15em;color:rgb(var(--home))}
 .hub-lbl{font-size:.62em;letter-spacing:.16em;text-transform:uppercase;color:rgb(var(--mut));font-weight:650;margin-top:7px}
-.mix .aut-pill{flex-basis:100%;display:inline-flex;justify-content:center;align-items:center;width:max-content;max-width:100%;margin:9px auto 0;padding:4px 16px;border:1px solid var(--stroke);border-radius:999px;background:var(--glass);color:rgb(var(--mut));font-size:.95em;letter-spacing:.06em;text-transform:uppercase;font-weight:600}
+.mix .aut-pill{display:inline-flex;justify-content:center;align-items:center;width:max-content;max-width:100%;margin:0 auto 6px;padding:4px 12px;border:1px solid var(--stroke);border-radius:999px;background:var(--glass);color:rgb(var(--mut));font-size:.95em;letter-spacing:.06em;text-transform:uppercase;font-weight:600}
 .mix .aut-pill b{margin-left:6px;color:var(--txt);letter-spacing:.02em}
 .brand{position:relative;margin-left:14px;font-size:.95em;font-weight:650;letter-spacing:.01em;color:var(--txt);cursor:pointer;user-select:none;text-shadow:0 0 10px rgba(var(--home),.55),0 0 26px rgba(var(--home),.3)}
 .brand:hover{text-shadow:0 0 12px rgba(var(--home),.8),0 0 32px rgba(var(--home),.45)}
@@ -111,7 +111,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .temp{margin-left:10px;font-size:.7em;color:rgb(var(--mut));font-weight:600;letter-spacing:.01em;font-variant-numeric:tabular-nums;cursor:pointer}
 .wrap.wx-off .sky{display:none}
 .temp:empty{display:none}
-.mix{display:flex;font-size:.7em;color:rgb(var(--mut));flex-wrap:wrap;justify-content:center;margin-top:44px;transform:translateY(56px)}
+.mix{display:flex;flex-direction:column;align-items:center;font-size:.7em;color:rgb(var(--mut));margin-top:44px;transform:translateY(56px)}
+.mix-row{display:flex;flex-wrap:wrap;justify-content:center}
 .mix span{display:flex;align-items:center;margin:0 6px}
 .mix i{width:7px;height:7px;border-radius:50%;background:rgb(var(--c));box-shadow:0 0 0 1px rgba(var(--c),.35);margin-right:5px}
 .mix b{color:var(--txt);font-variant-numeric:tabular-nums;font-weight:600;margin-left:4px}
@@ -292,10 +293,12 @@ class ZoFlow extends HTMLElement {
                 </div>
               </div>
               <div class="mix">
-                <span style="--c:var(--pv)"><i></i>Solar<b data-m="pv">—</b></span>
-                <span style="--c:var(--bat)"><i></i>Batterie<b data-m="bat">—</b></span>
-                <span style="--c:var(--imp)"><i></i>Netz<b data-m="grid">—</b></span>
                 <span class="aut-pill">Autarkie <b data-p="aut">—</b></span>
+                <div class="mix-row">
+                  <span style="--c:var(--pv)"><i></i>Solar<b data-m="pv">—</b></span>
+                  <span style="--c:var(--bat)"><i></i>Batterie<b data-m="bat">—</b></span>
+                  <span style="--c:var(--imp)"><i></i>Netz<b data-m="grid">—</b></span>
+                </div>
               </div>
             </div>
           </div>
