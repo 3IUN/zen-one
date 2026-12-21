@@ -510,8 +510,10 @@ export function calculateTargets(
   if (st.smoothedOutput === null) {
     st.smoothedOutput = l;
   } else {
-    const f = l < st.smoothedOutput - params.jumpThreshold ? params.jumpFactor : cfg.regulation.dampingFactor;
-    st.smoothedOutput = st.smoothedOutput + f * (l - st.smoothedOutput);
+    const dO = l - st.smoothedOutput;
+    const fastO = cfg.regulation.jumpBothWays ? Math.abs(dO) > params.jumpThreshold : dO < -params.jumpThreshold;
+    const f = fastO ? params.jumpFactor : cfg.regulation.dampingFactor;
+    st.smoothedOutput = st.smoothedOutput + f * dO;
   }
   if (st.smoothedOutput < 0) st.smoothedOutput = 0;
   let o = Math.round(st.smoothedOutput);
@@ -523,8 +525,10 @@ export function calculateTargets(
   if (st.smoothedCharge === null) {
     st.smoothedCharge = u;
   } else {
-    const f = u < st.smoothedCharge - params.jumpThreshold ? params.jumpFactor : cfg.regulation.dampingFactor;
-    st.smoothedCharge = st.smoothedCharge + f * (u - st.smoothedCharge);
+    const dU = u - st.smoothedCharge;
+    const fastU = cfg.regulation.jumpBothWays ? Math.abs(dU) > params.jumpThreshold : dU < -params.jumpThreshold;
+    const f = fastU ? params.jumpFactor : cfg.regulation.dampingFactor;
+    st.smoothedCharge = st.smoothedCharge + f * dU;
   }
   const d = Math.round(st.smoothedCharge);
 

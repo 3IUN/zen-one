@@ -84,6 +84,25 @@ test("prepare: klemmt Parameter wie das Original", () => {
   assert.equal(params.spreadTriggerCycles, 1);
 });
 
+test("Schnellpfad symmetrisch: jumpBothWays nutzt jumpFactor auch bei steigender Last", () => {
+  const run = (both: boolean): number => {
+    const { config, params } = prepare(
+      makeCfg([dev("a")], { setpoint: 100, hysteresis: 8, dampingFactor: 0.8, jumpFactor: 0.9, jumpBothWays: both }),
+    );
+    const st = emptyRegulatorState(1);
+    onlineDevices(st, [60]);
+    st.gridPower = 500;
+    calculateTargets(config, params, st, () => {});
+    st.gridPower = 800; // Lastsprung +300 W
+    return calculateTargets(config, params, st, () => {})![0];
+  };
+  // Schwellwert = min(3*8, 50) = 24 W
+  // ohne Schnellpfad: 400 + 0.8 * 300 = 640 W
+  // mit Schnellpfad:  400 + 0.9 * 300 = 670 W
+  assert.equal(run(false), 640);
+  assert.equal(run(true), 670);
+});
+
 test("Bezug 500 W → Entladen 500 W, dryRun simuliert den Write", () => {
   const { config, params } = prepare(makeCfg([dev("a")]));
   const st = emptyRegulatorState(1);

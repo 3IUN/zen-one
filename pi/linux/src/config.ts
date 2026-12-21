@@ -25,6 +25,7 @@ export const DEFAULT_REGULATION: RegulationConfig = {
   hysteresis: 12,
   dampingFactor: 0.65,
   jumpFactor: 0.9,
+  jumpBothWays: false,
   discharge: { concentrateBelow: 600, spreadAbove: 800 },
   charge: { concentrateBelow: 600, spreadAbove: 800 },
   concentrateHoldMinutes: 3,
@@ -296,6 +297,7 @@ function normalizeRegulation(raw: unknown): RegulationConfig {
     hysteresis: num(r.hysteresis, d.hysteresis),
     dampingFactor: num(r.dampingFactor, d.dampingFactor),
     jumpFactor: num(r.jumpFactor, d.jumpFactor),
+    jumpBothWays: r.jumpBothWays === true,
     discharge: {
       concentrateBelow: num(r.discharge?.concentrateBelow, d.discharge.concentrateBelow),
       spreadAbove: num(r.discharge?.spreadAbove, d.discharge.spreadAbove),

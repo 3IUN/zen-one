@@ -50,7 +50,7 @@ Im Repo liegen zwei Editionen:
 - **Geräte**: HTTP/MQTT, IP bzw. Prodkey/DeviceId, Label, minSoc/maxSoc, maxOutput/maxInputPower, Kapazität, Off-Grid-Modus, „Laden erlauben“ / „Entladen erlauben“, Test-Buttons, Netzwerkscan
 - **MQTT**: Broker (Host, Port, Benutzer, Passwort, User-ID), optional lokaler Broker auf dem ESP
 - **Benachrichtigungen**: Signal/WhatsApp (CallMeBot) oder Webhook
-- **Regelung**: Intervall, Sollwert, Hysterese, Dämpfung, Sprungfaktor, Verteilungs-Schwellen (Entladen/Laden), Haltezeit, SOC-Ausgleich, Start/Stop-Leistungen, Richtungs-Cooldown, gridReverse-Modus, Lade-/Entlade-Reset-Marge, Fix-Entladung
+- **Regelung**: Intervall, Sollwert, Hysterese, Dämpfung, Sprungfaktor, **Schnellpfad auch bei steigender Last** (`jumpBothWays`), Verteilungs-Schwellen (Entladen/Laden), Haltezeit, SOC-Ausgleich, Start/Stop-Leistungen, Richtungs-Cooldown, gridReverse-Modus, Lade-/Entlade-Reset-Marge, Fix-Entladung
 - **Standort** (lat/lon für Sonnenzeiten, Prognose, Kälte-Weckruf)
 - **Zeitplan**: Fenster (Tage, von–bis inkl. Sonnenauf-/-untergang + Versatz), Modi zero/fixed/charge/locked, Außen-Modus, Ausschluss, minSoc-Reserve
 - **Watchdog & Tagesübersicht**: Intervall, Offline-Alarm, voll/entladeReset, Pack-Spannungen, Temperaturen, Tagesübersicht (Uhrzeit), Abendbericht

@@ -41,6 +41,8 @@ export interface RegulationConfig {
   hysteresis: number;
   dampingFactor: number;
   jumpFactor: number;
+  /** Schnellpfad (jumpFactor) auch bei Sprung nach oben (steigende Last), nicht nur nach unten */
+  jumpBothWays?: boolean;
   discharge: Band;
   charge: Band;
   concentrateHoldMinutes: number;

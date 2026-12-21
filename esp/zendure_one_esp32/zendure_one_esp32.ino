@@ -268,6 +268,7 @@ static ModeState g_modeChg = {false, -1, 0, 0};
 
 static int g_setpoint = 40, g_hysteresis = 12, g_dischargeResetMargin = 20, g_chargeResetMargin = 10;
 static float g_dampingFactor = 0.65f, g_jumpFactor = 0.9f;
+static bool g_jumpBothWays = false;
 static int g_disBelow = 780, g_disAbove = 1200, g_chgBelow = 1000, g_chgAbove = 2400;
 static int g_socMargin = 10, g_reverseStartupPower = 35, g_reverseStopPower = 15;
 static int g_dischargeStartupPower = 35, g_dischargeStopPower = 15, g_directionChangeHoldCycles = 4;
@@ -355,6 +356,7 @@ static void loadRegConfig() {
   g_jumpFactor = cfgFloat(r["jumpFactor"], 0.9f);
   if (g_jumpFactor < 0.4f) g_jumpFactor = 0.4f;
   if (g_jumpFactor > 0.9f) g_jumpFactor = 0.9f;
+  g_jumpBothWays = (r["jumpBothWays"] | false);
   float chm = cfgFloat(r["concentrateHoldMinutes"], 3);
   CONCENTRATE_HOLD_CYCLES = (int)lroundf(chm * 60000.0f / g_intervalCfg);
   if (CONCENTRATE_HOLD_CYCLES < 5) CONCENTRATE_HOLD_CYCLES = 5;
@@ -1932,7 +1934,9 @@ static void calculate() {
   int l = (int)lroundf((float)(g_gridPower - g_setpoint + sumZen));
   if (!g_smOutInit) { g_smOut = l; g_smOutInit = true; }
   else {
-    float f = (l < g_smOut - JUMP_THRESHOLD) ? g_jumpFactor : g_dampingFactor;
+    float dO = (float)(l - g_smOut);
+    bool fastO = g_jumpBothWays ? (fabsf(dO) > JUMP_THRESHOLD) : (dO < -(float)JUMP_THRESHOLD);
+    float f = fastO ? g_jumpFactor : g_dampingFactor;
     g_smOut += f * (l - g_smOut);
   }
   if (g_smOut < 0) g_smOut = 0;
@@ -1943,7 +1947,9 @@ static void calculate() {
   int u = (int)lroundf((float)(g_gridPower - g_setpoint + sumRev));
   if (!g_smChInit) { g_smCh = u; g_smChInit = true; }
   else {
-    float f = (u < g_smCh - JUMP_THRESHOLD) ? g_jumpFactor : g_dampingFactor;
+    float dU = (float)(u - g_smCh);
+    bool fastU = g_jumpBothWays ? (fabsf(dU) > JUMP_THRESHOLD) : (dU < -(float)JUMP_THRESHOLD);
+    float f = fastU ? g_jumpFactor : g_dampingFactor;
     g_smCh += f * (u - g_smCh);
   }
   int d = (int)lroundf(g_smCh);

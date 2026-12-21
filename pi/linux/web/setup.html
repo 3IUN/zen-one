@@ -223,6 +223,7 @@
       <label>Sollwert / Setpoint (W) <input type="number" id="reg-setpoint" value="0" min="-1000" max="1000"></label>
       <label>Hysterese (W) <input type="number" id="reg-hysteresis" value="12" min="5" max="40"></label>
       <label>Dämpfung (0.4–0.8) <input type="number" id="reg-damping" step="0.01" value="0.65"></label>
+      <label class="chk"><input type="checkbox" id="reg-jumpboth"> Schnellpfad auch bei Lastsprung nach oben (jumpBothWays)</label>
       <label>Entladen: spreadAbove (W) <input type="number" id="reg-dis-spread" value="800"></label>
       <label>Entladen: concentrateBelow (W) <input type="number" id="reg-dis-conc" value="600"></label>
       <label>Laden: spreadAbove (W) <input type="number" id="reg-chg-spread" value="800"></label>
@@ -509,6 +510,7 @@ function renderAll(){
   $('reg-setpoint').value = r.setpoint;
   $('reg-hysteresis').value = r.hysteresis;
   $('reg-damping').value = r.dampingFactor;
+  $('reg-jumpboth').checked = !!r.jumpBothWays;
   $('reg-dis-spread').value = r.discharge.spreadAbove;
   $('reg-dis-conc').value = r.discharge.concentrateBelow;
   $('reg-chg-spread').value = r.charge.spreadAbove;
@@ -700,6 +702,7 @@ function collectForm(){
     setpoint: num($('reg-setpoint').value, 0),
     hysteresis: num($('reg-hysteresis').value, 12),
     dampingFactor: num($('reg-damping').value, 0.65),
+    jumpBothWays: $('reg-jumpboth').checked,
     discharge: { concentrateBelow: num($('reg-dis-conc').value, 600), spreadAbove: num($('reg-dis-spread').value, 800) },
     charge: { concentrateBelow: num($('reg-chg-conc').value, 600), spreadAbove: num($('reg-chg-spread').value, 800) },
     dischargeStartupPower: num($('reg-dis-start').value, 40),
