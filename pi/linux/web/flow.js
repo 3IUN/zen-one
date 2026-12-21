@@ -68,7 +68,7 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .soc-row b{color:var(--txt);font-weight:650;font-variant-numeric:tabular-nums;margin-left:auto}
 .avail{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px;margin-top:6px;font-size:.74em;color:#8fe3a8}
 .avail b{color:#8fe3a8;font-weight:700;font-variant-numeric:tabular-nums;margin-left:auto}
-.full-line{display:block;margin-top:4px;font-size:.6em;color:rgb(var(--mut));cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.full-line{display:block;margin:2px 0 1px;font-size:.6em;line-height:1.15;color:rgb(var(--mut));cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
 .full-line.fresh{color:#5ccb76}
 .full-line.aging{color:#f2a93b}
 .full-line.stale{color:#f0776b}
@@ -224,12 +224,12 @@ class ZoFlow extends HTMLElement {
     const bats = devices.map((d, i) => `
       <div class="node bat" data-k="bat${i}" data-i="${i}" style="--c:var(--bat)">
         <div class="n-top"><span class="ico">${ICON_BAT}</span><span class="lbl">${escHtml(d.label)}</span></div>
+        <div class="full-line" data-full="${i}" title="Letzte Vollladung (100 %) – antippen für Datum">—</div>
         <div class="val"><span class="num">—</span><span class="unit">W</span></div>
         <div class="tag"></div>
         <div class="soc"><div class="soc-fill"></div><div class="soc-low"></div><div class="soc-high"></div></div>
         <div class="soc-row"><span>Ladestand</span><b class="soc-txt">—</b></div>
         <div class="avail"><span>verfügbar</span><b class="avail-kwh">—</b></div>
-        <div class="full-line" data-full="${i}" title="Letzte Vollladung (100 %) – antippen für Datum">—</div>
       </div>`).join('');
 
     const links = ['pv', 'grid', ...devices.map((_, i) => 'bat' + i)];
