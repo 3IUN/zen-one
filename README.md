@@ -1,5 +1,7 @@
 <p align="center"><img src="logo.svg" alt="ZEN ONE" width="440"></p>
 
+<p align="center"><img src="docs/dashboard.png" alt="ZEN ONE Dashboard" width="720"></p>
+
 # ZEN ONE
 
 **Ein Dienst, ein Gerät** — Zendure-/SolarFlow-Regler, Dashboard, Konfigurator, Statistik und Bericht.
