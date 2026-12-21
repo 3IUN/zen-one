@@ -90,6 +90,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .brand:hover{text-shadow:0 0 12px rgba(var(--home),.8),0 0 32px rgba(var(--home),.45)}
 .wx-demo{display:none;margin-left:14px;font-size:.62em;letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:rgb(var(--pv));opacity:.9}
 .wx-demo.on{display:inline-block}
+.temp{margin-left:10px;font-size:.7em;color:rgb(var(--mut));font-weight:600;letter-spacing:.01em;font-variant-numeric:tabular-nums}
+.temp:empty{display:none}
 .mix{display:flex;font-size:.7em;color:rgb(var(--mut));flex-wrap:wrap;justify-content:center;margin-top:44px;transform:translateY(56px)}
 .mix span{display:flex;align-items:center;margin:0 6px}
 .mix i{width:7px;height:7px;border-radius:50%;background:rgb(var(--c));box-shadow:0 0 0 1px rgba(var(--c),.35);margin-right:5px}
@@ -233,7 +235,7 @@ class ZoFlow extends HTMLElement {
         </div>
         <div class="content">
         <header>
-          <div class="title"><span class="live"></span><span class="clock"></span><span class="brand" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden" onclick="toggleBelow()">Zendure One</span><span class="wx-demo"></span></div>
+          <div class="title"><span class="live"></span><span class="clock"></span><span class="temp"></span><span class="brand" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden" onclick="toggleBelow()">Zendure One</span><span class="wx-demo"></span></div>
           <slot name="appbar"></slot>
         </header>
         <div class="stage">
@@ -367,6 +369,11 @@ class ZoFlow extends HTMLElement {
 
     const clk = this._$('.clock');
     if (clk) clk.textContent = fmtClock();
+    const tmpEl = this._$('.temp');
+    if (tmpEl) {
+      const wt = st.weather && typeof st.weather.temperature === 'number' ? st.weather.temperature : null;
+      tmpEl.textContent = wt === null ? '' : (wt.toFixed(1).replace('.', ',') + ' °C');
+    }
     const live = this._$('.live');
     if (live) {
       live.style.setProperty('--lv', st.dryRun ? 'var(--imp)' : 'var(--exp)');
