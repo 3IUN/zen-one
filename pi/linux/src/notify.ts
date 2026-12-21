@@ -71,26 +71,41 @@ export class Notifier {
     await Promise.allSettled(jobs);
   }
 
-  private async get(url: string, label: string): Promise<void> {
-    try {
-      const res = await this.fetchImpl(url, { signal: AbortSignal.timeout(8000) });
-      if (!res.ok) this.log(`Notify ${label}: HTTP ${res.status}`);
-    } catch (e) {
-      this.log(`Notify ${label}: ${e instanceof Error ? e.message : String(e)}`);
+  /**
+   * Zustellung mit Wiederholung: CallMeBot/Netzwerk kann langsam sein (Timeout).
+   * 3 Versuche, 15 s Timeout je Versuch, Pausen 5 s / 10 s.
+   */
+  private async withRetry(label: string, fn: () => Promise<Response>): Promise<void> {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const res = await fn();
+        if (res.ok) return;
+        // Bei 4xx (außer 429) bringt Wiederholen nichts
+        if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+          this.log(`Notify ${label}: HTTP ${res.status}`);
+          return;
+        }
+        this.log(`Notify ${label}: HTTP ${res.status} (Versuch ${attempt}/3)`);
+      } catch (e) {
+        this.log(`Notify ${label}: ${e instanceof Error ? e.message : String(e)} (Versuch ${attempt}/3)`);
+      }
+      if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 5000));
     }
+    this.log(`Notify ${label}: Zustellung endgültig fehlgeschlagen`);
+  }
+
+  private async get(url: string, label: string): Promise<void> {
+    await this.withRetry(label, () => this.fetchImpl(url, { signal: AbortSignal.timeout(15000) }));
   }
 
   private async post(url: string, text: string): Promise<void> {
-    try {
-      const res = await this.fetchImpl(url, {
+    await this.withRetry("Webhook", () =>
+      this.fetchImpl(url, {
         method: "POST",
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(15000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: text }),
-      });
-      if (!res.ok) this.log(`Notify Webhook: HTTP ${res.status}`);
-    } catch (e) {
-      this.log(`Notify Webhook: ${e instanceof Error ? e.message : String(e)}`);
-    }
+      }),
+    );
   }
 }
