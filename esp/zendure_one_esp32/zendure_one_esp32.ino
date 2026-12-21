@@ -10,7 +10,9 @@
 // OTA: ArduinoOTA (Hostname zendure-one-esp32)
 //
 // Konfiguration: LittleFS /config.json im Format der Node-Edition (Auszug).
-// WLAN-Zugang: secrets.h (nicht im Repo) oder -DZO_WIFI_SSID/-DZO_WIFI_PASS.
+// WLAN-Zugang: LittleFS /config.json (wifi.ssid / wifi.pass). Fallback fuer lokale Builds:
+// secrets.h (nicht im Repo) oder -DZO_WIFI_SSID/-DZO_WIFI_PASS -> wird beim Start einmalig uebernommen.
+// Ohne Zugangsdaten (oder bei Verbindungsfehler): Setup-AP "ZEN-ONE-Setup", http://192.168.4.1/wifi.
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -144,6 +146,7 @@ static String maskedConfig() {
   if (copy["forecast"]["solcastKey"].is<const char*>()) copy["forecast"]["solcastKey"] = "***";
   if (copy["cloud"]["appToken"].is<const char*>()) copy["cloud"]["appToken"] = "***";
   if (copy["update"]["token"].is<const char*>()) copy["update"]["token"] = "***";
+  if (copy["wifi"]["pass"].is<const char*>()) copy["wifi"]["pass"] = "***";
   String out;
   serializeJson(copy, out);
   return out;
@@ -1060,6 +1063,12 @@ static void h_config() {
     if (String(cfgIn["ui"]["password"] | "") == "***") cfgIn["ui"]["password"] = g_cfg["ui"]["password"] | "";
     if (String(cfgIn["broker"]["password"] | "") == "***") cfgIn["broker"]["password"] = g_cfg["broker"]["password"] | "";
     if (String(cfgIn["update"]["token"] | "") == "***") cfgIn["update"]["token"] = g_cfg["update"]["token"] | "";
+    // WLAN-Zugang nicht verlieren, wenn die Oberflaeche (noch) keine wifi-Sektion mitsendet
+    if (cfgIn["wifi"].is<JsonObject>()) {
+      if (String(cfgIn["wifi"]["pass"] | "") == "***") cfgIn["wifi"]["pass"] = g_cfg["wifi"]["pass"] | "";
+    } else if (g_cfg["wifi"].is<JsonObject>()) {
+      cfgIn["wifi"] = g_cfg["wifi"];
+    }
     File f = LittleFS.open("/config.json", "w");
     if (!f) {
       sendJson(500, "{\"ok\":false,\"error\":\"LittleFS Schreibfehler\"}");
@@ -3408,14 +3417,45 @@ static void h_app_update() {
 }
 
 // ---------------------------------------------------------------- Setup
+
+// WLAN-Zugang kommt aus der LittleFS-Config (wifi.ssid / wifi.pass).
+// Compile-Zeit-Werte (secrets.h oder -DZO_WIFI_SSID/-DZO_WIFI_PASS) sind nur ein
+// Fallback fuer lokale Builds und werden beim ersten Start in die Config uebernommen.
+// Ein oeffentliches Firmware-Image braucht damit keine Zugangsdaten mehr zu enthalten.
+static String wifiCfg(const char* key) {
+  JsonVariantConst w = g_cfg.as<JsonVariantConst>()["wifi"];
+  if (!w.is<JsonObjectConst>()) return "";
+  return String(w[key] | "");
+}
+
+static void migrateWifiConfig() {
+  if (wifiCfg("ssid").length() == 0 && strlen(ZO_WIFI_SSID) > 0) {
+    JsonObject w = g_cfg["wifi"].to<JsonObject>();
+    w["ssid"] = ZO_WIFI_SSID;
+    w["pass"] = ZO_WIFI_PASS;
+    saveCfgFile();
+    g_cfgMasked = maskedConfig();
+    logLine("WLAN-Zugang in config.json uebernommen");
+  }
+}
+
+static void startWifiPortal() {
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP("ZEN-ONE-Setup");
+  logLine(String("WLAN-Setup-AP aktiv: SSID ZEN-ONE-Setup, http://") + WiFi.softAPIP().toString() + "/wifi");
+}
+
 static void startWifi() {
-  WiFi.mode(WIFI_STA);
-  WiFi.setHostname(HOSTNAME);
-  if (strlen(ZO_WIFI_SSID) == 0) {
-    Serial.println("WLAN: keine Zugangsdaten (secrets.h oder -DZO_WIFI_SSID/-DZO_WIFI_PASS)");
+  String ssid = wifiCfg("ssid");
+  String pass = wifiCfg("pass");
+  if (ssid.length() == 0) {
+    Serial.println("WLAN: keine Zugangsdaten in config.json -> Setup-AP");
+    startWifiPortal();
     return;
   }
-  WiFi.begin(ZO_WIFI_SSID, ZO_WIFI_PASS);
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname(HOSTNAME);
+  WiFi.begin(ssid.c_str(), pass.c_str());
   unsigned long t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) {
     delay(300);
@@ -3426,8 +3466,50 @@ static void startWifi() {
     Serial.print("WiFi OK, IP: ");
     Serial.println(WiFi.localIP());
   } else {
-    Serial.println("WLAN-Verbindung fehlgeschlagen");
+    Serial.println("WLAN-Verbindung fehlgeschlagen -> Setup-AP");
+    startWifiPortal();
   }
+}
+
+// ---------------------------------------------------------------- WLAN-Setup (/wifi, /api/wifi)
+static void h_wifi_form() {
+  String ssid = wifiCfg("ssid");
+  String html = F("<!doctype html><html lang='de'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>ZEN ONE - WLAN</title>"
+    "<style>body{font:15px system-ui;background:#0e1116;color:#e6edf3;padding:18px}h2{font-weight:600}"
+    "label{display:block;margin:12px 0 4px}input,button{font:inherit;padding:10px;width:100%;box-sizing:border-box;border-radius:8px;border:1px solid #2b3440;background:#0b0e13;color:#e6edf3}"
+    "button{background:#4ade80;color:#0b0e13;border:0;font-weight:600;margin-top:16px}</style></head><body>"
+    "<h2>WLAN einrichten</h2><form method='POST' action='/api/wifi'>"
+    "<label>WLAN-Name (SSID)</label><input name='ssid' value='");
+  html += ssid;
+  html += F("' required><label>Passwort</label><input name='pass' type='password'>"
+    "<button type='submit'>Speichern &amp; neu starten</button></form></body></html>");
+  g_server->send(200, "text/html; charset=utf-8", html);
+}
+
+static void h_wifi_save() {
+  addCors();
+  if (g_server->method() == HTTP_OPTIONS) { g_server->send(204); return; }
+  if (g_server->method() != HTTP_POST) { sendJson(405, "{\"ok\":false,\"error\":\"method not allowed\"}"); return; }
+  String ssid = g_server->hasArg("ssid") ? g_server->arg("ssid") : "";
+  String pass = g_server->hasArg("pass") ? g_server->arg("pass") : "";
+  if (ssid.length() == 0) {
+    JsonDocument d;
+    if (!deserializeJson(d, g_server->arg("plain"))) {
+      ssid = String(d["ssid"] | "");
+      pass = String(d["pass"] | "");
+    }
+  }
+  ssid.trim();
+  if (ssid.length() == 0) { sendJson(400, "{\"ok\":false,\"error\":\"ssid fehlt\"}"); return; }
+  JsonObject w = g_cfg["wifi"].to<JsonObject>();
+  w["ssid"] = ssid;
+  w["pass"] = pass;
+  saveCfgFile();
+  g_cfgMasked = maskedConfig();
+  logLine("WLAN-Zugang gespeichert: " + ssid);
+  g_server->send(200, "text/html; charset=utf-8",
+    "<!doctype html><meta charset='utf-8'><body style='font:15px system-ui;background:#0e1116;color:#e6edf3;padding:18px'>Gespeichert - Geraet startet neu.</body>");
+  g_restartAt = millis() + 900;
 }
 
 void setup() {
@@ -3441,6 +3523,7 @@ void setup() {
   }
   initDays();
   loadConfig();
+  migrateWifiConfig();
   loadRegConfig();
   g_mqHasDevices = mqttHasDevices();
   loadStateJson();
@@ -3460,6 +3543,8 @@ void setup() {
   g_server->on("/api/health", h_health);
   g_server->on("/api/state", h_state);
   g_server->on("/api/config", h_config);
+  g_server->on("/wifi", HTTP_GET, h_wifi_form);
+  g_server->on("/api/wifi", h_wifi_save);
   g_server->on("/api/log", h_log);
   g_server->on("/api/stats", h_stats);
   g_server->on("/api/report", h_report);

@@ -10,7 +10,11 @@ arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRA
 ```
 
 - Partitionen: `partitions.csv` im Sketch-Ordner (4 MB App × 2 + LittleFS ~7,9 MB)
-- WLAN/OTA-Passwort: lokale `secrets.h` (nicht im Repo) oder `-DZO_WIFI_SSID=... -DZO_WIFI_PASS=...`
+- WLAN: Zugangsdaten stehen in LittleFS `/config.json` (`wifi.ssid` / `wifi.pass`), nicht mehr im Firmware-Image.
+  Lokale `secrets.h` (nicht im Repo) bzw. `-DZO_WIFI_SSID`/`-DZO_WIFI_PASS` wirken nur noch als Fallback und werden beim Start einmalig in die Config übernommen.
+  Ohne Zugangsdaten (oder wenn die Verbindung fehlschlägt) startet ein Setup-AP **ZEN-ONE-Setup** → `http://192.168.4.1/wifi` öffnen, SSID/Passwort eintragen, Gerät startet neu.
+- OTA-Passwort: `secrets.h` (`ZO_OTA_PASSWORD`) bzw. Default `zendure-ota`
+- Veröffentlichungs-Image **ohne** `secrets.h` bauen: `esp/tools/build_release.sh [ziel.bin]` (kopiert das Sketch ohne `secrets.h`, setzt `upload.maximum_size=4194304`)
 - Board: ESP32-S3 mit 16 MB Flash und PSRAM (N16R8)
 
 ## Stand / nächste Schritte
