@@ -75,7 +75,7 @@ test("prepare: klemmt Parameter wie das Original", () => {
   assert.equal(config.regulation.setpoint, 1000);
   assert.equal(config.regulation.hysteresis, 5);
   assert.equal(config.regulation.dampingFactor, 0.8);
-  assert.equal(config.regulation.intervalMs, 3000);
+  assert.equal(config.regulation.intervalMs, 2000);
   assert.equal(config.regulation.reverseStartupPower, 45); // Stop (30) + 15
   assert.equal(config.regulation.dischargeStartupPower, 40); // Stop (25) + 15
   assert.equal(config.devices[0].minSoc, 5);

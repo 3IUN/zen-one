@@ -32,7 +32,7 @@ export function prepare(raw: AppConfig): PreparedConfig {
   const cfg: AppConfig = structuredClone(raw);
   const r = cfg.regulation;
 
-  r.intervalMs = Math.max(3000, r.intervalMs || 4000);
+  r.intervalMs = Math.max(2000, r.intervalMs || 4000);
 
   for (const d of cfg.devices) {
     if (typeof d.minSoc !== "number") d.minSoc = 10;
