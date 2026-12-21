@@ -1173,6 +1173,8 @@ export class Regulator {
     const exp = Math.max(0, -grid);
     const home = Math.max(0, pv + imp + dis - exp - chg);
     const soc = avail.length ? avail.reduce((a, d) => a + d.soc, 0) / avail.length : null;
+    const devDis = st.devices.map((d) => (d.available ? Math.round(d.outputHomePower ?? 0) : 0));
+    const devChg = st.devices.map((d) => (d.available ? Math.round(d.outputPackPower ?? 0) : 0));
     this.stats.add({
       ts: Math.floor(Date.now() / 1000),
       grid,
@@ -1183,6 +1185,8 @@ export class Regulator {
       soc,
       setpoint: this.lastSetpointForSample ?? this.cfg.regulation.setpoint,
       cycleMs: cycleMs === null ? null : Math.max(1, Math.round(cycleMs)),
+      devDis,
+      devChg,
     });
   }
 
@@ -1551,6 +1555,11 @@ export class Regulator {
   statsRange(fromSec: number, toSec: number, bucketSec: number): { buckets: unknown[]; energy: unknown } | null {
     if (!this.stats) return null;
     return { buckets: this.stats.query(fromSec, toSec, bucketSec), energy: this.stats.energy(fromSec, toSec) };
+  }
+
+  statsDeviceRange(fromSec: number, toSec: number, bucketSec: number, idx: number): Array<{ ts: number; dis: number; chg: number }> | null {
+    if (!this.stats) return null;
+    return this.stats.queryDevice(fromSec, toSec, bucketSec, idx);
   }
 
   /** Bericht: Tageswerte + Tagesprofil über die letzten `days` Tage (inkl. heute)

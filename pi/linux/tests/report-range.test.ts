@@ -134,3 +134,19 @@ test("Tagesarchiv behaelt Regelguete + Zyklusdauer nach dem Aufraeumen der Rohda
   assert.equal(r2!.days[0].regel_im_band_pct, r1!.days[0].regel_im_band_pct);
   assert.equal(r2!.days[0].regel_median_abw_w, r1!.days[0].regel_median_abw_w);
 });
+
+test("Statistik: Leistung je Geraet (dev_dis/dev_chg) in Buckets", () => {
+  const dir = mkdtempSync(join(tmpdir(), "zo-dev-"));
+  const stats = new Stats(join(dir, "history.db"));
+  const t0 = Math.floor(new Date(2026, 11, 20, 12, 0, 0).getTime() / 1000);
+  const base = { grid: 0, pv: 100, dis: 300, chg: 50, home: 100, soc: 50, setpoint: 40 };
+  stats.add({ ...base, ts: t0, devDis: [100, 200, 300], devChg: [0, 0, 50] });
+  stats.add({ ...base, ts: t0 + 10, devDis: [100, 220, 300], devChg: [0, 0, 50] });
+  const d0 = stats.queryDevice(t0 - 10, t0 + 3600, 300, 0);
+  const d1 = stats.queryDevice(t0 - 10, t0 + 3600, 300, 1);
+  const d2 = stats.queryDevice(t0 - 10, t0 + 3600, 300, 2);
+  assert.equal(d0.length, 1);
+  assert.equal(d0[0].dis, 100);
+  assert.equal(d1[0].dis, 210); // AVG(200, 220)
+  assert.equal(d2[0].chg, 50);
+});

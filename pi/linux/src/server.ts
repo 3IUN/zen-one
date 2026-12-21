@@ -173,6 +173,13 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       if (to - from > 366 * 86400) { to = from + 366 * 86400; }
       if (!Number.isFinite(bucket) || bucket < 15) bucket = 15;
       if (bucket > 86400) bucket = 86400;
+      const devParam = url.searchParams.get("dev");
+      if (devParam !== null && devParam !== "") {
+        const dev = Number(devParam);
+        if (!Number.isInteger(dev) || dev < 0) return sendJson(res, 400, { ok: false, error: "dev ungueltig" });
+        const db = regulator.statsDeviceRange(from, to, bucket, dev);
+        return sendJson(res, 200, { ok: true, from, to, bucket, dev, buckets: db ?? [] });
+      }
       const r = regulator.statsRange(from, to, bucket);
       return sendJson(res, 200, {
         ok: true,

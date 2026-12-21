@@ -1109,10 +1109,20 @@ class ZoFlow extends HTMLElement {
     const from = Math.floor(d0.getTime() / 1000);
     const W = 470, H = 130, padL = 34, padR = 8, padT = 10, padB = 18;
     let bs;
+    const mb = /^bat(\d+)$/.exec(kind || '');
+    const devIdx = mb ? Number(mb[1]) : null;
     try {
-      const r = await fetch(`/api/stats?from=${from}&to=${now}&bucket=300`);
+      let url = `/api/stats?from=${from}&to=${now}&bucket=300`;
+      if (devIdx !== null) url += `&dev=${devIdx}`;
+      const r = await fetch(url);
       const j = await r.json();
       bs = j.buckets || [];
+      // ältere Backends ohne dev-Parameter: auf Gesamtwerte zurückfallen
+      if (!bs.length && devIdx !== null) {
+        const r2 = await fetch(`/api/stats?from=${from}&to=${now}&bucket=300`);
+        const j2 = await r2.json();
+        bs = j2.buckets || [];
+      }
     } catch (e) {
       return;
     }
@@ -1124,6 +1134,13 @@ class ZoFlow extends HTMLElement {
     if (kind === 'grid') series = [{ vals: bs.map((b) => b.grid), color: '#ff5c7a', zero: true }];
     else if (kind === 'pv') series = [{ vals: bs.map((b) => b.pv), color: '#f6c453', area: true }];
     else if (kind === 'hub') series = [{ vals: bs.map((b) => b.home), color: '#22d3ee', area: true }];
+    else if (devIdx !== null) {
+      // Batterie eines Geräts: Entladen positiv, Laden negativ
+      series = [
+        { vals: bs.map((b) => Number(b.dis) || 0), color: '#ff5c7a' },
+        { vals: bs.map((b) => -(Number(b.chg) || 0)), color: '#34d399' },
+      ];
+    }
     else {
       // Batterie: Entladen positiv, Laden negativ (wie im Fluss)
       series = [

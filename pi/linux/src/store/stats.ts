@@ -14,6 +14,9 @@ export interface SampleInput {
   setpoint?: number | null;
   /** Dauer des Regelzyklus in ms (null = ausgesetzt/Sparmodus) */
   cycleMs?: number | null;
+  /** Leistung je Gerät (Index): Entladen / Laden in W */
+  devDis?: number[] | null;
+  devChg?: number[] | null;
 }
 
 export interface StatsBucket {
@@ -114,8 +117,10 @@ export class Stats {
     if (!cols.some((c) => c.name === "cycle_ms")) {
       this.db.exec("ALTER TABLE samples ADD COLUMN cycle_ms REAL");
     }
+    if (!cols.some((c) => c.name === "dev_dis")) this.db.exec("ALTER TABLE samples ADD COLUMN dev_dis TEXT");
+    if (!cols.some((c) => c.name === "dev_chg")) this.db.exec("ALTER TABLE samples ADD COLUMN dev_chg TEXT");
     this.ins = this.db.prepare(
-      "INSERT OR REPLACE INTO samples(ts, grid, pv, dis, chg, home, soc, setpoint, cycle_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO samples(ts, grid, pv, dis, chg, home, soc, setpoint, cycle_ms, dev_dis, dev_chg) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     this.db.exec(`CREATE TABLE IF NOT EXISTS device_writes (
       ts INTEGER NOT NULL,
@@ -144,7 +149,19 @@ export class Stats {
   }
 
   add(s: SampleInput): void {
-    this.ins.run(Math.round(s.ts), s.grid, s.pv, s.dis, s.chg, s.home, s.soc, s.setpoint ?? null, s.cycleMs ?? null);
+    this.ins.run(
+      Math.round(s.ts),
+      s.grid,
+      s.pv,
+      s.dis,
+      s.chg,
+      s.home,
+      s.soc,
+      s.setpoint ?? null,
+      s.cycleMs ?? null,
+      Array.isArray(s.devDis) ? JSON.stringify(s.devDis) : null,
+      Array.isArray(s.devChg) ? JSON.stringify(s.devChg) : null,
+    );
   }
 
   /** Erfolgreichen Stellbefehl („Leistung gesetzt“) zählen. */
@@ -225,6 +242,21 @@ export class Stats {
       soc: r.soc === null || r.soc === undefined ? null : r2(Number(r.soc)),
       n: Number(r.n ?? 0),
     }));
+  }
+
+  /** Leistung EINES Geräts (Index) in Buckets: Entladen/Laden in W. */
+  queryDevice(fromSec: number, toSec: number, bucketSec: number, idx: number): Array<{ ts: number; dis: number; chg: number }> {
+    const bucket = Math.max(1, Math.round(bucketSec));
+    const i = Math.max(0, Math.round(idx));
+    const rows = this.db
+      .prepare(
+        `SELECT CAST(ts / $b AS INTEGER) * $b AS b,
+                AVG(CAST(json_extract(dev_dis, $p) AS REAL)) AS dis,
+                AVG(CAST(json_extract(dev_chg, $p) AS REAL)) AS chg
+         FROM samples WHERE ts >= $f AND ts < $t AND dev_dis IS NOT NULL GROUP BY b ORDER BY b`,
+      )
+      .all({ b: bucket, p: `$[${i}]`, f: Math.round(fromSec), t: Math.round(toSec) }) as Array<Record<string, number | null>>;
+    return rows.map((r) => ({ ts: Number(r.b), dis: r2(Number(r.dis ?? 0)), chg: r2(Number(r.chg ?? 0)) }));
   }
 
   /** Energie über den Zeitraum (Integration der 60-s-Mittelwerte). */
