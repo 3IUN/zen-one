@@ -62,8 +62,10 @@
 
   details.sec-det > summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; user-select:none; }
   details.sec-det > summary::-webkit-details-marker { display:none; }
-  details.sec-det > summary h2 { margin:0; font-size:16px; display:flex; align-items:center; }
-  h2 .ico { font-size:1.15em; margin-right:7px; line-height:1; filter:drop-shadow(0 0 6px rgba(88,166,255,.35)); }
+  details.sec-det > summary h2 { margin:0; font-size:16px; display:flex; align-items:baseline; flex-wrap:wrap; }
+  details.sec-det > summary h2 .sub { margin-left:6px; }
+  h2 .ico { display:inline-flex; width:19px; height:19px; margin-right:9px; color:var(--acc); filter:drop-shadow(0 0 6px rgba(88,166,255,.45)); }
+  h2 .ico svg { width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
   details.sec-det > summary:after { content:'▾'; margin-left:auto; color:var(--mut); transition:transform .15s; }
   details.sec-det:not([open]) > summary:after { transform:rotate(-90deg); }
   details.sec-det[open] > summary { margin-bottom:10px; }
@@ -121,7 +123,7 @@
 
   <!-- 1 Netzmessung -->
   <section class="card fsec" id="sec1">
-    <h2><span class="ico">⚡</span> Netzmessung</h2>
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 5 13h5l-1 9 8-11h-5l1-9z"/></svg></span> Netzmessung</h2>
     <label>Typ
       <select id="grid-type" onchange="gridTypeChanged()">
         <option value="shelly3em">Shelly Pro 3EM (RPC)</option>
@@ -147,7 +149,7 @@
 
   <!-- 2 Geräte -->
   <section class="card fsec" id="sec2">
-    <h2><span class="ico">🔋</span> Geräte (SolarFlow / Speicher)</h2>
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="15" height="10" rx="2"/><path d="M21 10v4M7 10.5v3M11 10.5v3"/></svg></span> Geräte (SolarFlow / Speicher)</h2>
     <div class="row" style="margin-top:0">
       <label class="chk" style="margin:0"><input type="radio" name="devsrc" value="manual" checked onchange="devSrcChanged()"> Händisch eintragen</label>
       <label class="chk" style="margin:0"><input type="radio" name="devsrc" value="cloud" onchange="devSrcChanged()"> Über Zendure-Cloud (apptoken)</label>
@@ -175,7 +177,7 @@
 
   <!-- 3 MQTT -->
   <section class="card fsec" id="sec3">
-    <h2><span class="ico">📡</span> MQTT <span class="sub">(optional)</span></h2>
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20v-7"/><circle cx="12" cy="10" r="1.8"/><path d="M7.4 5.2a6.6 6.6 0 0 0 0 9.6M16.6 5.2a6.6 6.6 0 0 1 0 9.6M8.5 20h7"/></svg></span> MQTT <span class="sub">(optional)</span></h2>
     <p class="sub">Für MQTT-Geräte (Hyper, Hub, AIO, Ace): Broker eintragen — Z-One verbindet sich selbst, abonniert die Geräte-Topics und übernimmt die Befehlsübersetzung. Ohne MQTT-Geräte einfach überspringen.</p>
     <div class="grid2" style="grid-template-columns:1fr 1fr">
       <label>Broker Host <input type="text" id="broker-host" placeholder="leer = lokaler Broker, sonst 192.168.x.x"></label>
@@ -198,7 +200,7 @@
 
   <!-- 4 Benachrichtigungen -->
   <section class="card fsec" id="sec4">
-    <h2><span class="ico">🔔</span> Benachrichtigungen <span class="sub">(optional)</span></h2>
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4L6 16z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg></span> Benachrichtigungen <span class="sub">(optional)</span></h2>
     <div class="grid2">
       <label>Signal Telefonnummer <input type="text" id="sig-phone" placeholder="+49…"></label>
       <label>Signal API-Key <input type="password" id="sig-apikey"></label>
@@ -210,7 +212,7 @@
 
   <!-- 5 Regelung + Speichern -->
   <section class="card fsec" id="sec5">
-    <h2><span class="ico">🎛️</span> Regelung</h2>
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 12h3M12 12h8M4 17h11M20 17h0"/><circle cx="15.5" cy="7" r="2.1"/><circle cx="9.5" cy="12" r="2.1"/><circle cx="17.5" cy="17" r="2.1"/></svg></span> Regelung</h2>
     <div class="grid2">
       <label>Intervall (ms) <input type="number" id="reg-interval" value="4000" min="3000"></label>
       <label>Sollwert / Setpoint (W) <input type="number" id="reg-setpoint" value="0" min="-1000" max="1000"></label>
@@ -245,7 +247,7 @@
 
   <!-- Standort (nur Einstellungen) -->
   <section class="card fsec settings-only" id="sec-loc">
-    <h2><span class="ico">📍</span> Standort</h2>
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s6.5-5.9 6.5-11a6.5 6.5 0 1 0-13 0c0 5.1 6.5 11 6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg></span> Standort</h2>
     <div class="grid2">
       <label>Breite (lat) <input type="number" id="loc-lat" step="0.0001" placeholder="z. B. 52.52"></label>
       <label>Länge (lon) <input type="number" id="loc-lon" step="0.0001" placeholder="z. B. 13.405"></label>
@@ -255,7 +257,7 @@
 
   <!-- 6 Zeitplan & Watchdog (nur Einstellungen) -->
   <section class="card fsec settings-only" id="sec6">
-    <h2><span class="ico">🗓️</span> Zeitplan</h2>
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg></span> Zeitplan</h2>
     <div class="row" style="margin-top:0">
       <label class="chk" style="margin:0"><input type="checkbox" id="sched-enabled"> Zeitplan aktiv</label>
       <label style="margin:0">Außerhalb der Fenster
@@ -289,7 +291,7 @@
 
   <!-- 7 Watchdog & Tagesübersicht (nur Einstellungen) -->
   <section class="card fsec settings-only" id="sec7">
-    <h2><span class="ico">🛡️</span> Watchdog &amp; Tagesübersicht</h2>
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V6l8-3z"/><path d="M9 12l2.2 2.2L15.2 10"/></svg></span> Watchdog &amp; Tagesübersicht</h2>
     <div class="grid2">
       <label>Watchdog-Intervall (s) <input type="number" id="wd-interval" min="60" step="10"></label>
       <label>Offline-Alarm nach Minuten <input type="number" id="wd-offlinemin" min="1"></label>
@@ -309,7 +311,7 @@
 
   <!-- 8 Auto-Kalibrierung (nur Einstellungen) -->
   <section class="card fsec settings-only" id="sec8">
-    <h2><span class="ico">🔧</span> Auto-Kalibrierung</h2>
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="2"/></svg></span> Auto-Kalibrierung</h2>
     <label class="chk"><input type="checkbox" id="cal-enabled"> Auto-Kalibrierung aktiv</label>
     <div class="grid2">
       <label>Startzeit (HH:MM) <input type="text" id="cal-start" placeholder="01:00"></label>
@@ -322,7 +324,7 @@
 
   <!-- Kälte-Weckruf -->
   <section class="card fsec settings-only" id="sec-cold">
-    <h2><span class="ico">❄️</span> Kälte-Weckruf</h2>
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2 3.8 16.8"/><path d="M9.5 4.2 12 6l2.5-1.8M9.5 19.8 12 18l2.5 1.8"/></svg></span> Kälte-Weckruf</h2>
     <label class="chk"><input type="checkbox" id="ck-enabled"> Kälte-Weckruf aktiv</label>
     <div class="grid2">
       <label>Ladeleistung (W) <input type="number" id="ck-power" min="50" max="2400" step="10"></label>
@@ -335,7 +337,7 @@
 
   <!-- Update (nur Einstellungen) -->
   <section class="card fsec settings-only" id="sec-upd">
-    <h2><span class="ico">🔄</span> Update</h2>
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20.5 4v5h-5"/></svg></span> Update</h2>
     <div class="grid2">
       <label>GitHub-Token (optional, privates Repo) <input type="password" id="upd-token" autocomplete="off"></label>
     </div>
@@ -344,7 +346,7 @@
 
   <!-- 9 PV-Prognose (nur Einstellungen) -->
   <section class="card fsec settings-only" id="sec9">
-    <h2><span class="ico">☀️</span> PV-Prognose</h2>
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6"/></svg></span> PV-Prognose</h2>
     <div class="grid2">
       <label>Quelle
         <select id="fc-source">
