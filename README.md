@@ -65,6 +65,21 @@ cd pi/linux
 node src/main.ts          # → http://localhost:8080/
 ```
 
+### Windows (Single-EXE)
+
+Jedes Release enthält `zen-one-win-x64.exe` (wird per GitHub Actions gebaut).
+
+1. `zen-one-win-x64.exe` herunterladen und in einen Ordner legen
+2. Doppelklick → Browser auf `http://localhost:8080`
+3. Daten liegen daneben in `data\`
+
+**Die exe ist nicht signiert** (kein Code-Signing-Zertifikat). Deshalb zeigt Windows SmartScreen beim ersten Start „Windows hat den Computer geschützt“:
+
+- Auf **„Weitere Informationen“** klicken → **„Trotzdem ausführen“**
+- Alternativ: Rechtsklick auf die Datei → Eigenschaften → **„Zulassen“** ankreuzen → OK
+
+Der Update-Knopf im Dashboard lädt später die neue exe, tauscht sie aus und startet neu.
+
 ## Struktur
 
 ```
