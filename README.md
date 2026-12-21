@@ -1,4 +1,4 @@
-<p align="center"><img src="logo.svg?v=3" alt="ZEN ONE" width="440"></p>
+<p align="center"><img src="logo.svg?v=4" alt="ZEN ONE" width="440"></p>
 
 <p align="center"><img src="docs/dashboard.jpg" alt="ZEN ONE Dashboard" width="360"> <img src="docs/configurator.jpg?v=2" alt="ZEN ONE Konfigurator" width="360"></p>
 
