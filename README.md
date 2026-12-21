@@ -85,7 +85,6 @@ Der Update-Knopf im Dashboard lädt später die neue exe, tauscht sie aus und st
 ```
 pi/linux/        Node-Edition (src, web, tests, tools, deploy)
 esp/             ESP32-S3-Edition (Arduino-Sketch, Partitionen)
-PLAN.md          Meilensteinplan (M0–M7)
 LICENSE          MIT
 ```
 

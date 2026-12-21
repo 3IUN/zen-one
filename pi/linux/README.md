@@ -6,7 +6,7 @@
 - Zielgerät 2: **ESP32-S3** (Slim-Edition inkl. Dashboard, gleiche API)
 - Zielgerät 3: **Windows** (derselbe Node-Code)
 
-**Status: M0–M3 & M5 umgesetzt (Regler, Dashboard, Konfigurator, Zeitplan, Watchdog, Statistik, MQTT, Bericht, Update-Check) — M4 (Produktiv-Umzug Pi) steht an** (siehe [PLAN.md](../../PLAN.md))
+**Status: Regler, Dashboard, Konfigurator, Zeitplan, Watchdog, Statistik, MQTT, Bericht, Update-Check und Windows-Edition sind umgesetzt.**
 
 ## Voraussetzungen
 
@@ -143,7 +143,6 @@ web/                 Dashboard (Vanilla HTML/JS, kein Build)
 tests/               node:test (Unit + Integration)
 deploy/              systemd-Unit (Vorlage) und später Windows-Skripte
 docs/                Verträge, Skizzen
-PLAN.md              Meilensteinplan (M0–M7)
 ```
 
 ## Lizenz
