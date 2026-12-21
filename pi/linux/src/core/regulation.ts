@@ -81,16 +81,8 @@ export function zeroOutputs(n: number): number[] {
   return new Array<number>(n).fill(0);
 }
 
-/** Kleinere Wiedereinschalt-Hysterese über der Entlade-Stop-Schwelle (SOC-Punkte). */
-export const DISCHARGE_UNLOCK_HYSTERESIS = 3;
-
 export function dischargeResetMarginFor(dc: DeviceConfig, cfg: AppConfig): number {
   return Math.max(3, Math.min(cfg.regulation.dischargeResetMargin, dc.maxSoc - dc.minSoc - 11));
-}
-
-/** SOC, bei dem das Entladen gesperrt wird: minSoc + Stop-Marge. */
-export function dischargeStopSoc(dc: DeviceConfig, cfg: AppConfig): number {
-  return dc.minSoc + dischargeResetMarginFor(dc, cfg);
 }
 
 function computeDischargeWeights(
@@ -105,9 +97,8 @@ function computeDischargeWeights(
     const ds = st.devices[n];
     const dc = cfg.devices[n];
     if (ds.available) {
-      const stop = dischargeStopSoc(dc, cfg);
-      if (ds.socLimit === 2 || ds.soc <= stop) ds.dischargeLocked = true;
-      else if (ds.soc >= stop + DISCHARGE_UNLOCK_HYSTERESIS) ds.dischargeLocked = false;
+      if (ds.socLimit === 2 || ds.soc <= dc.minSoc) ds.dischargeLocked = true;
+      else if (ds.soc >= dc.minSoc + dischargeResetMarginFor(dc, cfg)) ds.dischargeLocked = false;
     }
     if (
       !ds.available ||

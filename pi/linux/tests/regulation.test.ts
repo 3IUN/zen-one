@@ -165,30 +165,6 @@ test("SOC unter minSoc → Entladen gesperrt", () => {
   assert.equal(st.devices[0].dischargeLocked, true);
 });
 
-test("Entlade-Stop-Marge: SOC über minSoc + Marge → Entladen gesperrt", () => {
-  const { config, params } = prepare(makeCfg([dev("a", { minSoc: 45 })], { dischargeResetMargin: 10 }));
-  const st = emptyRegulatorState(1);
-  onlineDevices(st, [50]);
-  st.gridPower = 500;
-
-  const targets = calculateTargets(config, params, st, () => {});
-  assert.deepEqual(targets, [0]);
-  assert.equal(st.devices[0].dischargeLocked, true);
-});
-
-test("Entlade-Stop-Marge: Wiedereinschalten erst über Stop-Schwelle + Hysterese", () => {
-  const { config, params } = prepare(makeCfg([dev("a", { minSoc: 45 })], { dischargeResetMargin: 10 }));
-  const st = emptyRegulatorState(1);
-  onlineDevices(st, [56]);
-  st.devices[0].dischargeLocked = true;
-  st.gridPower = 500;
-  calculateTargets(config, params, st, () => {});
-  assert.equal(st.devices[0].dischargeLocked, true);
-  onlineDevices(st, [58]);
-  calculateTargets(config, params, st, () => {});
-  assert.equal(st.devices[0].dischargeLocked, false);
-});
-
 test("SOC am maxSoc → kein Laden", () => {
   const { config, params } = prepare(makeCfg([dev("a")]));
   const st = emptyRegulatorState(1);

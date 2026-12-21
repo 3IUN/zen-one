@@ -14,8 +14,7 @@ import { minSocForMonth, parseHm, resolveMode, sunTimes } from "./core/schedule.
 import {
   applyOutputs,
   calculateTargets,
-  DISCHARGE_UNLOCK_HYSTERESIS,
-  dischargeStopSoc,
+  dischargeResetMarginFor,
   gridReverseUpdateTarget,
   markWriteSuccess,
 } from "./core/regulation.ts";
@@ -293,9 +292,8 @@ export class Regulator {
         const dc = nextCfg.devices[i];
         const ds = this.st.devices[i];
         if (!ds || !ds.available) continue;
-        const stop = dischargeStopSoc(dc, this.cfg);
-        if (ds.socLimit === 2 || ds.soc <= stop) ds.dischargeLocked = true;
-        else if (ds.soc >= stop + DISCHARGE_UNLOCK_HYSTERESIS) ds.dischargeLocked = false;
+        if (ds.socLimit === 2 || ds.soc <= dc.minSoc) ds.dischargeLocked = true;
+        else if (ds.soc >= dc.minSoc + dischargeResetMarginFor(dc, this.cfg)) ds.dischargeLocked = false;
       }
     }
     // Caches nur verwerfen, wenn sich die zugehörige Konfiguration wirklich geändert hat
