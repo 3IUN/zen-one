@@ -17,6 +17,7 @@ import {
   dischargeResetMarginFor,
   gridReverseUpdateTarget,
   markWriteSuccess,
+  prepare,
 } from "./core/regulation.ts";
 import { fetchForecast, type ForecastData } from "./io/forecast.ts";
 import { fetchWeather, type WeatherData } from "./io/weather.ts";
@@ -161,6 +162,8 @@ export interface RegulatorExtras {
   stats?: Stats;
   state?: StateStore;
   notifier?: Notifier;
+  /** Konfigurationsänderungen aus der Regelung heraus sichern (z. B. Monats-MinSoc am 1.) */
+  saveConfig?: (cfg: AppConfig) => void;
 }
 
 /** PV eines Geräts: eigene MPPT-Leistung + Off-Grid-Einspeisung (negativer gridOffPower → positiv gezählt). */
@@ -183,6 +186,7 @@ export class Regulator {
   private io: RegulatorIo;
   private stats?: Stats;
   private stateStore?: StateStore;
+  private saveConfig?: (cfg: AppConfig) => void;
   private notifier: Notifier;
   private offlineSince: number[];
   private offlineSent: boolean[];
@@ -238,6 +242,7 @@ export class Regulator {
     this.st = emptyRegulatorState(this.cfg.devices.length);
     this.stats = extras.stats;
     this.stateStore = extras.state;
+    this.saveConfig = extras.saveConfig;
     const notifyCfg = this.cfg.notify ?? {
       signal: { phone: "", apikey: "" },
       whatsapp: { phone: "", apikey: "" },
@@ -621,7 +626,10 @@ export class Regulator {
     // Kälte-Weckruf (vor dem Zeitplan: Gerät wird für Pläne ausgeklammert)
     await this.coldTick(now);
 
-    // Zeitplan (Modi zero/fixed/charge/locked, Außen-Modus, Ausschluss, minSoc-Reserve)
+    // Monats-MinSoc: nur am 1. des Monats einmal in die Geräte-Konfiguration schreiben
+    this.applyMonthlyMinSoc(now);
+
+    // Zeitplan (Modi zero/fixed/charge/locked, Außen-Modus, Ausschluss)
     const effCfg = await this.applySchedule(now);
 
     // Manuelles Laden: Start nachziehen (falls Gerät vorher offline war), Auto-Stopp bei 100 %
@@ -678,6 +686,36 @@ export class Regulator {
   }
 
   // ---- Zeitplan -------------------------------------------------------------
+
+  /**
+   * Monatliche minSoc-Vorgabe: wird nur am 1. des Monats einmal je Monat in die
+   * Geräte-Konfiguration geschrieben (und damit ans Gerät synchronisiert).
+   * Danach gelten wieder die Geräte-Einstellungen – manuelle Änderungen bleiben.
+   */
+  private applyMonthlyMinSoc(now: Date): void {
+    if (now.getDate() !== 1) return;
+    const monthly = minSocForMonth(this.cfg.schedule, now.getMonth());
+    if (monthly === null) return;
+    const p2 = (n: number) => String(n).padStart(2, "0");
+    const key = `${now.getFullYear()}-${p2(now.getMonth() + 1)}`;
+    if (this.stateStore?.data.minSocApplied === key) return;
+    const devs = this.cfg.devices.map((d) => {
+      const minSoc = Math.max(5, Math.min(d.maxSoc - 5, monthly));
+      return minSoc !== d.minSoc ? { ...d, minSoc } : d;
+    });
+    const changed = devs.some((d, i) => d !== this.cfg.devices[i]);
+    if (changed) {
+      this.updateConfig(prepare({ ...this.cfg, devices: devs }));
+      this.saveConfig?.(this.cfg);
+      this.log(`Monats-MinSoc ${monthly} % (${key}) an Geräte geschrieben`);
+    } else {
+      this.log(`Monats-MinSoc ${monthly} % (${key}) gilt bereits`);
+    }
+    if (this.stateStore) {
+      this.stateStore.data.minSocApplied = key;
+      this.stateStore.save();
+    }
+  }
 
   private async applySchedule(now: Date): Promise<AppConfig> {
     const cfg = this.cfg;
@@ -740,12 +778,10 @@ export class Regulator {
       }
     }
 
-    const monthly = minSocForMonth(s, now.getMonth());
     let fixedPower: number | null = null;
     const devices = cfg.devices.map((dc, i) => {
       const d = { ...dc };
       if (excluded.has(dc.id)) return d;
-      if (monthly !== null) d.minSoc = Math.max(5, Math.min(d.maxSoc - 5, monthly));
 
       // Laufende Kalibrierung: Gerät lädt manuell mit maxInputPower, alle Pläne halten sich raus.
       if (this.calibRun.has(i)) {

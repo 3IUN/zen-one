@@ -103,7 +103,7 @@ Der Regler holt die Prognose je `intervalMin` (Default 60) und liefert sie im `/
 
 - **Zeitplan**: `schedule.windows[]` — `{days:[0-6], from, to, mode: zero|fixed|charge|locked, power?, soc?, chargePower?, fromOffset?, toOffset?}`;
   `from`/`to` dürfen `"sunrise"`/`"sunset"` sein (mit Versatz in Minuten, braucht `location:{lat,lon}`),
-  `outside` = `"locked"` (Entladen gesperrt) oder `"zero"`, `excluded[]` Gerät-IDs, `minSoc.values[12]` Monatsreserve.
+  `outside` = `"locked"` (Entladen gesperrt) oder `"zero"`, `excluded[]` Gerät-IDs, `minSoc.values[12]` Monatsreserve (**wird nur am 1. des Monats einmal in die Geräte-minSoc geschrieben**; danach gelten die Geräte-Einstellungen).
   Im charge-Fenster wird Netz-Laden (inputLimit) gestartet und beim Ziel-SOC/Fensterende beendet.
 - **Watchdog**: Gerät offline nach `watchdog.offlineCycles` Zyklen → Meldung, wieder da → Meldung;
   schwache Packs unter `packMinVolt` → Meldung (Reset ab `packResetVolt`); `lastFull` wird bei 100 % gespeichert.

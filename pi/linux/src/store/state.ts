@@ -17,6 +17,8 @@ export interface PersistentState {
   forecast?: { data: unknown; at: number } | null;
   /** Kälte-Weckruf: Tageszähler und letztes Ende je Geräte-ID */
   cold?: Record<string, { d: string; n: number; end: number; block: boolean }>;
+  /** Monat (YYYY-MM), für den die monatliche minSoc-Vorgabe zuletzt am Monatsersten geschrieben wurde */
+  minSocApplied?: string | null;
 }
 
 export function defaultPersistentState(): PersistentState {
@@ -47,6 +49,7 @@ export class StateStore {
       packLow: loaded.packLow && typeof loaded.packLow === "object" ? loaded.packLow : {},
       forecast: loaded.forecast ?? null,
       cold: loaded.cold && typeof loaded.cold === "object" ? loaded.cold : {},
+      minSocApplied: typeof loaded.minSocApplied === "string" ? loaded.minSocApplied : null,
     };
   }
 
