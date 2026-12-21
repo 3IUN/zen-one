@@ -9,6 +9,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/favicon-180.png">
 <title>ZEN ONE — Konfigurator</title>
 <style>
+@font-face { font-family:'Orbitron'; src:url('/fonts/orbitron-800.woff2') format('woff2'); font-weight:800; font-style:normal; font-display:swap; }
   :root { color-scheme: dark; --bg:#0e1116; --card:#171c24; --card2:#1c2330; --line:#2a3340; --fg:#e6edf3; --mut:#8b98a8; --ok:#3fb950; --warn:#e3b341; --bad:#f85149; --acc:#58a6ff; }
   * { box-sizing: border-box; }
   body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); }
@@ -86,13 +87,11 @@
   /* Lade-Overlay mit langsam aufgebautem Logo (Seitenwechsel) */
   #loOv { position:fixed; inset:0; z-index:9999; background:radial-gradient(60% 60% at 50% 45%, #141a23 0%, #0b0e13 100%); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; opacity:0; pointer-events:none; transition:opacity .18s ease; }
   #loOv.on { opacity:1; pointer-events:auto; }
-  #loOv .zoB { width:118px; height:118px; border-radius:26px; background:#0c1322; border:2px solid #22304a; display:flex; flex-direction:column; align-items:center; justify-content:center; animation:zoBadge 2.8s cubic-bezier(.22,1.15,.36,1) infinite; }
-  #loOv .zoB .zo { font-size:52px; font-weight:800; line-height:1; letter-spacing:-1px; background:linear-gradient(100deg,#2f7d4f 0%,#4ade80 32%,#e6fff0 50%,#4ade80 68%,#2f7d4f 100%); background-size:220% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 0 10px rgba(74,222,128,.55)); animation:zoWord 2.8s ease-in-out infinite; }
-  #loOv .zoB .one { margin-top:3px; font-size:12px; font-weight:700; letter-spacing:.34em; color:#e8eefc; animation:zoOne 2.8s ease-in-out infinite; }
-  #loOv .loTxt { color:var(--mut); font-size:13px; letter-spacing:.04em; animation:loPulse 1.6s infinite ease-in-out; }
-  @keyframes zoBadge { 0%{opacity:0; transform:scale(.78) rotate(-5deg); box-shadow:0 0 0 rgba(74,222,128,0)} 20%{opacity:1; transform:scale(1.03) rotate(0)} 32%{transform:scale(1)} 74%{opacity:1; transform:scale(1); box-shadow:0 0 30px rgba(74,222,128,.38)} 100%{opacity:0; transform:scale(1.05)} }
-  @keyframes zoWord { 0%,8%{opacity:0; transform:translateY(8px) scale(.9); background-position:110% 0} 26%{opacity:1; transform:none} 58%{background-position:-110% 0} 100%{background-position:-110% 0; opacity:1} }
-  @keyframes zoOne { 0%,24%{opacity:0; letter-spacing:.7em} 42%{opacity:.92; letter-spacing:.34em} 100%{opacity:.92; letter-spacing:.34em} }
+  #loOv .zoB { display:flex; flex-direction:column; align-items:center; animation:zoBuild 3.4s ease-in-out infinite; }
+  #loOv .zoB .zo { font-family:'Orbitron', system-ui, sans-serif; font-size:52px; font-weight:800; line-height:1; letter-spacing:2px; color:#4ade80; text-shadow:0 0 16px rgba(74,222,128,.55), 0 0 38px rgba(74,222,128,.28); }
+  #loOv .zoB .one { font-family:'Orbitron', system-ui, sans-serif; margin-top:8px; font-size:10px; font-weight:800; letter-spacing:.42em; color:#e8eefc; animation:zoOneIn 3.4s ease-out infinite; }
+  @keyframes zoBuild { 0%{opacity:0; transform:translateY(8px) scale(.93)} 14%{opacity:1; transform:none} 80%{opacity:1; transform:none} 100%{opacity:0; transform:scale(1.03)} }
+  @keyframes zoOneIn { 0%,10%{opacity:0; letter-spacing:.66em} 27%{opacity:.95; letter-spacing:.34em} 80%{opacity:.95; letter-spacing:.34em} 100%{opacity:0; letter-spacing:.34em} }
   @keyframes loPulse { 0%,100%{opacity:.55} 50%{opacity:1} }
 </style>
 </head>

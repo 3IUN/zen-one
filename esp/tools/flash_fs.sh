@@ -23,6 +23,7 @@ OUTREAL="$OUT"
 
 # 1. statische Web-Dateien
 cp "$ROOT"/pi/linux/web/favicon-* "$ROOT"/pi/linux/web/wakelock.mp4 "$STAGE/"
+cp -r "$ROOT/pi/linux/web/fonts" "$STAGE/fonts"
 
 # 2. gzip
 for f in index.html setup.html flow.js; do
