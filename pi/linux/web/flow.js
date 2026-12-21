@@ -68,7 +68,7 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .soc-row b{color:var(--txt);font-weight:650;font-variant-numeric:tabular-nums;margin-left:auto}
 .avail{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px;margin-top:6px;font-size:.74em;color:#8fe3a8}
 .avail b{color:#8fe3a8;font-weight:700;font-variant-numeric:tabular-nums;margin-left:auto}
-.full-line{display:block;margin-top:5px;font-size:.72em;color:rgb(var(--mut));cursor:pointer;font-variant-numeric:tabular-nums}
+.full-line{display:block;margin-top:4px;font-size:.6em;color:rgb(var(--mut));cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap}
 .full-line.fresh{color:#5ccb76}
 .full-line.aging{color:#f2a93b}
 .full-line.stale{color:#f0776b}
