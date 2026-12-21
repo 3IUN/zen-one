@@ -68,6 +68,10 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .soc-row b{color:var(--txt);font-weight:650;font-variant-numeric:tabular-nums;margin-left:auto}
 .avail{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px;margin-top:6px;font-size:.74em;color:#8fe3a8}
 .avail b{color:#8fe3a8;font-weight:700;font-variant-numeric:tabular-nums;margin-left:auto}
+.full-line{display:block;margin-top:5px;font-size:.72em;color:rgb(var(--mut));cursor:pointer;font-variant-numeric:tabular-nums}
+.full-line.fresh{color:#5ccb76}
+.full-line.aging{color:#f2a93b}
+.full-line.stale{color:#f0776b}
 .hub-wrap{grid-area:hub;display:flex;flex-direction:column;align-items:center}
 .hub{position:relative;width:100%;max-width:250px}
 :host(.silk) .hub{max-width:320px}
@@ -192,6 +196,7 @@ class ZoFlow extends HTMLElement {
     this._built = false;
     this._devs = -1;
     this._anim = {};
+    this._fullShow = {};
     this._raf = null;
   }
 
@@ -224,6 +229,7 @@ class ZoFlow extends HTMLElement {
         <div class="soc"><div class="soc-fill"></div><div class="soc-low"></div><div class="soc-high"></div></div>
         <div class="soc-row"><span>Ladestand</span><b class="soc-txt">—</b></div>
         <div class="avail"><span>verfügbar</span><b class="avail-kwh">—</b></div>
+        <div class="full-line" data-full="${i}" title="Letzte Vollladung (100 %) – antippen für Datum">—</div>
       </div>`).join('');
 
     const links = ['pv', 'grid', ...devices.map((_, i) => 'bat' + i)];
@@ -302,6 +308,12 @@ class ZoFlow extends HTMLElement {
 
     // Klicks: Kacheln/Hub → Detail-Fenster
     this._$$('.node').forEach((el) => el.addEventListener('click', () => this._openDetail(el.dataset.k)));
+    this._$$('.full-line').forEach((el) => el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const i = Number(el.dataset.full);
+      this._fullShow[i] = !this._fullShow[i];
+      if (this._st) this._update();
+    }));
     const core = this._$('.core');
     if (core) core.addEventListener('click', () => this._openDetail('hub'));
     const dlg = this._$('dialog.det');
@@ -469,6 +481,31 @@ class ZoFlow extends HTMLElement {
         const cap = Number(d.capacityKwh) || 0;
         const avail = cap > 0 ? Math.max(0, ((d.soc - (d.minSoc ?? 0)) / 100) * cap) : null;
         avB.textContent = d.available ? (avail === null ? '—' : fmtKwh(avail) + ' kWh') : '–';
+      }
+      // Letzte Vollladung (100 %): "vor 1 Tag" usw. + Farbe wie Surfer (frisch/alternd/alt)
+      const fullEl = node.querySelector('.full-line');
+      if (fullEl) {
+        fullEl.classList.remove('fresh', 'aging', 'stale');
+        const raw = d.lastFull == null ? '' : String(d.lastFull).trim();
+        let y = 0, mo = 0, dy = 0;
+        if (/^\d{4}-\d{2}-\d{2}/.test(raw)) { y = +raw.slice(0, 4); mo = +raw.slice(5, 7); dy = +raw.slice(8, 10); }
+        else if (/^\d{8}$/.test(raw)) { y = +raw.slice(0, 4); mo = +raw.slice(4, 6); dy = +raw.slice(6, 8); }
+        if (!y || !mo || !dy) {
+          fullEl.textContent = '100 %: noch nicht erfasst';
+        } else {
+          const now = new Date();
+          const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+          const age = Math.round((todayUtc - Date.UTC(y, mo - 1, dy)) / 86400000);
+          if (age < 0) fullEl.textContent = '100 %: Datum ungültig';
+          else {
+            fullEl.classList.add(age < 7 ? 'fresh' : (age <= 20 ? 'aging' : 'stale'));
+            if (this._fullShow && this._fullShow[i]) {
+              fullEl.textContent = '100 %: ' + String(dy).padStart(2, '0') + '.' + String(mo).padStart(2, '0') + '.' + y;
+            } else {
+              fullEl.textContent = '100 %: ' + (age === 0 ? 'heute' : age === 1 ? 'vor 1 Tag' : 'vor ' + age + ' Tagen');
+            }
+          }
+        }
       }
     });
 
