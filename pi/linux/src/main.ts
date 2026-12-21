@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dataDir, loadConfig, saveConfig } from "./config.ts";
@@ -55,6 +56,22 @@ server.listen(port, () => {
   );
   hub.start();
   regulator.start();
+  // Portable Windows-exe: Dashboard automatisch im Standardbrowser öffnen
+  if (
+    process.platform === "win32" &&
+    process.execPath.toLowerCase().endsWith(".exe") &&
+    process.env.ZENDURE_NO_BROWSER !== "1"
+  ) {
+    try {
+      spawn(process.env.ComSpec || "cmd.exe", ["/c", `start "" "http://localhost:${port}/"`], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      }).unref();
+    } catch {
+      /* Browser-Start fehlgeschlagen – URL steht im Log */
+    }
+  }
 });
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
