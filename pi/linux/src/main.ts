@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
+import { setDefaultResultOrder } from "node:dns";
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dataDir, loadConfig, saveConfig } from "./config.ts";
@@ -46,6 +47,9 @@ const io: RegulatorIo = {
 };
 const regulator = new Regulator(prepared, io, { stats, state: stateStore });
 reg = regulator;
+
+// Windows: DNS liefert teils IPv6 zuerst, obwohl IPv6 nicht geroutet ist → IPv4 bevorzugen (GitHub-Abruf).
+try { setDefaultResultOrder("ipv4first"); } catch { /* egal */ }
 
 const port = Number(process.env.ZENDURE_PORT ?? raw.port) || 8080;
 const server = createApp(webDir, regulator);

@@ -31,6 +31,8 @@ export interface UpdateInfo {
   checkedAt: number;
   releaseTag: string | null;
   releaseUrl: string | null;
+  /** Fehlermeldung, falls der GitHub-Abruf fehlgeschlagen ist */
+  error?: string | null;
 }
 
 function git(args: string[], timeout = 3000): string | null {
@@ -85,7 +87,7 @@ interface ReleaseInfo {
   url: string | null;
 }
 
-async function fetchLatestRelease(): Promise<ReleaseInfo | null> {
+async function fetchLatestRelease(): Promise<{ rel: ReleaseInfo | null; error?: string }> {
   try {
     const headers: Record<string, string> = {
       Accept: "application/vnd.github+json",
@@ -95,26 +97,30 @@ async function fetchLatestRelease(): Promise<ReleaseInfo | null> {
     if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
       headers,
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(10000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) return { rel: null, error: `GitHub HTTP ${res.status}` };
     const j = (await res.json()) as { tag_name?: string; published_at?: string; html_url?: string };
     const tag = typeof j.tag_name === "string" ? j.tag_name.trim() : "";
-    if (!tag) return null;
+    if (!tag) return { rel: null, error: "kein tag_name in GitHub-Antwort" };
     return {
-      tag,
-      version: tag.replace(/^v/i, ""),
-      date: j.published_at ?? null,
-      url: j.html_url ?? null,
+      rel: {
+        tag,
+        version: tag.replace(/^v/i, ""),
+        date: j.published_at ?? null,
+        url: j.html_url ?? null,
+      },
     };
-  } catch {
-    return null;
+  } catch (e) {
+    const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    return { rel: null, error: msg };
   }
 }
 
 export async function checkUpdate(): Promise<UpdateInfo> {
   const local = localBuild();
-  const rel = await fetchLatestRelease();
+  const { rel, error } = await fetchLatestRelease();
+  if (error) console.log(`Update-Check fehlgeschlagen: ${error}`);
   const remote: BuildInfo | null = rel ? { version: rel.version, commit: null, date: rel.date } : null;
   const updateAvailable = !!(rel && semverNewer(rel.version, local.version));
   return {
@@ -126,6 +132,7 @@ export async function checkUpdate(): Promise<UpdateInfo> {
     checkedAt: Date.now(),
     releaseTag: rel ? rel.tag : null,
     releaseUrl: rel ? rel.url : null,
+    error: error ?? null,
   };
 }
 
