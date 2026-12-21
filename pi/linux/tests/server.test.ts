@@ -38,7 +38,7 @@ test("GET / liefert das Dashboard (HTML)", async () => {
     assert.equal(res.status, 200);
     assert.match(res.headers.get("content-type") ?? "", /text\/html/);
     const body = await res.text();
-    assert.match(body, /Zendure One/);
+    assert.match(body, /ZEN ONE/);
     assert.match(body, /\/api\/state/);
   });
 });

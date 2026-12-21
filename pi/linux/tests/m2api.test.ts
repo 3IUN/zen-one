@@ -162,7 +162,7 @@ test("Konfigurator-Seite wird ausgeliefert", async () => {
     const res = await fetch(`${base}/setup.html`);
     assert.equal(res.status, 200);
     const body = await res.text();
-    assert.match(body, /Zendure One — Konfigurator/);
+    assert.match(body, /ZEN ONE — Konfigurator/);
     assert.match(body, /api\/config/);
   });
 });

@@ -204,7 +204,7 @@ Umsetzung:
 
 ## 11. Offene Punkte (Entscheidung nötig)
 
-- **Projektname / Repo**: `zendure-one` (`3IUN/zendure-one`)
+- **Projektname / Repo**: `zen-one` (`3IUN/zen-one`)
 - **Port** (Vorschlag: 8080, per Config änderbar)
 - **Auth**: Basic-Auth wie Add-on (Vorschlag) oder Session-Cookie?
 - **Regelintervall**: Default **4 s** (wie Referenz), im Konfigurator einstellbar · Historie-Auflösung (Vorschlag 60 s + Tagesaggregate)

@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { VERSION } from "./version.ts";
 
-export const REPO = "3IUN/zendure-one";
+export const REPO = "3IUN/zen-one";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 export interface BuildInfo {

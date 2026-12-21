@@ -3324,7 +3324,7 @@ static void h_update() {
     strftime(b, sizeof(b), "%Y-%m-%dT%H:%M:%S", &tmv);
     loc["date"] = b;
   }
-  d["repo"] = "https://github.com/3IUN/zendure-one";
+  d["repo"] = "https://github.com/3IUN/zen-one";
   String tok = g_cfg["update"]["token"] | "";
   if (tok.length() == 0) {
     d["remote"] = nullptr;
@@ -3332,7 +3332,7 @@ static void h_update() {
     d["note"] = "Token in Einstellungen (Update) eintragen";
   } else {
     String body;
-    if (httpsGetHdrs("https://api.github.com/repos/3IUN/zendure-one/commits/main", tok, body)) {
+    if (httpsGetHdrs("https://api.github.com/repos/3IUN/zen-one/commits/main", tok, body)) {
       JsonDocument r;
       if (!deserializeJson(r, body)) {
         String sha = r["sha"] | "";
@@ -3365,7 +3365,7 @@ static void h_app_update() {
   addCors();
   if (g_server->method() == HTTP_OPTIONS) { g_server->send(204); return; }
   if (g_server->method() != HTTP_POST) { sendJson(405, "{\"ok\":false,\"error\":\"method not allowed\"}"); return; }
-  String url = g_cfg["update"]["firmwareUrl"] | "https://raw.githubusercontent.com/3IUN/zendure-one/main/esp/firmware/zendure_one_esp32.bin";
+  String url = g_cfg["update"]["firmwareUrl"] | "https://raw.githubusercontent.com/3IUN/zen-one/main/esp/firmware/zendure_one_esp32.bin";
   String tok = g_cfg["update"]["token"] | "";
   sendJson(200, "{\"ok\":true,\"message\":\"Update startet\"}");
   logLine("Firmware-Update: " + url);
