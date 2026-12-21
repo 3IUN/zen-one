@@ -90,7 +90,7 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .hub-lbl{font-size:.62em;letter-spacing:.16em;text-transform:uppercase;color:rgb(var(--mut));font-weight:650;margin-top:7px}
 .mix .aut-pill{flex-basis:100%;display:inline-flex;justify-content:center;align-items:center;width:max-content;max-width:100%;margin:9px auto 0;padding:4px 16px;border:1px solid var(--stroke);border-radius:999px;background:var(--glass);color:rgb(var(--mut));font-size:.95em;letter-spacing:.06em;text-transform:uppercase;font-weight:600}
 .mix .aut-pill b{margin-left:6px;color:var(--txt);letter-spacing:.02em}
-.brand{margin-left:14px;font-size:.95em;font-weight:650;letter-spacing:.01em;color:var(--txt);cursor:pointer;user-select:none;text-shadow:0 0 10px rgba(var(--home),.55),0 0 26px rgba(var(--home),.3)}
+.brand{position:relative;margin-left:14px;font-size:.95em;font-weight:650;letter-spacing:.01em;color:var(--txt);cursor:pointer;user-select:none;text-shadow:0 0 10px rgba(var(--home),.55),0 0 26px rgba(var(--home),.3)}
 .brand:hover{text-shadow:0 0 12px rgba(var(--home),.8),0 0 32px rgba(var(--home),.45)}
 .brand .brand-z{position:relative;display:inline-block;font-size:1.34em;line-height:.9;color:#4ade80;text-shadow:0 0 12px rgba(74,222,128,.45),0 0 26px rgba(74,222,128,.2)}
 .brand .brand-o{position:relative;display:inline-block;font-size:1.34em;line-height:.9;color:#4ade80;text-shadow:0 0 12px rgba(74,222,128,.45),0 0 26px rgba(74,222,128,.2)}
@@ -98,9 +98,18 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .brand.xmas svg.hat{display:block;width:24px;height:18px;left:-8px;top:-5px;transform:rotate(-26deg);opacity:.8}
 .brand.easter svg.ears{display:block;width:23px;height:26px;left:-3px;top:-24px}
 .brand.easter svg.egg{display:block;width:11px;height:14px;right:-13px;bottom:-3px;transform:rotate(16deg)}
+.brand svg.fireworks{display:none;position:absolute;left:-46px;top:-34px;width:124px;height:82px;overflow:visible;pointer-events:none}
+.brand.newyear svg.fireworks{display:block}
+.brand svg.fireworks g.fw{transform-box:fill-box;transform-origin:center;opacity:0;animation:fwBurst 2.6s ease-out infinite}
+.brand svg.fireworks g.fw1{animation-delay:.05s}
+.brand svg.fireworks g.fw2{animation-delay:.7s}
+.brand svg.fireworks g.fw3{animation-delay:1.35s}
+.brand svg.fireworks g.fw4{animation-delay:1.95s}
+@keyframes fwBurst{0%{opacity:0;transform:scale(.2)}10%{opacity:1}45%{opacity:1;transform:scale(1)}70%{opacity:0;transform:scale(1.2)}100%{opacity:0;transform:scale(1.2)}}
 .wx-demo{display:none;margin-left:14px;font-size:.62em;letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:rgb(var(--pv));opacity:.9}
 .wx-demo.on{display:inline-block}
-.temp{margin-left:10px;font-size:.7em;color:rgb(var(--mut));font-weight:600;letter-spacing:.01em;font-variant-numeric:tabular-nums}
+.temp{margin-left:10px;font-size:.7em;color:rgb(var(--mut));font-weight:600;letter-spacing:.01em;font-variant-numeric:tabular-nums;cursor:pointer}
+.wrap.wx-off .sky{display:none}
 .temp:empty{display:none}
 .mix{display:flex;font-size:.7em;color:rgb(var(--mut));flex-wrap:wrap;justify-content:center;margin-top:44px;transform:translateY(56px)}
 .mix span{display:flex;align-items:center;margin:0 6px}
@@ -247,7 +256,7 @@ class ZoFlow extends HTMLElement {
         </div>
         <div class="content">
         <header>
-          <div class="title"><span class="live"></span><span class="clock"></span><span class="temp"></span><span class="brand" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden" onclick="toggleBelow()"><span class="brand-z">Z<svg class="ears" viewBox="0 0 32 34" aria-hidden="true"><g transform="rotate(-14 10 20)"><ellipse cx="10" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="10" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g><g transform="rotate(12 22 20)"><ellipse cx="22" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="22" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g></svg><svg class="egg" viewBox="0 0 14 18" aria-hidden="true"><ellipse cx="7" cy="9.5" rx="6.2" ry="8" fill="#f7d6e0"/><path d="M2.2 8 Q4 6 6 8 T10 8 T12.6 7.6" stroke="#7ee787" stroke-width="1.6" fill="none"/><path d="M1.6 12 Q4 10 6.5 12 T11.8 12" stroke="#f6c453" stroke-width="1.6" fill="none"/></svg></span>EN <span class="brand-o">O<svg class="hat" viewBox="0 0 40 30" aria-hidden="true"><path d="M3 24 L13 7 Q20 1 29 5 Q36 9 34 21 Z" fill="#d63a3a"/><path d="M11 12 Q18 7 26 9" stroke="#f3f3f3" stroke-width="3" fill="none" opacity=".85"/><rect x="1" y="20" width="35" height="8" rx="4" fill="#f7f7f7"/><circle cx="31" cy="4" r="4" fill="#f7f7f7"/></svg></span>NE</span><span class="wx-demo"></span></div>
+          <div class="title"><span class="live"></span><span class="clock"></span><span class="temp" title="Klick: Wetteranimation an/aus"></span><span class="brand" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden" onclick="toggleBelow()"><svg class="fireworks" viewBox="0 0 124 82" aria-hidden="true"><g transform="translate(25,27)"><g class="fw fw1"><g stroke="#f6c453" stroke-width="2.2" stroke-linecap="round"><path d="M7 0H19"/><path d="M-7 0H-19"/><path d="M0 7V19"/><path d="M0-7V-19"/><path d="M5 5L13.4 13.4"/><path d="M-5 5L-13.4 13.4"/><path d="M5-5L13.4-13.4"/><path d="M-5-5L-13.4-13.4"/></g><circle r="2.6" fill="#fff" opacity=".92"/><g fill="#f6c453"><circle cx="22.5" cy="0" r="1.7"/><circle cx="-22.5" cy="0" r="1.7"/><circle cx="0" cy="22.5" r="1.7"/><circle cx="0" cy="-22.5" r="1.7"/></g></g></g><g transform="translate(97,22)"><g class="fw fw2"><g stroke="#f472b6" stroke-width="2.2" stroke-linecap="round"><path d="M7 0H19"/><path d="M-7 0H-19"/><path d="M0 7V19"/><path d="M0-7V-19"/><path d="M5 5L13.4 13.4"/><path d="M-5 5L-13.4 13.4"/><path d="M5-5L13.4-13.4"/><path d="M-5-5L-13.4-13.4"/></g><circle r="2.6" fill="#fff" opacity=".92"/><g fill="#f472b6"><circle cx="22.5" cy="0" r="1.7"/><circle cx="-22.5" cy="0" r="1.7"/><circle cx="0" cy="22.5" r="1.7"/><circle cx="0" cy="-22.5" r="1.7"/></g></g></g><g transform="translate(19,63)"><g class="fw fw3"><g stroke="#67e8f9" stroke-width="2.2" stroke-linecap="round"><path d="M7 0H19"/><path d="M-7 0H-19"/><path d="M0 7V19"/><path d="M0-7V-19"/><path d="M5 5L13.4 13.4"/><path d="M-5 5L-13.4 13.4"/><path d="M5-5L13.4-13.4"/><path d="M-5-5L-13.4-13.4"/></g><circle r="2.6" fill="#fff" opacity=".92"/><g fill="#67e8f9"><circle cx="22.5" cy="0" r="1.7"/><circle cx="-22.5" cy="0" r="1.7"/><circle cx="0" cy="22.5" r="1.7"/><circle cx="0" cy="-22.5" r="1.7"/></g></g></g><g transform="translate(103,61)"><g class="fw fw4"><g stroke="#a3e635" stroke-width="2.2" stroke-linecap="round"><path d="M7 0H19"/><path d="M-7 0H-19"/><path d="M0 7V19"/><path d="M0-7V-19"/><path d="M5 5L13.4 13.4"/><path d="M-5 5L-13.4 13.4"/><path d="M5-5L13.4-13.4"/><path d="M-5-5L-13.4-13.4"/></g><circle r="2.6" fill="#fff" opacity=".92"/><g fill="#a3e635"><circle cx="22.5" cy="0" r="1.7"/><circle cx="-22.5" cy="0" r="1.7"/><circle cx="0" cy="22.5" r="1.7"/><circle cx="0" cy="-22.5" r="1.7"/></g></g></g></svg><span class="brand-z">Z<svg class="ears" viewBox="0 0 32 34" aria-hidden="true"><g transform="rotate(-14 10 20)"><ellipse cx="10" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="10" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g><g transform="rotate(12 22 20)"><ellipse cx="22" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="22" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g></svg><svg class="egg" viewBox="0 0 14 18" aria-hidden="true"><ellipse cx="7" cy="9.5" rx="6.2" ry="8" fill="#f7d6e0"/><path d="M2.2 8 Q4 6 6 8 T10 8 T12.6 7.6" stroke="#7ee787" stroke-width="1.6" fill="none"/><path d="M1.6 12 Q4 10 6.5 12 T11.8 12" stroke="#f6c453" stroke-width="1.6" fill="none"/></svg></span>EN <span class="brand-o">O<svg class="hat" viewBox="0 0 40 30" aria-hidden="true"><path d="M3 24 L13 7 Q20 1 29 5 Q36 9 34 21 Z" fill="#d63a3a"/><path d="M11 12 Q18 7 26 9" stroke="#f3f3f3" stroke-width="3" fill="none" opacity=".85"/><rect x="1" y="20" width="35" height="8" rx="4" fill="#f7f7f7"/><circle cx="31" cy="4" r="4" fill="#f7f7f7"/></svg></span>NE</span><span class="wx-demo"></span></div>
           <slot name="appbar"></slot>
         </header>
         <div class="stage">
@@ -308,6 +317,8 @@ class ZoFlow extends HTMLElement {
 
     // Klicks: Kacheln/Hub → Detail-Fenster
     this._$$('.node').forEach((el) => el.addEventListener('click', () => this._openDetail(el.dataset.k)));
+    const tempEl = this._$('.temp');
+    if (tempEl) tempEl.addEventListener('click', (e) => { e.stopPropagation(); this._setWxOff(!this._wxOff); });
     this._$$('.full-line').forEach((el) => el.addEventListener('click', (e) => {
       e.stopPropagation();
       const i = Number(el.dataset.full);
@@ -398,14 +409,16 @@ class ZoFlow extends HTMLElement {
       if (brand) {
         const n = new Date();
         const mm = n.getMonth() + 1, dd = n.getDate();
-        const xmas = mm === 12 || (mm === 11 && dd >= 20) || (mm === 1 && dd <= 6);
+        const newyear = (mm === 12 && dd === 31) || (mm === 1 && dd === 1); // Silvester/Neujahr: Mütze weg, Feuerwerk
+        const xmas = !newyear && (mm === 12 || (mm === 11 && dd >= 20) || (mm === 1 && dd <= 6));
         // Ostersonntag (Gregorianisch)
         const yy = n.getFullYear();
         const a = yy % 19, b = Math.floor(yy / 100), c = yy % 100, d2 = Math.floor(b / 4), e2 = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d2 - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e2 + 2 * i - h - k) % 7, m2 = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m2 + 114) / 31), day = ((h + l - 7 * m2 + 114) % 31) + 1;
         const eDays = Math.round((Date.UTC(yy, mm - 1, dd) - Date.UTC(yy, mo - 1, day)) / 86400000);
         const easter = eDays >= -2 && eDays <= 1;
         brand.classList.toggle('xmas', xmas);
-        brand.classList.toggle('easter', !xmas && easter);
+        brand.classList.toggle('newyear', newyear);
+        brand.classList.toggle('easter', !xmas && !newyear && easter);
       }
     }
     const live = this._$('.live');
@@ -793,7 +806,21 @@ class ZoFlow extends HTMLElement {
     }
   }
 
+  /** Wetteranimation (Hintergrund: Sonne/Mond, Wolken, Nebel, Regen/Schnee, Blitze) an/aus. */
+  _setWxOff(off) {
+    this._wxOff = !!off;
+    const wrapEl = this._$('.wrap');
+    if (wrapEl) wrapEl.classList.toggle('wx-off', this._wxOff);
+    if (this._wxOff) {
+      if (this._wxRaf) cancelAnimationFrame(this._wxRaf);
+      this._wxRaf = 0;
+    } else if (this._wx && ['rain', 'snow', 'storm'].includes(this._wx.effect)) {
+      this._wxRun();
+    }
+  }
+
   _wxRun() {
+    if (this._wxOff) return;
     if (!this._wx || this._wxRaf) return;
     const loop = (ts) => {
       this._wxRaf = 0;

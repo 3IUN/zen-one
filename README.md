@@ -21,6 +21,18 @@ Im Repo liegen zwei Editionen:
 - **Bericht** — Kalender (von–bis), 24-h-Ring, Tagesarchiv (ESP 10 Jahre, Pi dauerhaft)
 - **Dry-Run als Standard**, Update-Check + OTA
 
+## Bedienung (Dashboard)
+
+- **ZEN ONE** antippen → Bereiche unter dem Energiefluss ein-/ausklappen
+- **Temperatur** antippen → Wetteranimation an/aus
+- **⛶** → Kiosk-Modus (Vollbild, Bildschirm bleibt wach) · **K** → Konfigurator
+- **Update** (nur wenn ein neues Release da ist) → aktualisiert und startet neu
+- **Kacheln** (PV, Netz, Haus, Geräte) antippen → Details, Verlauf, Schalter, manuelles Laden
+- **„100 %: vor 1 Tag“** in der Geräte-Kachel → letzte Vollladung; antippen zeigt das Datum (grün < 7 Tage, amber ≤ 20, rot > 20)
+- Deko am Logo: Weihnachtsmütze (Adventszeit), Feuerwerk (Silvester/Neujahr), Hasenohren + Ei (Ostern)
+
+Ausführlich: [`pi/linux/README.md`](pi/linux/README.md#bedienung-im-dashboard-tippklick)
+
 ## Schnellstart (Pi/Linux)
 
 ```bash

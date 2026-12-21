@@ -60,7 +60,7 @@ dryRun-Schalter).
 | `GET /api/schedule/timeline` | Zeitplan-Zeitleiste + Sonnenzeiten |
 | `POST /api/device/control` | Schalter je Gerät: `{index, dischargeAllowed?, reverse?, inputLimit?}` |
 | `POST /api/device/manual` | Manuelles Laden: `{index, action:"start"|"stop", inputLimit?}` |
-| `GET /api/update` · `POST /api/app/update` | Build-Info + Repo-Vergleich / `git pull` + Neustart |
+| `GET /api/update` · `POST /api/app/update` | Build-Info + Vergleich mit dem neuesten GitHub-Release (`releases/latest`) / Update auf den Release-Tag (git fetch + checkout) + Neustart |
 | `GET /api/health` | immer frei (ohne Auth) |
 
 Optionale UI-Auth: `ui.password` setzen (Basic Auth, `ui.user` Default `admin`); leeres Passwort = offen.
@@ -70,6 +70,21 @@ Optionale UI-Auth: `ui.password` setzen (Basic Auth, `ui.user` Default `admin`);
 - `flow.js` — eigene `<zo-flow>`-Web-Component (SVG-Energiefluss, Live per SSE, Detailfenster je Kachel mit Tages-Chart; manuelle Steuerung „Entladen/Netzladen erlauben“ + manuelles Laden)
 - Hintergrund-Animation nach Wetter (Open-Meteo, ohne Key) und Tageszeit; Sonne/Mond aus Sonnenzeiten
 - Statistik-Chart 24 h, Bericht (Energie/Tag, Tagesverlauf, Regalgüte, Stellbefehle, Störungen, Zyklusdauer), Log-Download
+
+### Bedienung im Dashboard (Tipp/Klick)
+
+| Element | Wirkung |
+|---|---|
+| **ZEN ONE** (Titelzeile) | Klappt die Bereiche unter dem Energiefluss ein/aus (Statistik, Tageswerte, Berichte, Log …) |
+| **Temperatur** (z. B. „5,3 °C“) | Wetteranimation im Hintergrund an/aus (Sonne/Mond, Wolken, Nebel, Regen/Schnee, Blitze) |
+| **⛶** | Kiosk-Modus: Vollbild + Bildschirm wachhalten (auf Alexa/Silk ist dieser Tap nötig) |
+| **K** | Konfigurator (Einstellungen) öffnen |
+| **Update** (erscheint nur bei neuem Release) | Lädt das neueste GitHub-Release und startet neu |
+| **PV / Netz / Haus / Geräte-Kachel** | Detailfenster: Tageswerte, Verlauf, Schalter „Entladen erlauben“ / „Netzladen erlauben“, manuelles Laden, Akkupacks |
+| **„100 %: …“** in der Geräte-Kachel | Letzte Vollladung: „heute“ / „vor 1 Tag“ / „vor N Tagen“; Tippen wechselt zum Datum. Farbe: grün < 7 Tage, amber ≤ 20 Tage, rot > 20 Tage |
+| **Lade-Overlay** | Beim Seitenwechsel wird die aktuelle Seite abgedunkelt, das Z/O/ONE-Logo zeichnet sich auf und baut sich rückwärts wieder ab (Loop 3,4 s) |
+
+Saison-Deko am Logo: Weihnachtsmütze (20.11.–30.12.), Feuerwerk (31.12. + 1.1.), Hasenohren + Ei (Ostern).
 
 ## MQTT-Geräte
 
