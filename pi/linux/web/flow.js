@@ -564,7 +564,9 @@ class ZoFlow extends HTMLElement {
     {
       const wrapEl = this._$('.wrap');
       if (wrapEl) {
-        const dayness = this._wxLoop ? (this._demoDay === false ? -1 : 1) : (isDay ? Math.sin(Math.PI * f) : -Math.sin(Math.PI * g));
+        let dayness = this._wxLoop ? (this._demoDay === false ? -1 : 1) : (isDay ? Math.sin(Math.PI * f) : -Math.sin(Math.PI * g));
+        // Gewitter: Himmel auch tagsüber dunkel (düster)
+        if (this._wxKey === 'storm' && dayness > 0) dayness *= 0.18;
         const t = Math.max(0, Math.min(1, (dayness + 1) / 2));
         const mix = (a, b) => {
           const c = a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -649,7 +651,7 @@ class ZoFlow extends HTMLElement {
     // Wolken: leicht bewölkt = wenige, bedeckt/Regen = mehr
     // Bei Wechsel: alte Schicht 6 s ausblenden, neue Schicht darüber 6 s einblenden
     const showClouds = ['partly', 'cloudy', 'rain', 'snow', 'storm', 'fog'].includes(eff);
-    const n = eff === 'partly' ? 3 : eff === 'cloudy' ? 5 : 6;
+    const n = eff === 'partly' ? 3 : 6;
     const cloudKey = showClouds ? eff + ':' + n : 'none';
     if (this._cloudKey !== cloudKey) {
       this._cloudKey = cloudKey;
@@ -673,10 +675,20 @@ class ZoFlow extends HTMLElement {
           { top: '6%', w: '54%', h: '32%', dur: '185s', delay: '-60s', op: '.5' },
           { top: '30%', w: '44%', h: '24%', dur: '215s', delay: '-10s', op: '.45' },
         ];
+        // "Bewölkt" = geschlossene Decke: zusätzliche, breite Wolkenbänder + kräftigere Opazität
+        if (eff === 'cloudy') {
+          shapes.push(
+            { top: '-2%', w: '96%', h: '52%', dur: '120s', delay: '-15s', op: '.9' },
+            { top: '16%', w: '90%', h: '46%', dur: '155s', delay: '-45s', op: '.85' },
+            { top: '34%', w: '84%', h: '40%', dur: '190s', delay: '-80s', op: '.8' },
+            { top: '8%', w: '78%', h: '36%', dur: '140s', delay: '-105s', op: '.75' },
+          );
+        }
         const layer = document.createElement('div');
         layer.className = 'layer';
-        layer.innerHTML = shapes.slice(0, n).map((c) =>
-          `<div class="cloud" style="top:${c.top};left:0;width:${c.w};height:${c.h};opacity:${(Number(c.op) * dim).toFixed(2)};animation:cloudmove ${c.dur} linear ${c.delay} infinite"></div>`
+        const use = eff === 'cloudy' ? shapes : shapes.slice(0, n);
+        layer.innerHTML = use.map((c) =>
+          `<div class="cloud" style="top:${c.top};left:0;width:${c.w};height:${c.h};opacity:${(Math.min(0.95, Number(c.op) * dim)).toFixed(2)};animation:cloudmove ${c.dur} linear ${c.delay} infinite"></div>`
         ).join('');
         cloudsEl.appendChild(layer);
         if (layer.animate) layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 6000, easing: 'ease', fill: 'both' });
