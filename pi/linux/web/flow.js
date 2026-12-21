@@ -170,7 +170,8 @@ table.packs td{padding:3px 4px;border-top:1px solid rgba(var(--ov),.06);font-var
 .sky-moon svg{width:100%;height:100%;overflow:visible}
 .sky-moon .moon-bg{fill:rgba(233,229,210,.08)}
 .sky-moon .moon-lit{fill:#e9e5d2;filter:drop-shadow(0 0 9px rgba(233,229,210,.45))}
-@media (max-width:640px){.wrap{padding:14px 12px}.layout{gap:14px 12px;grid-template-columns:1fr minmax(120px,1fr) 1fr}.num{font-size:1.4em}.core .num{font-size:1.5em}}
+@media (max-width:640px){.wrap{padding:14px 12px}.layout{gap:14px 12px;grid-template-columns:1fr minmax(120px,1fr) 1fr}.num{font-size:1.4em}.core .num{font-size:1.5em}.hub-lbl{font-size:.5em;letter-spacing:.08em;margin-top:4px}.core .hico{width:38px;height:38px;border-radius:12px;margin-bottom:4px}.core .hico svg{width:24px;height:24px}}
+@supports (container-type: inline-size){.hub{container-type:inline-size}.core .hico{width:min(50px,20cqw);height:min(50px,20cqw);border-radius:min(16px,6.4cqw);margin-bottom:min(6px,2.4cqw)}.core .hico svg{width:min(30px,12cqw);height:min(30px,12cqw)}.core .num{font-size:min(2.15em,14.8cqw)}.core .unit{font-size:min(.85em,6cqw);margin-left:min(5px,2cqw)}.hub-lbl{font-size:min(.62em,5cqw);letter-spacing:min(.16em,.5cqw);margin-top:min(7px,2.8cqw)}}
 `;
 
 const ICON_PV = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>';
