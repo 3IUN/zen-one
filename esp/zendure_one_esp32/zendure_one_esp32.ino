@@ -281,6 +281,9 @@ static const int STANDBY_HOLD_CYCLES = 15;
 static float g_smOut = 0, g_smCh = 0;
 static bool g_smOutInit = false, g_smChInit = false;
 static int g_idleUnchangedCount = 0, g_idleSkipRemaining = 0;
+// Letzter /api/state-Abruf (Web-Dash pollt alle 2 s) - solange jemand hinschaut, kein Sparmodus
+static unsigned long g_lastStateReqMs = 0;
+static bool dashWatching() { return g_lastStateReqMs != 0 && (unsigned long)(millis() - g_lastStateReqMs) < 10000UL; }
 static bool g_idleSkipActiveThisCycle = false, g_allMaxedLogged = false;
 
 static int nDev() { return g_ndev; }
@@ -933,6 +936,7 @@ static void runCycle() {
   g_cycleId++;
   time_t nowT = time(nullptr);
   g_lastCycleAt = (unsigned long)nowT * 1000UL + (millis() % 1000);
+  if (dashWatching()) { g_idleSkipRemaining = 0; g_idleUnchangedCount = 0; }
   if (g_idleSkipEnabled && g_idleSkipRemaining > 0) {
     g_idleSkipRemaining--;
     g_idleSkipActiveThisCycle = true;
@@ -1037,6 +1041,7 @@ static void h_health() {
 
 static void h_state() {
   addCors();
+  g_lastStateReqMs = millis();
   sendJson(200, g_stateJson);
 }
 
@@ -1931,7 +1936,7 @@ static void calculate() {
   logLine("Netzsaldo: " + String(g_gridPower) + " W | Ist-Summe: " + String(sumZen) + " W | Regelsignal: " + String(o)
           + (fixed ? " W [FIX]" : " W") + " | Ladekorrektur: " + String(d - o) + " W");
 
-  if (g_idleSkipEnabled) {
+  if (g_idleSkipEnabled && !dashWatching()) {
     bool within = true;
     for (int i = 0; i < nDev(); i++) {
       DevLive& st = g_live[i];
