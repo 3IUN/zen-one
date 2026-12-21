@@ -49,6 +49,9 @@
   .gridrow { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
   @media (max-width:700px){ .gridrow { grid-template-columns: 1fr; } }
   footer { margin-top:18px; color:var(--mut); font-size:12px; text-align:center; }
+  #chartTip { position:fixed; z-index:9997; display:none; pointer-events:none; background:#171c24; border:1px solid var(--line); border-radius:8px; padding:7px 10px; font-size:11px; line-height:1.5; color:var(--fg); box-shadow:0 6px 18px rgba(0,0,0,.45); white-space:pre-line; max-width:280px; }
+  #chartTip b { color:var(--fg); }
+  svg .hit { fill: transparent; pointer-events: all; cursor: crosshair; }
   #titleToggle { cursor:pointer; user-select:none; }
   #titleToggle:hover { opacity:.85; }
   #belowFlow.hidden { display:none; }
@@ -103,6 +106,7 @@
 </style>
 </head>
 <body>
+<div id="chartTip"></div>
 <div class="wrap">
 
   <div class="panel" style="margin-top:0"><zo-flow id="flow"><div slot="appbar" class="sub" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end"><span id="verline">lade …</span><span id="buildline"></span><button class="dlbtn" id="updBtn" type="button" hidden onclick="doUpdate()" title="Neue Version von GitHub laden">Update</button><button class="rbtn" id="kioskBtn" type="button" title="Kiosk-Modus (Vollbild)" aria-label="Kiosk-Modus">⛶</button><a class="rbtn" href="/setup.html" title="Konfigurator" aria-label="Konfigurator">K</a></div></zo-flow></div>
@@ -674,6 +678,26 @@ function drawDayLines(svgId, days, series, opts) {
       if (!s.dashed && n <= 45) for (const p of seg) out += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.2" fill="${s.color}"/>`;
     }
   }
+  // Hover-Spalten: Tooltip mit allen Serien-Werten des Tages
+  {
+    const plotW = W - padL - padR;
+    const spacing = n > 1 ? plotW / (n - 1) : plotW;
+    const fmtV = (v) => (opts.intFmt ? String(Math.round(v)) : Number(v).toFixed(1).replace('.', ','));
+    for (let i = 0; i < n; i++) {
+      const lines = [days[i].date.slice(8, 10) + '.' + days[i].date.slice(5, 7) + '.' + days[i].date.slice(0, 4)];
+      for (const s of series) {
+        const v = s.values[i];
+        if (v === null || v === undefined || !isFinite(v)) continue;
+        lines.push((s.name || '') + ': ' + fmtV(Number(v)) + (opts.unit || ''));
+      }
+      if (lines.length === 1) continue;
+      const hw = Math.max(6, Math.min(spacing, 40));
+      let rx = x(i) - hw / 2;
+      if (rx < padL) rx = padL;
+      if (rx + hw > W - padR) rx = W - padR - hw;
+      out += `<rect class="hit" x="${rx.toFixed(1)}" y="${padT}" width="${hw.toFixed(1)}" height="${H - padT - padB}" data-tip="${esc(lines.join('\n'))}"/>`;
+    }
+  }
   svg.innerHTML = out;
 }
 
@@ -691,7 +715,7 @@ function drawBefehl(j) {
       return v;
     }),
   }));
-  drawDayLines('befehlChart', days, series, { intFmt: true });
+  drawDayLines('befehlChart', days, series, { intFmt: true, unit: ' Stellbefehle' });
   const lg = document.getElementById('befehlLegend');
   if (lg) lg.innerHTML = series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
   const em = document.getElementById('befehlEmpty');
@@ -707,7 +731,7 @@ function drawStoer(j) {
     { name: 'Watchdog', color: '#a78bfa', values: pick('watchdog') },
   ];
   const total = ser.reduce((a, s) => a + s.values.reduce((x, y) => x + y, 0), 0);
-  drawDayLines('stoerChart', days, ser, { intFmt: true });
+  drawDayLines('stoerChart', days, ser, { intFmt: true, unit: '' });
   const em = document.getElementById('stoerEmpty');
   if (em) em.style.display = total > 0 ? 'none' : 'block';
 }
@@ -720,7 +744,7 @@ function drawZyklus(j) {
     { name: 'max', color: '#ff5c7a', values: days.map(d => d.zyklus_max_ms ?? null) },
   ];
   if (j.intervalMs) ser.push({ name: 'Intervall', color: '#8b98a8', dashed: true, values: days.map(() => j.intervalMs) });
-  drawDayLines('zyklusChart', days, ser, { intFmt: true, minMax: j.intervalMs || 0 });
+  drawDayLines('zyklusChart', days, ser, { intFmt: true, minMax: j.intervalMs || 0, unit: ' ms' });
   const em = document.getElementById('zyklusEmpty');
   if (em) em.style.display = any ? 'none' : 'block';
 }
@@ -754,6 +778,16 @@ function drawDays(days) {
       out += `<text x="${(x0 + slot / 2).toFixed(1)}" y="${H - 6}" fill="#8b98a8" font-size="9" text-anchor="middle">${esc(d.date.slice(8, 10) + '.' + d.date.slice(5, 7))}</text>`;
     }
   });
+  {
+    const names = { pv_kwh: 'Solar', home_kwh: 'Haus', grid_import_kwh: 'Netzbezug', grid_export_kwh: 'Einspeisung', discharge_kwh: 'Batterie entladen', charge_kwh: 'Batterie geladen' };
+    days.forEach((d, i) => {
+      const x0 = padL + i * slot;
+      const lines = [d.date.slice(8, 10) + '.' + d.date.slice(5, 7) + '.' + d.date.slice(0, 4)];
+      for (const [key] of cols) lines.push(names[key] + ': ' + fmtR(d[key] || 0, 2) + ' kWh');
+      if (d.charge_kwh) lines.push('Batterie geladen: ' + fmtR(d.charge_kwh, 2) + ' kWh');
+      out += `<rect class="hit" x="${x0.toFixed(1)}" y="${padT}" width="${slot.toFixed(1)}" height="${H - padT - padB}" data-tip="${esc(lines.join('\n'))}"/>`;
+    });
+  }
   svg.innerHTML = out;
 }
 
@@ -779,6 +813,23 @@ function drawHours(hs) {
   for (const [fn, color] of series) {
     const pts = hs.map(h => `${x(h.hour).toFixed(1)},${y(fn(h)).toFixed(1)}`).join(' ');
     out += `<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/>`;
+  }
+  {
+    const byHour = new Map(hs.map(h => [Number(h.hour), h]));
+    const spacing = (W - padL - padR) / 23;
+    for (let hh = 0; hh < 24; hh++) {
+      const h = byHour.get(hh);
+      if (!h || !h.n) continue;
+      const lines = [String(hh).padStart(2, '0') + ':00 Uhr'];
+      lines.push('Solar: ' + fmtR(h.pv, 1) + ' W');
+      lines.push('Haus: ' + fmtR(h.home, 1) + ' W');
+      lines.push('Netz: ' + fmtR(h.grid, 1) + ' W');
+      lines.push('Batterie: ' + fmtR((h.discharge || 0) - (h.charge || 0), 1) + ' W');
+      let rx = x(hh) - spacing / 2;
+      if (rx < padL) rx = padL;
+      if (rx + spacing > W - padR) rx = W - padR - spacing;
+      out += `<rect class="hit" x="${rx.toFixed(1)}" y="${padT}" width="${Math.max(6, spacing).toFixed(1)}" height="${H - padT - padB}" data-tip="${esc(lines.join('\n'))}"/>`;
+    }
   }
   svg.innerHTML = out;
 }
@@ -808,6 +859,13 @@ function drawRegel(days) {
     if (i % Math.max(1, Math.ceil(n / 10)) === 0) {
       out += `<text x="${(x0 + bw / 2).toFixed(1)}" y="${H - 6}" fill="#8b98a8" font-size="9" text-anchor="middle">${esc(d.date.slice(8, 10) + '.' + d.date.slice(5, 7))}</text>`;
     }
+  });
+  data.forEach((d, i) => {
+    const lines = [d.date.slice(8, 10) + '.' + d.date.slice(5, 7) + '.' + d.date.slice(0, 4)];
+    lines.push('Im Band (±20 W): ' + (d.regel_im_band_pct === null || d.regel_im_band_pct === undefined ? '—' : Math.round(d.regel_im_band_pct) + ' %'));
+    lines.push('Median-Abweichung: ' + (d.regel_median_abw_w === null || d.regel_median_abw_w === undefined ? '—' : fmtR(d.regel_median_abw_w, 0) + ' W'));
+    lines.push('Versatz: ' + (d.regel_versatz_w === null || d.regel_versatz_w === undefined ? '—' : fmtR(d.regel_versatz_w, 0) + ' W'));
+    out += `<rect class="hit" x="${(padL + i * slot).toFixed(1)}" y="${padT}" width="${slot.toFixed(1)}" height="${H - padT - padB}" data-tip="${esc(lines.join('\n'))}"/>`;
   });
   svg.innerHTML = out;
 }
@@ -897,6 +955,24 @@ function renderDayTable() {
     apply(open);
     try { localStorage.setItem('zo_report_open', open ? '1' : '0'); } catch(e){}
   });
+})();
+
+(function(){
+  const tip = document.getElementById('chartTip');
+  if (!tip) return;
+  document.addEventListener('mousemove', (e) => {
+    const el = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
+    if (!el) { tip.style.display = 'none'; return; }
+    tip.textContent = el.getAttribute('data-tip');
+    tip.style.display = 'block';
+    const r = tip.getBoundingClientRect();
+    let x = e.clientX + 14, y = e.clientY + 14;
+    if (x + r.width > window.innerWidth - 8) x = e.clientX - r.width - 12;
+    if (y + r.height > window.innerHeight - 8) y = e.clientY - r.height - 12;
+    tip.style.left = Math.max(4, x) + 'px';
+    tip.style.top = Math.max(4, y) + 'px';
+  });
+  document.documentElement.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
 })();
 
 loadReport();
