@@ -260,6 +260,8 @@ export interface DeviceState {
   /** Kälteschutz-Fehler (is_error) und Heizungsstatus aus dem Geräte-Report */
   isError: number | null;
   heatState: number | null;
+  /** WLAN-Signalstärke des Geräts in dBm (properties.rssi) */
+  rssi: number | null;
   errors: Record<string, number>;
 }
 
@@ -331,6 +333,7 @@ export function emptyDeviceState(): DeviceState {
     gridOffPower: null,
     isError: null,
     heatState: null,
+    rssi: null,
     errors: {},
   };
 }

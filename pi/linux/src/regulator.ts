@@ -1521,6 +1521,7 @@ export class Regulator {
       ds.gridOffPower = r.gridOffPower ?? null;
       ds.isError = r.isError ?? null;
       ds.heatState = r.heatState ?? null;
+      ds.rssi = r.rssi ?? null;
       ds.available = true;
     } catch (e) {
       ds.available = false;
@@ -1682,6 +1683,7 @@ export class Regulator {
         gridOffPower: ds.gridOffPower,
         coldKick: this.coldRun.has(i),
         calibActive: this.calibRun.has(i),
+        rssi: ds.rssi ?? null,
         packs: (ds.packs ?? []).map((p) => ({ sn: p.sn, soc: p.soc, minVolt: p.minVolt, maxVolt: p.maxVolt, temp: p.temp })),
       };
     };

@@ -21,6 +21,8 @@ export interface DeviceReport {
   /** Kälteschutz (is_error 1) und Heizungsstatus */
   isError: number | null;
   heatState: number | null;
+  /** WLAN-Signalstärke des Geräts (dBm, aus properties.rssi) */
+  rssi: number | null;
   /** + Entladen (outputHomePower), − Laden (gridInputPower) */
   zenPower: number;
 }
@@ -85,6 +87,7 @@ export function parseDeviceReport(j: any, fallbackSn?: string | null): DeviceRep
     gridOffPower: optNum(p, "gridOffPower"),
     isError: optNum(p, "is_error"),
     heatState: optNum(p, "heatState"),
+    rssi: optNum(p, "rssi"),
     zenPower,
   };
 }
