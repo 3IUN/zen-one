@@ -276,8 +276,22 @@ function wPlain(v){ return Math.round(Number(v) || 0) + ' W'; }
 function ago(ts){ if (!ts) return '–'; const s = Math.max(0, Math.round((Date.now() - ts) / 1000)); return s < 2 ? 'jetzt' : s + ' s'; }
 function acLabel(m){ return m === 2 ? 'Export' : m === 1 ? 'Import/Idle' : '–'; }
 
+function fmtUptime(sec){
+  let s = Math.max(0, Math.floor(Number(sec) || 0));
+  const parts = [];
+  const add = (n, unit) => { if (n > 0) { parts.push(n + unit); return true; } return false; };
+  const mo = Math.floor(s / 2592000); s %= 2592000;
+  const w = Math.floor(s / 604800); s %= 604800;
+  const d = Math.floor(s / 86400); s %= 86400;
+  const h = Math.floor(s / 3600); s %= 3600;
+  const mi = Math.floor(s / 60); s %= 60;
+  add(mo, 'mo'); add(w, 'w'); add(d, 'd'); add(h, 'h'); add(mi, 'm'); parts.push(s + 's');
+  return parts.join(' ');
+}
+
 function render(st){
-  document.getElementById('verline').textContent = `seit ${st.uptime_s} s · alle ${st.intervalMs/1000} s`;
+  const vl = document.getElementById('verline');
+  if (vl) vl.innerHTML = `seit <span style="font-size:.86em;opacity:.8">${fmtUptime(st.uptime_s)}</span> · alle ${st.intervalMs/1000} s`;
   document.getElementById('rCycle').textContent = st.cycleId;
   document.getElementById('rAgo').textContent = ago(st.lastCycleAt);
   document.getElementById('rInt').textContent = (st.intervalMs / 1000) + ' s';
