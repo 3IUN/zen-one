@@ -66,6 +66,13 @@ jobs:
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           if (-not $ok) { exit 1 }
 
+      - name: Build-Artefakt speichern
+        uses: actions/upload-artifact@v4
+        with:
+          name: zen-one-win-x64
+          path: pi/linux/build/zen-one-win-x64.exe
+          if-no-files-found: error
+
       - name: Release-Asset anhaengen
         if: github.event_name == 'release' || inputs.tag != ''
         uses: softprops/action-gh-release@v2
