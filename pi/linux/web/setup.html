@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/favicon-180.png">
-<title>Zendure One — Konfigurator</title>
+<title>ZEN ONE — Konfigurator</title>
 <style>
   :root { color-scheme: dark; --bg:#0e1116; --card:#171c24; --card2:#1c2330; --line:#2a3340; --fg:#e6edf3; --mut:#8b98a8; --ok:#3fb950; --warn:#e3b341; --bad:#f85149; --acc:#58a6ff; }
   * { box-sizing: border-box; }
@@ -103,7 +103,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Zendure One — Konfigurator</h1>
+      <h1>ZEN ONE — Konfigurator</h1>
       <div class="sub">Einrichtung &amp; Einstellungen</div>
     </div>
     <div style="display:flex;align-items:center;gap:10px">
@@ -1233,7 +1233,7 @@ async function importConfig(ev){
 }
 
 async function restartApp(){
-  if (!confirm('Zendure One neu starten?')) return;
+  if (!confirm('ZEN ONE neu starten?')) return;
   try { await api('/api/app/restart', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' }); } catch(e){}
   $('saveMsg').textContent = 'Neustart läuft … Seite in ein paar Sekunden neu laden.'; $('saveMsg').className = 'msg';
 }
@@ -1255,7 +1255,7 @@ async function restartApp(){
 })();
 </script>
 <div id="loOv" class="on" aria-hidden="true">
-  <svg viewBox="0 0 64 64" role="img" aria-label="Zendure One">
+  <svg viewBox="0 0 64 64" role="img" aria-label="ZEN ONE">
     <defs><linearGradient id="loG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#ff9d45"/></linearGradient></defs>
     <path class="loSun" d="M0 33 A32 32 0 0 1 64 33 Z" fill="url(#loG)"/>
     <rect class="loLine" x="0" y="35.5" width="64" height="4.5" fill="#22d3ee"/>

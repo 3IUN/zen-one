@@ -88,6 +88,11 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .mix .aut-pill b{margin-left:6px;color:var(--txt);letter-spacing:.02em}
 .brand{margin-left:14px;font-size:.95em;font-weight:650;letter-spacing:.01em;color:var(--txt);cursor:pointer;user-select:none;text-shadow:0 0 10px rgba(var(--home),.55),0 0 26px rgba(var(--home),.3)}
 .brand:hover{text-shadow:0 0 12px rgba(var(--home),.8),0 0 32px rgba(var(--home),.45)}
+.brand .brand-z{position:relative;display:inline-block}
+.brand svg.hat,.brand svg.ears,.brand svg.egg{display:none;position:absolute;pointer-events:none;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))}
+.brand.xmas svg.hat{display:block;width:24px;height:19px;left:-8px;top:-15px;transform:rotate(-24deg)}
+.brand.easter svg.ears{display:block;width:26px;height:30px;left:-3px;top:-28px}
+.brand.easter svg.egg{display:block;width:11px;height:14px;right:-13px;bottom:-3px;transform:rotate(16deg)}
 .wx-demo{display:none;margin-left:14px;font-size:.62em;letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:rgb(var(--pv));opacity:.9}
 .wx-demo.on{display:inline-block}
 .temp{margin-left:10px;font-size:.7em;color:rgb(var(--mut));font-weight:600;letter-spacing:.01em;font-variant-numeric:tabular-nums}
@@ -235,7 +240,7 @@ class ZoFlow extends HTMLElement {
         </div>
         <div class="content">
         <header>
-          <div class="title"><span class="live"></span><span class="clock"></span><span class="temp"></span><span class="brand" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden" onclick="toggleBelow()">Zendure One</span><span class="wx-demo"></span></div>
+          <div class="title"><span class="live"></span><span class="clock"></span><span class="temp"></span><span class="brand" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden" onclick="toggleBelow()"><span class="brand-z">Z<svg class="hat" viewBox="0 0 40 30" aria-hidden="true"><path d="M3 24 L13 7 Q20 1 29 5 Q36 9 34 21 Z" fill="#d63a3a"/><path d="M11 12 Q18 7 26 9" stroke="#f3f3f3" stroke-width="3" fill="none" opacity=".85"/><rect x="1" y="20" width="35" height="8" rx="4" fill="#f7f7f7"/><circle cx="31" cy="4" r="4" fill="#f7f7f7"/></svg><svg class="ears" viewBox="0 0 32 34" aria-hidden="true"><g transform="rotate(-14 10 20)"><ellipse cx="10" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="10" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g><g transform="rotate(12 22 20)"><ellipse cx="22" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="22" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g></svg><svg class="egg" viewBox="0 0 14 18" aria-hidden="true"><ellipse cx="7" cy="9.5" rx="6.2" ry="8" fill="#f7d6e0"/><path d="M2.2 8 Q4 6 6 8 T10 8 T12.6 7.6" stroke="#7ee787" stroke-width="1.6" fill="none"/><path d="M1.6 12 Q4 10 6.5 12 T11.8 12" stroke="#f6c453" stroke-width="1.6" fill="none"/></svg></span>EN ONE</span><span class="wx-demo"></span></div>
           <slot name="appbar"></slot>
         </header>
         <div class="stage">
@@ -373,6 +378,22 @@ class ZoFlow extends HTMLElement {
     if (tmpEl) {
       const wt = st.weather && typeof st.weather.temperature === 'number' ? st.weather.temperature : null;
       tmpEl.textContent = wt === null ? '' : (wt.toFixed(1).replace('.', ',') + ' °C');
+    }
+    // Saison-Deko am Z: Weihnachtsmütze (Adventszeit) / Hasenohren + Ei (Ostern)
+    {
+      const brand = this._$('.brand');
+      if (brand) {
+        const n = new Date();
+        const mm = n.getMonth() + 1, dd = n.getDate();
+        const xmas = mm === 12 || (mm === 11 && dd >= 20) || (mm === 1 && dd <= 6);
+        // Ostersonntag (Gregorianisch)
+        const yy = n.getFullYear();
+        const a = yy % 19, b = Math.floor(yy / 100), c = yy % 100, d2 = Math.floor(b / 4), e2 = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d2 - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e2 + 2 * i - h - k) % 7, m2 = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m2 + 114) / 31), day = ((h + l - 7 * m2 + 114) % 31) + 1;
+        const eDays = Math.round((Date.UTC(yy, mm - 1, dd) - Date.UTC(yy, mo - 1, day)) / 86400000);
+        const easter = eDays >= -2 && eDays <= 1;
+        brand.classList.toggle('xmas', xmas);
+        brand.classList.toggle('easter', !xmas && easter);
+      }
     }
     const live = this._$('.live');
     if (live) {
