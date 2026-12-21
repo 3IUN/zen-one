@@ -232,7 +232,7 @@
       <label>Laden Start (W) <input type="number" id="reg-rev-start" value="40"></label>
       <label>Laden Stop (W) <input type="number" id="reg-rev-stop" value="30"></label>
       <label>Laden: Reset-Marge (%) <input type="number" id="reg-chg-reset" value="10"></label>
-      <label>Entladen: Reset-Marge (%) <input type="number" id="reg-dis-reset" value="3"></label>
+      <label>Entladen: Stop-Marge über minSoc (%) <input type="number" id="reg-dis-reset" value="3"></label>
       <label>SOC-Ausgleich (%-Punkte) <input type="number" id="reg-socmargin" value="6"></label>
       <label>Richtungs-Cooldown (Zyklen) <input type="number" id="reg-cooldown" value="4"></label>
       <label>gridReverse-Modus
@@ -658,12 +658,15 @@ function collectForm(){
     ? { type: 'http_json', url: $('grid-url').value.trim(), field: $('grid-field').value.trim() || 'total_power', invert: $('grid-invert').checked }
     : { type: 'shelly3em', ip: $('grid-ip').value.trim(), emId: num($('grid-emid').value, 0) };
 
+  const prevDevById = new Map((CFG.devices || []).map((d) => [d.id, d]));
   c.devices = [...document.querySelectorAll('#devList .dev')].map((row, i) => {
     const f = (name) => row.querySelector(`[data-f="${name}"]`);
     const fv = (name) => (f(name) ? f(name).value : '');
     const mq = fv('transport') === 'mqtt';
+    const devId = row.dataset.id || ('dev' + i);
+    const prevDev = prevDevById.get(devId) || {};
     return {
-      id: row.dataset.id || ('dev' + i),
+      id: devId,
       label: f('label').value.trim() || ('Gerät ' + (i + 1)),
       ip: f('ip') ? f('ip').value.trim() : '',
       ...(mq ? { transport: 'mqtt', prodkey: fv('prodkey'), deviceId: fv('deviceId'), kind: fv('kind'), sn: fv('sn') } : {}),
@@ -675,7 +678,7 @@ function collectForm(){
       gridOffMode: num(f('gridOffMode').value, 0),
       reverse: f('reverse').checked,
       dischargeAllowed: f('dischargeAllowed').checked,
-      inputLimit: 0,
+      inputLimit: Number(prevDev.inputLimit) || 0,
     };
   });
 

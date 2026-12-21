@@ -14,6 +14,8 @@ import { minSocForMonth, parseHm, resolveMode, sunTimes } from "./core/schedule.
 import {
   applyOutputs,
   calculateTargets,
+  DISCHARGE_UNLOCK_HYSTERESIS,
+  dischargeStopSoc,
   gridReverseUpdateTarget,
   markWriteSuccess,
 } from "./core/regulation.ts";
@@ -255,34 +257,55 @@ export class Regulator {
 
   // ---- Lifecycle ---------------------------------------------------------
 
-  /** Neue Config übernehmen (z. B. aus dem Konfigurator) — Zustand startet frisch. */
+  /** Neue Config übernehmen (z. B. aus dem Konfigurator) — nur Änderungen anwenden, Laufzeit-Zustand bleibt. */
   updateConfig(prepared: PreparedConfig): void {
-    this.cfg = prepared.config;
+    const oldCfg = this.cfg;
+    const nextCfg = prepared.config;
+    const sameDevices = oldCfg.devices.map((d) => d.id).join("|") === nextCfg.devices.map((d) => d.id).join("|");
+    this.cfg = nextCfg;
     this.params = prepared.params;
-    this.st = emptyRegulatorState(this.cfg.devices.length);
     this.notifier.setConfig(this.cfg.notify);
-    this.offlineSince = this.cfg.devices.map(() => 0);
-    this.offlineSent = this.cfg.devices.map(() => false);
-    this.packLow.clear();
-    this.tempHigh.clear();
-    this.vollSent.clear();
-    this.heatSent.clear();
-    this.lastWatchAt = 0;
-    this.pvZeroSince = 0;
-    this.socSync.clear();
-    this.lastWindowId = null;
-    this.schedKey = null;
-    this.charging.clear();
-    this.calibRun.clear();
-    this.calibTried.clear();
-    this.coldRun.clear();
-    this.manualApplied.clear();
-    this.manualPrev.clear();
-    this.handDevices.clear();
-    this.chargeBlocked.clear();
-    this.fullRelease.clear();
-    this.forecastAt = 0; // Prognose beim nächsten Zyklus neu holen
-    this.weatherAt = 0;
+    if (!sameDevices) {
+      // Geräte-Set hat sich geändert → Zustand neu aufsetzen
+      this.st = emptyRegulatorState(this.cfg.devices.length);
+      this.offlineSince = this.cfg.devices.map(() => 0);
+      this.offlineSent = this.cfg.devices.map(() => false);
+      this.packLow.clear();
+      this.tempHigh.clear();
+      this.vollSent.clear();
+      this.heatSent.clear();
+      this.socSync.clear();
+      this.lastWindowId = null;
+      this.schedKey = null;
+      this.charging.clear();
+      this.calibRun.clear();
+      this.calibTried.clear();
+      this.coldRun.clear();
+      this.manualApplied.clear();
+      this.manualPrev.clear();
+      this.handDevices.clear();
+      this.chargeBlocked.clear();
+      this.fullRelease.clear();
+    } else {
+      // Schwellen (minSoc / Stop-Marge) können sich geändert haben → Sperren neu bewerten,
+      // ohne den übrigen Laufzeit-Zustand (Sticky-Gerät, manuelles Laden usw.) zu verlieren.
+      for (let i = 0; i < nextCfg.devices.length; i++) {
+        const dc = nextCfg.devices[i];
+        const ds = this.st.devices[i];
+        if (!ds || !ds.available) continue;
+        const stop = dischargeStopSoc(dc, this.cfg);
+        if (ds.socLimit === 2 || ds.soc <= stop) ds.dischargeLocked = true;
+        else if (ds.soc >= stop + DISCHARGE_UNLOCK_HYSTERESIS) ds.dischargeLocked = false;
+      }
+    }
+    // Caches nur verwerfen, wenn sich die zugehörige Konfiguration wirklich geändert hat
+    if (
+      JSON.stringify(oldCfg.forecast) !== JSON.stringify(nextCfg.forecast) ||
+      JSON.stringify(oldCfg.location) !== JSON.stringify(nextCfg.location)
+    ) {
+      this.forecastAt = 0;
+      this.weatherAt = 0;
+    }
     // Intervall aus der neuen Config sofort übernehmen (sonst liefe der alte Timer weiter)
     if (this.timer && this.timerMs !== this.cfg.regulation.intervalMs) {
       clearInterval(this.timer);

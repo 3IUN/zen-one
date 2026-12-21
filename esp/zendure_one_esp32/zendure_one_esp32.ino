@@ -1569,8 +1569,9 @@ static void computeDischargeWeights(int weight[], bool active[], const bool bypa
     DevLive& st = g_live[i];
     RegDev& c = g_eff[i];
     if (st.available) {
-      if (st.socLimit == 2 || st.soc <= c.minSoc) st.dischargeLocked = true;
-      else if (st.soc >= c.minSoc + dischargeResetMarginFor(i)) st.dischargeLocked = false;
+      int stop = c.minSoc + dischargeResetMarginFor(i);  // Entlade-Stop-Marge ueber minSoc
+      if (st.socLimit == 2 || st.soc <= stop) st.dischargeLocked = true;
+      else if (st.soc >= stop + 3) st.dischargeLocked = false;
     }
     if (!st.available || !c.dischargeAllowed || st.socLimit == 2 || st.dischargeLocked ||
         st.socStatus == 1 || (bypass && bypass[i])) {
