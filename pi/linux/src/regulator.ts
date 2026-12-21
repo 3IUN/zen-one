@@ -1364,8 +1364,8 @@ export class Regulator {
     this.log("Morgenbericht gesendet");
   }
 
-  /** Batterie-Kurzstatus (SOC, Pack-Temperatur, Zellspannung) über alle erreichbaren Geräte. */
-  private batteryLine(): string | null {
+  /** Batterie-Kurzstatus (SOC, Pack-Temperatur, Zellspannung) über alle erreichbaren Geräte — eine Zeile je Wert. */
+  private batteryLines(): string[] | null {
     const devs = this.st.devices.filter((d) => d.available);
     if (!devs.length) return null;
     const soc = Math.round(devs.reduce((a, d) => a + d.soc, 0) / devs.length);
@@ -1385,14 +1385,34 @@ export class Regulator {
     }
     const f1 = (v: number) => v.toFixed(1).replace(".", ",");
     const f2 = (v: number) => v.toFixed(2).replace(".", ",");
-    const parts = [`🔋 SOC ${soc} %`];
-    if (tmin !== null && tmax !== null) parts.push(tmin === tmax ? `Temp ${f1(tmin)} °C` : `Temp ${f1(tmin)}–${f1(tmax)} °C`);
-    if (vmin !== null && vmax !== null) parts.push(vmin === vmax ? `Spannung ${f2(vmin)} V` : `Spannung ${f2(vmin)}–${f2(vmax)} V`);
-    return parts.join(" · ");
+    const lines = [`SOC ${soc} %`];
+    if (tmin !== null && tmax !== null) lines.push(tmin === tmax ? `Temp ${f1(tmin)} °C` : `Temp ${f1(tmin)}–${f1(tmax)} °C`);
+    if (vmin !== null && vmax !== null) lines.push(vmin === vmax ? `Spannung ${f2(vmin)} V` : `Spannung ${f2(vmin)}–${f2(vmax)} V`);
+    return lines;
   }
 
   private fmtKwh(v: number): string {
     return v.toFixed(2).replace(".", ",");
+  }
+
+  /** Nachricht aus Abschnitten bauen: jede Gruppe mit Leerzeile getrennt, kurze Zeilen (lesbar in WhatsApp). */
+  private formatSections(sections: string[][]): string {
+    return sections
+      .filter((x) => x.length)
+      .map((x) => x.join("\n"))
+      .join("\n\n");
+  }
+
+  /** Energie-Abschnitt (Solar, Haus, Akku, Netz) — eine Kennzahl je Zeile. */
+  private energySection(e: { pv_kwh: number; home_kwh: number; charge_kwh: number; discharge_kwh: number; grid_import_kwh: number; grid_export_kwh: number }, withPv: boolean): string[] {
+    const out: string[] = [];
+    if (withPv) out.push(`Solar ${this.fmtKwh(e.pv_kwh)} kWh`);
+    out.push(`Haus ${this.fmtKwh(e.home_kwh)} kWh`);
+    out.push(`geladen ${this.fmtKwh(e.charge_kwh)} kWh`);
+    out.push(`entladen ${this.fmtKwh(e.discharge_kwh)} kWh`);
+    out.push(`Netz ${this.fmtKwh(e.grid_import_kwh)} kWh Bezug`);
+    out.push(`Einspeisung ${this.fmtKwh(e.grid_export_kwh)} kWh`);
+    return out;
   }
 
   private buildMorningReport(now: Date): string {
@@ -1402,9 +1422,9 @@ export class Regulator {
     const p2 = (n: number) => String(n).padStart(2, "0");
     const dateLabel = `${p2(y.getDate())}.${p2(y.getMonth() + 1)}.`;
     const todayLabel = `${p2(now.getDate())}.${p2(now.getMonth() + 1)}.`;
-    const lines = [`🌅 Morgenbericht ${todayLabel}`];
-    const bat = this.batteryLine();
-    if (bat) lines.push(bat);
+    const sections: string[][] = [[`🌅 Morgenbericht · ${todayLabel}`]];
+    const bat = this.batteryLines();
+    if (bat) sections.push(["🔋 Akku", ...bat]);
 
     // Entladung seit Sonnenuntergang (gestern) bis jetzt
     if (this.stats) {
@@ -1414,31 +1434,33 @@ export class Regulator {
       const toSec = Math.floor(now.getTime() / 1000);
       if (sunsetSec < toSec) {
         const e = this.stats.energy(sunsetSec, toSec);
-        lines.push(`🌙 entladen seit Sonnenuntergang: ${this.fmtKwh(e.discharge_kwh)} kWh`);
+        sections.push(["🌙 Nacht", `entladen ${this.fmtKwh(e.discharge_kwh)} kWh`]);
       }
-    }
-    // PV-Prognose für heute
-    const f = this.forecast;
-    if (f && f.today_kwh !== null && f.today_kwh !== undefined) {
-      lines.push(`☀️ PV-Prognose heute: ${this.fmtKwh(f.today_kwh)} kWh`);
     }
     // Differenz zum letzten Abendbericht (über Nacht bis jetzt)
     const toSec = Math.floor(now.getTime() / 1000);
     const lastEvening = this.stateStore?.data.lastEveningAt ?? null;
     if (this.stats && lastEvening && lastEvening < toSec) {
       const d = this.stats.energy(lastEvening, toSec);
-      lines.push(
-        `📈 seit Abendbericht: Haus ${this.fmtKwh(d.home_kwh)} kWh · 🔋 geladen ${this.fmtKwh(d.charge_kwh)} · entladen ${this.fmtKwh(d.discharge_kwh)} kWh · ⚡ Netz ${this.fmtKwh(d.grid_import_kwh)} kWh Bezug`,
-      );
+      sections.push([
+        "📈 Seit Abendbericht",
+        `Haus ${this.fmtKwh(d.home_kwh)} kWh`,
+        `geladen ${this.fmtKwh(d.charge_kwh)} kWh`,
+        `entladen ${this.fmtKwh(d.discharge_kwh)} kWh`,
+        `Netz ${this.fmtKwh(d.grid_import_kwh)} kWh Bezug`,
+      ]);
+    }
+    // PV-Prognose für heute
+    const f = this.forecast;
+    if (f && f.today_kwh !== null && f.today_kwh !== undefined) {
+      sections.push(["☀️ Prognose heute", `${this.fmtKwh(f.today_kwh)} kWh`]);
     }
     // Tageswerte von gestern
     const e = this.stats?.energy(from, to);
     if (e) {
-      lines.push(`📊 ${dateLabel}: Solar ${this.fmtKwh(e.pv_kwh)} kWh · Haus ${this.fmtKwh(e.home_kwh)} kWh`);
-      lines.push(`🔋 geladen ${this.fmtKwh(e.charge_kwh)} kWh · entladen ${this.fmtKwh(e.discharge_kwh)} kWh`);
-      lines.push(`⚡ Netz: Bezug ${this.fmtKwh(e.grid_import_kwh)} kWh · Einspeisung ${this.fmtKwh(e.grid_export_kwh)} kWh`);
+      sections.push([`📊 Gestern · ${dateLabel}`, ...this.energySection(e, true)]);
     }
-    return lines.join("\n");
+    return this.formatSections(sections);
   }
 
   /** Abendbericht: nach `eveningPvZeroMin` Minuten mit PV 0 W (einmal je Tag, ab Mittag). */
@@ -1481,27 +1503,23 @@ export class Regulator {
     const dayStart = Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0).getTime() / 1000);
     const to = Math.floor(now.getTime() / 1000);
     const e = this.stats?.energy(dayStart, to);
-    const lines = [`🌇 Abendbericht ${todayLabel}`];
-    const bat = this.batteryLine();
-    if (bat) lines.push(bat);
+    const sections: string[][] = [[`🌇 Abendbericht · ${todayLabel}`]];
+    const bat = this.batteryLines();
+    if (bat) sections.push(["🔋 Akku", ...bat]);
     // Differenz zum letzten Morgenbericht (seit heute Morgen)
     const lastMorning = this.stateStore?.data.lastMorningAt ?? null;
     if (this.stats && lastMorning && lastMorning < to) {
       const d = this.stats.energy(lastMorning, to);
-      lines.push(
-        `📈 seit Morgenbericht: Solar ${this.fmtKwh(d.pv_kwh)} kWh · Haus ${this.fmtKwh(d.home_kwh)} kWh · 🔋 geladen ${this.fmtKwh(d.charge_kwh)} · entladen ${this.fmtKwh(d.discharge_kwh)} kWh · ⚡ Netz ${this.fmtKwh(d.grid_import_kwh)} kWh Bezug, ${this.fmtKwh(d.grid_export_kwh)} kWh Einspeisung`,
-      );
+      sections.push(["📈 Seit Morgenbericht", ...this.energySection(d, true)]);
     }
     if (e) {
-      lines.push(`☀️ Solar ${this.fmtKwh(e.pv_kwh)} kWh · 🏠 Haus ${this.fmtKwh(e.home_kwh)} kWh`);
-      lines.push(`🔋 geladen ${this.fmtKwh(e.charge_kwh)} kWh · entladen ${this.fmtKwh(e.discharge_kwh)} kWh`);
-      lines.push(`⚡ Netz: Bezug ${this.fmtKwh(e.grid_import_kwh)} kWh · Einspeisung ${this.fmtKwh(e.grid_export_kwh)} kWh`);
+      sections.push(["📅 Heute", ...this.energySection(e, true)]);
     }
     const f = this.forecast;
     if (f && f.tomorrow_kwh !== null && f.tomorrow_kwh !== undefined) {
-      lines.push(`☀️ PV-Prognose morgen: ${this.fmtKwh(f.tomorrow_kwh)} kWh`);
+      sections.push(["☀️ Prognose morgen", `${this.fmtKwh(f.tomorrow_kwh)} kWh`]);
     }
-    return lines.join("\n");
+    return this.formatSections(sections);
   }
 
   /** Geräte-Write: HTTP-zenSDK oder MQTT-Broker (je nach transport der Config). */

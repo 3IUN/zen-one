@@ -2229,9 +2229,13 @@ static void watchdogCheck(time_t now) {
       saveStateJson();
       DayStat* d = findDay(today);
       if (d) {
-        String msg = String("☀ Zendure One Tagesübersicht ") + today + "\n";
-        msg += "PV " + String(d->sumPv / 3600000.0, 2) + " kWh · Netz " + String(d->sumGi / 3600000.0, 2) + " kWh Bezug / " + String(d->sumGe / 3600000.0, 2) + " kWh Einspeisung\n";
-        msg += "Akku " + String(d->sumChg / 3600000.0, 2) + " kWh geladen / " + String(d->sumDis / 3600000.0, 2) + " kWh entladen · Haus " + String(d->sumHome / 3600000.0, 2) + " kWh";
+        String msg = String("☀️ Tagesübersicht · ") + today + "\n\n";
+        msg += "Solar " + String(d->sumPv / 3600000.0, 2) + " kWh\n";
+        msg += "Haus " + String(d->sumHome / 3600000.0, 2) + " kWh\n";
+        msg += "geladen " + String(d->sumChg / 3600000.0, 2) + " kWh\n";
+        msg += "entladen " + String(d->sumDis / 3600000.0, 2) + " kWh\n";
+        msg += "Netz " + String(d->sumGi / 3600000.0, 2) + " kWh Bezug\n";
+        msg += "Einspeisung " + String(d->sumGe / 3600000.0, 2) + " kWh";
         notifyMsg(msg);
       }
     }

@@ -100,17 +100,17 @@ test("Morgenbericht: SOC/Temp/Spannung, Entladung seit Sonnenuntergang, PV-Progn
 
   const now = new Date(2026, 11, 21, 8, 0, 0);
   const txt = (reg as unknown as { buildMorningReport(d: Date): string }).buildMorningReport(now);
-  assert.match(txt, /Morgenbericht 21\.12\./);
+  assert.match(txt, /Morgenbericht · 21\.12\./);
   assert.match(txt, /SOC 55 %/);
   assert.match(txt, /Temp 22,0 °C/);
   assert.match(txt, /Spannung 3,40–3,50 V/);
-  assert.match(txt, /entladen seit Sonnenuntergang: 1,50 kWh/);
-  assert.match(txt, /PV-Prognose heute: 2,40 kWh/);
-  assert.match(txt, /📊 20\.12\.: Solar 1,23 kWh · Haus 4,20 kWh/);
+  assert.match(txt, /🌙 Nacht\nentladen 1,50 kWh/);
+  assert.match(txt, /☀️ Prognose heute\n2,40 kWh/);
+  assert.match(txt, /📊 Gestern · 20\.12\.\nSolar 1,23 kWh\nHaus 4,20 kWh/);
   // Solar steht nur in der Vortagszeile, nicht in der Abendbericht-Differenz
-  assert.ok(!/seit Abendbericht:.*Solar/.test(txt));
-  assert.match(txt, /Netz: Bezug 2,34 kWh · Einspeisung 0,12 kWh/);
-  assert.ok(!/seit Abendbericht/.test(txt), "ohne letzten Abendbericht keine Differenz");
+  assert.ok(!/Seit Abendbericht[^]*Solar/.test(txt));
+  assert.match(txt, /Netz 2,34 kWh Bezug\nEinspeisung 0,12 kWh/);
+  assert.ok(!/Seit Abendbericht/.test(txt), "ohne letzten Abendbericht keine Differenz");
 
   // mit letztem Abendbericht: Differenz-Zeile
   const dir1 = mkdtempSync(join(tmpdir(), "zo-rep1-"));
@@ -119,7 +119,7 @@ test("Morgenbericht: SOC/Temp/Spannung, Entladung seit Sonnenuntergang, PV-Progn
   (reg as unknown as { stateStore: unknown }).stateStore = state1;
   calls.length = 0;
   const txt2 = (reg as unknown as { buildMorningReport(d: Date): string }).buildMorningReport(now);
-  assert.match(txt2, /📈 seit Abendbericht: Haus 4,20 kWh/);
+  assert.match(txt2, /📈 Seit Abendbericht\nHaus 4,20 kWh/);
   // calls[0] = Sonnenuntergang->jetzt, calls[1] = Abendbericht(gestern 19:00)->jetzt
   assert.equal(calls[1][0], state1.data.lastEveningAt);
 
@@ -157,7 +157,7 @@ test("Abendbericht: nach 30 min PV 0, einmal je Tag, mit SOC/Spannung/Temp", () 
   fn(new Date(t0.getTime() + 30 * 60000));
   fn(new Date(t0.getTime() + 61 * 60000)); // 31 min nach Neustart des Zählers? 30->61 = 31 min
   assert.equal(fake.sent.length, 1);
-  assert.match(fake.sent[0], /Abendbericht 20\.12\./);
+  assert.match(fake.sent[0], /Abendbericht · 20\.12\./);
   assert.match(fake.sent[0], /SOC 55 %/);
   assert.match(fake.sent[0], /Temp 22,0 °C/);
   assert.match(fake.sent[0], /Spannung 3,40–3,50 V/);
@@ -165,7 +165,7 @@ test("Abendbericht: nach 30 min PV 0, einmal je Tag, mit SOC/Spannung/Temp", () 
   assert.match(fake.sent[0], /Haus 10,00 kWh/);
   assert.equal(state.data.lastEveningDate, "2026-12-20");
   assert.equal(state.data.lastEveningAt, Math.floor((t0.getTime() + 61 * 60000) / 1000));
-  assert.ok(!/seit Morgenbericht/.test(fake.sent[0]), "ohne Morgenbericht keine Differenz");
+  assert.ok(!/Seit Morgenbericht/.test(fake.sent[0]), "ohne Morgenbericht keine Differenz");
 
   fn(new Date(t0.getTime() + 120 * 60000));
   assert.equal(fake.sent.length, 1); // kein zweiter Bericht am selben Tag
@@ -180,6 +180,6 @@ test("Abendbericht: nach 30 min PV 0, einmal je Tag, mit SOC/Spannung/Temp", () 
   assert.equal(fake.sent.length, 0); // Zähler startet erst
   fn(new Date(t1.getTime() + 31 * 60000));
   assert.equal(fake.sent.length, 1);
-  assert.match(fake.sent[0], /📈 seit Morgenbericht: Solar 5,50 kWh/);
+  assert.match(fake.sent[0], /📈 Seit Morgenbericht\nSolar 5,50 kWh/);
   assert.equal(state.data.lastEveningDate, "2026-12-21");
 });
