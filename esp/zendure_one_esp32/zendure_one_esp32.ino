@@ -252,6 +252,7 @@ static bool g_wdSent[MAX_RDEV];
 static bool g_packLow[MAX_RDEV];
 static String g_lastFull[MAX_RDEV];
 static String g_dailyDate = "";
+static String g_minSocApplied = "";
 struct ColdRun { bool active = false; uint32_t since = 0; int limit = 0; uint32_t clearSince = 0; };
 static ColdRun g_cold[MAX_RDEV];
 static String g_coldDay[MAX_RDEV];
@@ -958,6 +959,7 @@ static void runCycle() {
   watchdogCheck(nowT2);
   tickCold(nowT2);
   tickCalib(nowT2);
+  applyMonthlyMinSoc(nowT2);
   applySchedulePlan(nowT2);
   if (nDev() > 0) {
     calculate();
@@ -1501,28 +1503,44 @@ static bool sDevInWindow(JsonObject w, const String& id) {
   return false;
 }
 
+/** Monats-MinSoc: nur am 1. des Monats einmal in die Geraete-Config schreiben (wie Pi). */
+static void applyMonthlyMinSoc(time_t now) {
+  struct tm tmv;
+  localtime_r(&now, &tmv);
+  if (tmv.tm_mday != 1) return;
+  JsonObject s = g_cfg["schedule"].as<JsonObject>();
+  JsonObject ms = s ? s["minSoc"].as<JsonObject>() : JsonObject();
+  if (!ms || !(ms["enabled"] | false)) return;
+  char keyBuf[8];
+  snprintf(keyBuf, sizeof(keyBuf), "%04d-%02d", tmv.tm_year + 1900, tmv.tm_mon + 1);
+  String key = String(keyBuf);
+  if (g_minSocApplied == key) return;
+  JsonArray vals = ms["values"].as<JsonArray>();
+  int v = (vals && vals.size() > tmv.tm_mon) ? (vals[tmv.tm_mon] | 15) : 15;
+  bool changed = false;
+  for (int i = 0; i < nDev(); i++) {
+    JsonObject dv = g_cfg["devices"][i];
+    int hi = (dv["maxSoc"] | 100) - 5;
+    int nv = v;
+    if (nv < 5) nv = 5;
+    if (nv > hi) nv = hi;
+    if ((dv["minSoc"] | 10) != nv) { dv["minSoc"] = nv; changed = true; }
+  }
+  if (changed) {
+    saveCfgFile();
+    loadRegConfig();
+    logLine("Monats-MinSoc " + String(v) + " % (" + key + ") an Geraete geschrieben");
+  }
+  g_minSocApplied = key;
+  saveStateJson();
+}
+
 /** Effektive Geräte-Configs für den aktuellen Zyklus (Basis g_rd + Zeitplan + minSoc-Monat). */
 static void applySchedulePlan(time_t now) {
   for (int i = 0; i < nDev(); i++) g_eff[i] = g_rd[i];
   g_fixedCurrent = g_dischargeFixed;
 
   JsonObject s = g_cfg["schedule"].as<JsonObject>();
-  if (s) {
-    JsonObject ms = s["minSoc"].as<JsonObject>();
-    if (ms && (ms["enabled"] | false)) {
-      JsonArray vals = ms["values"].as<JsonArray>();
-      struct tm tmv;
-      localtime_r(&now, &tmv);
-      int v = (vals && vals.size() > tmv.tm_mon) ? (vals[tmv.tm_mon] | 15) : 15;
-      for (int i = 0; i < nDev(); i++) {
-        int lo = 10, hi = g_eff[i].maxSoc - 5;
-        int nv = v;
-        if (nv < lo) nv = lo;
-        if (nv > hi) nv = hi;
-        g_eff[i].minSoc = nv;
-      }
-    }
-  }
 
   SchedResolved sr = schedResolve(now);
   String key = sr.active ? (String(sr.windowIdx) + ":" + sr.mode) : String("off");
@@ -2178,6 +2196,7 @@ static void saveStateJson() {
   JsonObject lf = d["lastFull"].to<JsonObject>();
   for (int i = 0; i < nDev(); i++) if (g_lastFull[i].length() && g_rd[i].id.length()) lf[g_rd[i].id] = g_lastFull[i];
   d["dailyDate"] = g_dailyDate;
+  d["minSocApplied"] = g_minSocApplied;
   File f = LittleFS.open("/state.json", "w");
   if (f) { serializeJson(d, f); f.close(); }
 }
@@ -2195,6 +2214,7 @@ static void loadStateJson() {
     }
   }
   g_dailyDate = d["dailyDate"] | "";
+  g_minSocApplied = d["minSocApplied"] | "";
 }
 
 static void watchdogCheck(time_t now) {
