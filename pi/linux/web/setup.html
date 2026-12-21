@@ -176,11 +176,15 @@
   <section class="card fsec" id="sec3">
     <h2>MQTT <span class="sub">(optional)</span></h2>
     <p class="sub">Für MQTT-Geräte (Hyper, Hub, AIO, Ace): Broker eintragen — Z-One verbindet sich selbst, abonniert die Geräte-Topics und übernimmt die Befehlsübersetzung. Ohne MQTT-Geräte einfach überspringen.</p>
-    <div class="grid2">
-      <label>Broker Host <span class="sub">(leer = eigener lokaler Broker)</span> <input type="text" id="broker-host" placeholder="leer = lokaler Broker, sonst 192.168.x.x"></label>
+    <div class="grid2" style="grid-template-columns:1fr 1fr">
+      <label>Broker Host <input type="text" id="broker-host" placeholder="leer = lokaler Broker, sonst 192.168.x.x"></label>
       <label>Port <input type="number" id="broker-port" value="1883"></label>
+    </div>
+    <div class="grid2" style="grid-template-columns:1fr 1fr">
       <label>Benutzer <input type="text" id="broker-user"></label>
       <label>Passwort <input type="password" id="broker-pass"></label>
+    </div>
+    <div class="grid2" style="grid-template-columns:1fr 1fr">
       <label>User-ID (register/time-sync) <input type="number" id="broker-userid" value="38555"></label>
     </div>
     <div id="lbWrap" class="hidden" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
