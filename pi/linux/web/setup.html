@@ -217,7 +217,8 @@
 
   <!-- 5 Regelung + Speichern -->
   <section class="card fsec" id="sec5">
-    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 12h3M12 12h8M4 17h11M20 17h0"/><circle cx="15.5" cy="7" r="2.1"/><circle cx="9.5" cy="12" r="2.1"/><circle cx="17.5" cy="17" r="2.1"/></svg></span> Regelung</h2>
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 12h3M12 12h8M4 17h11M20 17h0"/><circle cx="15.5" cy="7" r="2.1"/><circle cx="9.5" cy="12" r="2.1"/><circle cx="17.5" cy="17" r="2.1"/></svg></span> Regelung
+      <button class="sec" type="button" id="regReset" onclick="regDefaults()" style="margin-left:auto;padding:4px 12px;font-size:12px" title="Alle Regelungs-Einstellungen auf Standardwerte setzen">Standardwerte</button></h2>
     <div class="grid2">
       <label>Intervall (ms, min. 2000) <input type="number" id="reg-interval" value="4000" min="2000"></label>
       <label>Sollwert / Setpoint (W) <input type="number" id="reg-setpoint" value="0" min="-1000" max="1000"></label>
@@ -467,6 +468,49 @@ async function load(){
   renderAll();
 }
 
+// Standardwerte der Regelung (entsprechen DEFAULT_REGULATION im Backend)
+const REG_DEFAULTS = {
+  intervalMs: 4000, setpoint: 0, hysteresis: 12, dampingFactor: 0.65, jumpFactor: 0.9, jumpBothWays: false,
+  discharge: { concentrateBelow: 600, spreadAbove: 800 },
+  charge: { concentrateBelow: 600, spreadAbove: 800 },
+  concentrateHoldMinutes: 3, rebalance: { socMargin: 6 },
+  dischargeStartupPower: 40, dischargeStopPower: 30,
+  reverseStartupPower: 40, reverseStopPower: 30,
+  gridReverseMode: 'dynamic', chargeResetMargin: 10, dischargeResetMargin: 3,
+  dischargeFixed: 0, directionChangeHoldCycles: 4, standbySmartModeZero: false,
+  idleSkip: { enabled: true, cyclesUnchanged: 4, maxSkipSeconds: 44 },
+};
+
+function fillRegForm(r){
+  $('reg-interval').value = r.intervalMs;
+  $('reg-setpoint').value = r.setpoint;
+  $('reg-hysteresis').value = r.hysteresis;
+  $('reg-damping').value = r.dampingFactor;
+  $('reg-jumpboth').checked = !!r.jumpBothWays;
+  $('reg-dis-spread').value = r.discharge.spreadAbove;
+  $('reg-dis-conc').value = r.discharge.concentrateBelow;
+  $('reg-chg-spread').value = r.charge.spreadAbove;
+  $('reg-chg-conc').value = r.charge.concentrateBelow;
+  $('reg-dis-start').value = r.dischargeStartupPower;
+  $('reg-dis-stop').value = r.dischargeStopPower;
+  $('reg-rev-start').value = r.reverseStartupPower;
+  $('reg-rev-stop').value = r.reverseStopPower;
+  $('reg-chg-reset').value = r.chargeResetMargin;
+  $('reg-dis-reset').value = r.dischargeResetMargin;
+  $('reg-socmargin').value = r.rebalance.socMargin;
+  $('reg-cooldown').value = r.directionChangeHoldCycles;
+  $('reg-gridrev').value = r.gridReverseMode;
+  $('reg-idle').checked = !!r.idleSkip.enabled;
+}
+
+function regDefaults(){
+  if (!CFG) return;
+  CFG.regulation = structuredClone(REG_DEFAULTS);
+  fillRegForm(CFG.regulation);
+  const m = $('saveMsg');
+  if (m) { m.textContent = 'Standardwerte eingesetzt – noch „Speichern“ drücken.'; m.className = 'msg ok'; }
+}
+
 // ---------- Rendering -------------------------------------------------------
 
 function renderAll(){
@@ -505,26 +549,7 @@ function renderAll(){
   $('wa-apikey').value = CFG.notify.whatsapp.apikey || '';
   $('wh-url').value = CFG.notify.webhook.url || '';
 
-  const r = CFG.regulation;
-  $('reg-interval').value = r.intervalMs;
-  $('reg-setpoint').value = r.setpoint;
-  $('reg-hysteresis').value = r.hysteresis;
-  $('reg-damping').value = r.dampingFactor;
-  $('reg-jumpboth').checked = !!r.jumpBothWays;
-  $('reg-dis-spread').value = r.discharge.spreadAbove;
-  $('reg-dis-conc').value = r.discharge.concentrateBelow;
-  $('reg-chg-spread').value = r.charge.spreadAbove;
-  $('reg-chg-conc').value = r.charge.concentrateBelow;
-  $('reg-dis-start').value = r.dischargeStartupPower;
-  $('reg-dis-stop').value = r.dischargeStopPower;
-  $('reg-rev-start').value = r.reverseStartupPower;
-  $('reg-rev-stop').value = r.reverseStopPower;
-  $('reg-chg-reset').value = r.chargeResetMargin;
-  $('reg-dis-reset').value = r.dischargeResetMargin;
-  $('reg-socmargin').value = r.rebalance.socMargin;
-  $('reg-cooldown').value = r.directionChangeHoldCycles;
-  $('reg-gridrev').value = r.gridReverseMode;
-  $('reg-idle').checked = !!r.idleSkip.enabled;
+  fillRegForm(CFG.regulation);
 
   $('sched-enabled').checked = !!(CFG.schedule && CFG.schedule.enabled);
   $('sched-outside').value = CFG.schedule && CFG.schedule.outside === 'zero' ? 'zero' : 'locked';
