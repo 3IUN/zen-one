@@ -5,7 +5,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SRC="$ROOT/esp/zendure_one_esp32"
-OUT="${1:-$ROOT/esp/firmware/zendure_one_esp32.bin}"
+OUT="${1:-$ROOT/esp/firmware/zen_one_esp32.bin}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 python3 "$ROOT/esp/tools/gen_web_assets.py"

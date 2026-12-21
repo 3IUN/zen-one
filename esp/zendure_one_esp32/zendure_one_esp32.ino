@@ -42,7 +42,7 @@
 #define ZO_OTA_PASSWORD "zendure-ota"
 #endif
 #ifndef ZO_VERSION
-#define ZO_VERSION "0.4.3"
+#define ZO_VERSION "0.4.4"
 #endif
 
 static const char* APP_NAME = "zendure-one";
@@ -3413,7 +3413,7 @@ static void h_app_update() {
   addCors();
   if (g_server->method() == HTTP_OPTIONS) { g_server->send(204); return; }
   if (g_server->method() != HTTP_POST) { sendJson(405, "{\"ok\":false,\"error\":\"method not allowed\"}"); return; }
-  String url = g_cfg["update"]["firmwareUrl"] | "https://github.com/3IUN/zen-one/releases/latest/download/zendure_one_esp32.bin";
+  String url = g_cfg["update"]["firmwareUrl"] | "https://github.com/3IUN/zen-one/releases/latest/download/zen_one_esp32.bin";
   String tok = g_cfg["update"]["token"] | "";
   sendJson(200, "{\"ok\":true,\"message\":\"Update startet\"}");
   logLine("Firmware-Update: " + url);
