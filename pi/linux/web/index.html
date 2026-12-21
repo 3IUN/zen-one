@@ -160,6 +160,10 @@
           <button id="rngApply" class="sel" type="button" style="cursor:pointer">Anzeigen</button>
         </span>
       </label>
+      <span style="display:inline-flex;gap:6px;margin-left:8px">
+        <button class="sel" type="button" style="cursor:pointer" onclick="exportReport('csv')" title="Bericht (gewählter Zeitraum) als CSV herunterladen">⬇ CSV</button>
+        <button class="sel" type="button" style="cursor:pointer" onclick="exportReport('pdf')" title="Bericht (gewählter Zeitraum) als PDF herunterladen">⬇ PDF</button>
+      </span>
     </div>
 <div id="reportBody">
 <div class="cards" id="kpis"></div>
@@ -565,6 +569,24 @@ async function doUpdate() {
 
 let LAST = null;
 let REPORT_ARCHIVE = null;   // { first, last, count } vom Gerät (Tagesarchiv)
+function exportReport(fmt) {
+  const sel = document.getElementById('range');
+  let url = '/api/report/export?format=' + encodeURIComponent(fmt);
+  if (sel && sel.value === 'custom') {
+    const f = (document.getElementById('rngFrom') || {}).value;
+    const t = (document.getElementById('rngTo') || {}).value;
+    if (!f || !t) { alert('Bitte Von- und Bis-Datum wählen.'); return; }
+    url += '&from=' + encodeURIComponent(f) + '&to=' + encodeURIComponent(t);
+  } else {
+    url += '&days=' + (Number(sel && sel.value) || 30);
+  }
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
 async function loadReport() {
   const sel = document.getElementById('range');
   const value = sel.value;

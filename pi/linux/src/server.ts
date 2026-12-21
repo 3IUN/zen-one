@@ -12,6 +12,7 @@ import { readGrid } from "./io/grid.ts";
 import { scanLanDevices } from "./io/lan_scan.ts";
 import type { Regulator } from "./regulator.ts";
 import { checkUpdate, runUpdate } from "./update.ts";
+import { reportCsv, reportPdf } from "./report_export.ts";
 import { APP_NAME, VERSION } from "./version.ts";
 
 const STARTED_AT = Date.now();
@@ -216,6 +217,54 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
         intervalMs: r?.intervalMs ?? null,
         archive: r?.archive ?? null,
       });
+    }
+
+    // Bericht-Export (gewaehlter Zeitraum): CSV oder PDF
+    if (pathname === "/api/report/export") {
+      if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
+      const fmt = (url.searchParams.get("format") ?? "csv").toLowerCase();
+      if (fmt !== "csv" && fmt !== "pdf") return sendJson(res, 400, { ok: false, error: "format=csv|pdf" });
+      const days = Number(url.searchParams.get("days") ?? "") || 30;
+      const fromP = url.searchParams.get("from") ?? "";
+      const toP = url.searchParams.get("to") ?? "";
+      const mf = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fromP);
+      const mt = /^(\d{4})-(\d{2})-(\d{2})$/.exec(toP);
+      let r;
+      let labelFrom: string;
+      let labelTo: string;
+      if (mf && mt) {
+        const f = Math.floor(new Date(Number(mf[1]), Number(mf[2]) - 1, Number(mf[3]), 0, 0, 0).getTime() / 1000);
+        const t = Math.floor(new Date(Number(mt[1]), Number(mt[2]) - 1, Number(mt[3]), 23, 59, 59).getTime() / 1000);
+        r = regulator.report(1, f, t);
+        labelFrom = fromP;
+        labelTo = toP;
+      } else {
+        r = regulator.report(days);
+        labelFrom = r?.days?.[0]?.date ?? "";
+        labelTo = r?.days?.[r.days.length - 1]?.date ?? "";
+      }
+      const data = { days: r?.days ?? [], totals: r?.totals ?? null };
+      const fname = `zen-one-bericht_${labelFrom || "start"}_${labelTo || "ende"}.${fmt}`;
+      if (fmt === "csv") {
+        const csv = reportCsv(data);
+        res.writeHead(200, {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${fname}"`,
+          "Cache-Control": "no-store",
+          "Content-Length": Buffer.byteLength(csv, "utf8"),
+        });
+        res.end(csv);
+        return;
+      }
+      const pdf = reportPdf(data, { from: labelFrom || "?", to: labelTo || "?" });
+      res.writeHead(200, {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="${fname}"`,
+        "Cache-Control": "no-store",
+        "Content-Length": pdf.length,
+      });
+      res.end(pdf);
+      return;
     }
 
     if (pathname === "/api/schedule/timeline") {
