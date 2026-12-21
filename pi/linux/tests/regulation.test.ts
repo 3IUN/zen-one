@@ -62,7 +62,7 @@ test("planWrite / planSignedPower: Standby, Export, Laden", () => {
 
 test("prepare: klemmt Parameter wie das Original", () => {
   const cfg = makeCfg([dev("a", { minSoc: 2, maxSoc: 200 })], {
-    setpoint: 99,
+    setpoint: 5000,
     hysteresis: 1,
     dampingFactor: 0.95,
     reverseStartupPower: 10,
@@ -72,7 +72,7 @@ test("prepare: klemmt Parameter wie das Original", () => {
     intervalMs: 100,
   });
   const { config, params } = prepare(cfg);
-  assert.equal(config.regulation.setpoint, 40);
+  assert.equal(config.regulation.setpoint, 1000);
   assert.equal(config.regulation.hysteresis, 5);
   assert.equal(config.regulation.dampingFactor, 0.8);
   assert.equal(config.regulation.intervalMs, 3000);

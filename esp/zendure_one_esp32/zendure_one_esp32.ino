@@ -324,8 +324,8 @@ static void loadRegConfig() {
   g_gridRevDynamic = (strcmp(grm, "dynamic") == 0);
 
   // Grenzen/abgeleitete Werte (wie Node prepare())
-  if (g_setpoint < -40) g_setpoint = -40;
-  if (g_setpoint > 40) g_setpoint = 40;
+  if (g_setpoint < -1000) g_setpoint = -1000;
+  if (g_setpoint > 1000) g_setpoint = 1000;
   if (g_hysteresis < 5) g_hysteresis = 5;
   if (g_hysteresis > 40) g_hysteresis = 40;
   if (g_dampingFactor < 0.4f) g_dampingFactor = 0.4f;

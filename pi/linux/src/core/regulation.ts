@@ -44,7 +44,7 @@ export function prepare(raw: AppConfig): PreparedConfig {
   }
 
   r.dampingFactor = clamp(r.dampingFactor, 0.4, 0.8);
-  r.setpoint = clamp(r.setpoint, -40, 40);
+  r.setpoint = clamp(r.setpoint, -1000, 1000);   // Sollwert frei einstellbar (wie Leistungsbereich)
   r.hysteresis = clamp(r.hysteresis, 5, 40);
   r.rebalance.socMargin = clamp(r.rebalance.socMargin, 5, 25);
   r.chargeResetMargin = clamp(r.chargeResetMargin, 10, 25);
