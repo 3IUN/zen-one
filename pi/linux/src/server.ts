@@ -382,7 +382,7 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
     if (pathname === "/api/app/update") {
       if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });
       try {
-        const r = runUpdate();
+        const r = await runUpdate();
         sendJson(res, 200, { ok: true, ...r });
         if (r.changed) setTimeout(() => process.exit(0), 800);
         return;

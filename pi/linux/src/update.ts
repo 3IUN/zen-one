@@ -1,6 +1,6 @@
-// Build-Info + Update-Prüfung gegen das GitHub-Repo.
+// Build-Info + Update-Prüfung gegen die GitHub-Releases (nur Releases, keine Commits).
 // Lokaler Build: package.json-Version + Git-Commit (wenn ein Checkout vorliegt).
-// Repo-Build: neuester Commit + package.json auf dem Hauptzweig.
+// Remote: neuestes Release (tag_name, published_at) von GitHub.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -24,6 +24,8 @@ export interface UpdateInfo {
   updateAvailable: boolean;
   repo: string;
   checkedAt: number;
+  releaseTag: string | null;
+  releaseUrl: string | null;
 }
 
 function git(args: string[], timeout = 3000): string | null {
@@ -47,7 +49,7 @@ export function localBuild(): BuildInfo {
   return { version, commit, date };
 }
 
-function semverNewer(a: string, b: string): boolean {
+export function semverNewer(a: string, b: string): boolean {
   const pa = a.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
   const pb = b.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -58,52 +60,7 @@ function semverNewer(a: string, b: string): boolean {
   return false;
 }
 
-export async function checkUpdate(): Promise<UpdateInfo> {
-  const local = localBuild();
-  let remote: BuildInfo | null = null;
-  try {
-    const headers: Record<string, string> = { Accept: "application/vnd.github+json", "User-Agent": "zendure-one" };
-    // Privates Repo: Token aus Umgebung oder Token-Datei (nur nötig, wenn das Repo nicht öffentlich ist)
-    const token = githubToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const rawHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-    const [cRes, pRes] = await Promise.all([
-      fetch(`https://api.github.com/repos/${REPO}/commits/main`, { headers, signal: AbortSignal.timeout(6000) }),
-      fetch(`https://raw.githubusercontent.com/${REPO}/main/pi/linux/package.json`, { headers: rawHeaders, signal: AbortSignal.timeout(6000) }),
-    ]);
-    if (cRes.ok) {
-      const j = (await cRes.json()) as { sha?: string; commit?: { committer?: { date?: string } } };
-      const sha = typeof j.sha === "string" ? j.sha.slice(0, 7) : null;
-      const date = j.commit?.committer?.date ?? null;
-      let version: string | null = null;
-      if (pRes.ok) {
-        try {
-          const p = (await pRes.json()) as { version?: string };
-          version = p.version ? String(p.version) : null;
-        } catch {
-          /* egal */
-        }
-      }
-      remote = { version: version ?? "?", commit: sha, date };
-    }
-  } catch {
-    remote = null;
-  }
-
-  let updateAvailable = false;
-  if (remote) {
-    if (remote.commit && local.commit && remote.commit !== local.commit) {
-      if (remote.date && local.date) updateAvailable = new Date(remote.date).getTime() > new Date(local.date).getTime();
-      else if (remote.version && remote.version !== "?") updateAvailable = semverNewer(remote.version, local.version);
-    } else if (remote.version && remote.version !== "?" && semverNewer(remote.version, local.version)) {
-      updateAvailable = true;
-    }
-  }
-
-  return { ok: true, local, remote, updateAvailable, repo: `https://github.com/${REPO}`, checkedAt: Date.now() };
-}
-
-/** Update per git pull --ff-only (nur wenn der Ordner ein Git-Checkout mit Remote ist). */
+/** GitHub-Token aus Umgebung/Datei (nur nötig, wenn das Repo nicht öffentlich ist). */
 function githubToken(): string {
   let token = process.env.GITHUB_TOKEN || process.env.ZENDURE_GITHUB_TOKEN || "";
   if (!token && process.env.GITHUB_TOKEN_FILE) {
@@ -116,25 +73,95 @@ function githubToken(): string {
   return token;
 }
 
-export function runUpdate(): { changed: boolean; message: string } {
+interface ReleaseInfo {
+  tag: string;
+  version: string;
+  date: string | null;
+  url: string | null;
+}
+
+async function fetchLatestRelease(): Promise<ReleaseInfo | null> {
   try {
+    const headers: Record<string, string> = {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "zendure-one",
+    };
     const token = githubToken();
-    const args = ["-C", ROOT];
-    if (token) {
-      const basic = Buffer.from(`x-access-token:${token}`, "utf8").toString("base64");
-      args.push("-c", `http.extraHeader=Authorization: Basic ${basic}`);
-    }
-    args.push("pull", "--ff-only");
-    const out = execFileSync("git", args, {
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+      headers,
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return null;
+    const j = (await res.json()) as { tag_name?: string; published_at?: string; html_url?: string };
+    const tag = typeof j.tag_name === "string" ? j.tag_name.trim() : "";
+    if (!tag) return null;
+    return {
+      tag,
+      version: tag.replace(/^v/i, ""),
+      date: j.published_at ?? null,
+      url: j.html_url ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function checkUpdate(): Promise<UpdateInfo> {
+  const local = localBuild();
+  const rel = await fetchLatestRelease();
+  const remote: BuildInfo | null = rel ? { version: rel.version, commit: null, date: rel.date } : null;
+  const updateAvailable = !!(rel && semverNewer(rel.version, local.version));
+  return {
+    ok: true,
+    local,
+    remote,
+    updateAvailable,
+    repo: `https://github.com/${REPO}`,
+    checkedAt: Date.now(),
+    releaseTag: rel ? rel.tag : null,
+    releaseUrl: rel ? rel.url : null,
+  };
+}
+
+function gitAuthArgs(token: string): string[] {
+  if (!token) return [];
+  const basic = Buffer.from(`x-access-token:${token}`, "utf8").toString("base64");
+  return ["-c", `http.extraHeader=Authorization: Basic ${basic}`];
+}
+
+/**
+ * Update auf das neueste GitHub-Release: Tags holen und den Release-Tag auschecken.
+ * Es wird nur aktualisiert, wenn ein neueres Release als die lokale Version existiert.
+ */
+export async function runUpdate(): Promise<{ changed: boolean; message: string; tag?: string }> {
+  const info = await checkUpdate();
+  if (!info.remote || !info.releaseTag) throw new Error("keine Release-Information von GitHub");
+  if (!info.updateAvailable) return { changed: false, message: "aktuell" };
+
+  const tag = info.releaseTag;
+  const token = githubToken();
+  const auth = gitAuthArgs(token);
+  const before = git(["rev-parse", "HEAD"]);
+  try {
+    execFileSync("git", ["-C", ROOT, ...auth, "fetch", "--tags", "--force"], {
       encoding: "utf8",
       timeout: 60000,
       stdio: ["ignore", "pipe", "pipe"],
-    }).trim();
-    const changed = !/already up to date/i.test(out);
-    return { changed, message: out || "aktuell" };
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
+    execFileSync("git", ["-C", ROOT, ...auth, "checkout", "--detach", tag], {
+      encoding: "utf8",
+      timeout: 60000,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
   } catch (e) {
     const err = e as { stderr?: string; message?: string };
     const detail = (err.stderr || err.message || String(e)).toString().trim().split("\n").slice(-2).join(" ");
-    throw new Error(detail || "git pull fehlgeschlagen");
+    throw new Error(detail || "git fetch/checkout fehlgeschlagen");
   }
+  const after = git(["rev-parse", "HEAD"]);
+  const changed = !!before && before !== after;
+  return { changed, message: changed ? `Release ${tag} ausgecheckt` : "aktuell", tag };
 }

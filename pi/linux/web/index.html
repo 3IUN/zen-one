@@ -510,16 +510,16 @@ async function loadUpdate(force) {
     const bl = document.getElementById('buildline');
     if (bl) {
       const localTxt = `Build ${loc.version || '?'}${loc.commit ? ' · ' + loc.commit : ''}`;
-      const repoTxt = rem ? `Repo ${rem.version && rem.version !== '?' ? rem.version + ' · ' : ''}${rem.commit || '—'}` : 'Repo —';
-      const sameCommit = !!(rem && loc.commit && rem.commit && rem.commit === loc.commit);
-      bl.textContent = sameCommit ? localTxt : (localTxt + ' · ' + repoTxt);
+      const repoTxt = rem ? `Release ${rem.version || '?'}` : 'Release —';
+      const sameVer = !!(rem && loc.version && rem.version === loc.version);
+      bl.textContent = sameVer ? localTxt : (localTxt + ' · ' + repoTxt);
     }
     const btn = document.getElementById('updBtn');
     if (btn) {
       if (j.updateAvailable) {
         btn.hidden = false;
-        btn.textContent = '⬇ Update ' + (rem && (rem.commit || rem.version) ? (rem.commit || rem.version) : 'verfügbar');
-        btn.title = 'Neue Version auf GitHub' + (rem && rem.date ? ' (' + new Date(rem.date).toLocaleString('de-DE') + ')' : '');
+        btn.textContent = '⬇ Update ' + (rem && (rem.version || rem.commit) ? (rem.version || rem.commit) : 'verfügbar');
+        btn.title = 'Neues Release auf GitHub' + (rem && rem.date ? ' (' + new Date(rem.date).toLocaleString('de-DE') + ')' : '');
       } else {
         btn.hidden = true;
       }

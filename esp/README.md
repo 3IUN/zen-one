@@ -5,7 +5,8 @@ Arduino-C++-Port mit denselben API-Pfaden wie die Node-Edition (`/api/state`, `/
 ## Bauen
 
 ```bash
-arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi" esp/zendure_one_esp32
+arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi" \
+  --build-property "upload.maximum_size=4194304" esp/zendure_one_esp32
 ```
 
 - Partitionen: `partitions.csv` im Sketch-Ordner (4 MB App × 2 + LittleFS ~7,9 MB)

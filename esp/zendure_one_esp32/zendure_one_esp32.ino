@@ -3309,6 +3309,18 @@ static bool httpsGetHdrs(const String& url, const String& auth, String& out) {
   return ok;
 }
 
+static bool zoSemverNewer(const String& aIn, const String& bIn) {
+  String a = aIn, b = bIn;
+  if (a.startsWith("v") || a.startsWith("V")) a = a.substring(1);
+  if (b.startsWith("v") || b.startsWith("V")) b = b.substring(1);
+  int a1 = 0, a2 = 0, a3 = 0, b1 = 0, b2 = 0, b3 = 0;
+  sscanf(a.c_str(), "%d.%d.%d", &a1, &a2, &a3);
+  sscanf(b.c_str(), "%d.%d.%d", &b1, &b2, &b3);
+  if (a1 != b1) return a1 > b1;
+  if (a2 != b2) return a2 > b2;
+  return a3 > b3;
+}
+
 static void h_update() {
   addCors();
   JsonDocument d;
@@ -3325,36 +3337,24 @@ static void h_update() {
     loc["date"] = b;
   }
   d["repo"] = "https://github.com/3IUN/zen-one";
+  // Update nur auf GitHub-Releases prüfen (nicht auf jeden Commit).
   String tok = g_cfg["update"]["token"] | "";
-  if (tok.length() == 0) {
-    d["remote"] = nullptr;
-    d["updateAvailable"] = false;
-    d["note"] = "Token in Einstellungen (Update) eintragen";
-  } else {
-    String body;
-    if (httpsGetHdrs("https://api.github.com/repos/3IUN/zen-one/commits/main", tok, body)) {
-      JsonDocument r;
-      if (!deserializeJson(r, body)) {
-        String sha = r["sha"] | "";
-        String date = r["commit"]["committer"]["date"] | "";
+  String body;
+  if (httpsGetHdrs("https://api.github.com/repos/3IUN/zen-one/releases/latest", tok, body)) {
+    JsonDocument r;
+    if (!deserializeJson(r, body)) {
+      String tag = r["tag_name"] | "";
+      String date = r["published_at"] | "";
+      if (tag.startsWith("v") || tag.startsWith("V")) tag = tag.substring(1);
+      if (tag.length()) {
         JsonObject rem = d["remote"].to<JsonObject>();
-        rem["version"] = "";
-        rem["commit"] = sha.length() > 7 ? sha.substring(0, 7) : sha;
+        rem["version"] = tag;
+        rem["commit"] = nullptr;
         rem["date"] = date;
-        // ISO "2026-12-20T17:00:00Z" → epoch (grob, UTC)
-        int Y = 0, M = 1, D = 1, hh = 0, mm = 0, ss = 0;
-        if (date.length() >= 19) sscanf(date.c_str(), "%d-%d-%dT%d:%d:%d", &Y, &M, &D, &hh, &mm, &ss);
-        int yy = Y - (M <= 2 ? 1 : 0);
-        int era = (yy >= 0 ? yy : yy - 399) / 400;
-        unsigned yoe = (unsigned)(yy - era * 400);
-        unsigned doy = (153u * (unsigned)(M + (M > 2 ? -3 : 9)) + 2u) / 5u + (unsigned)D - 1u;
-        unsigned doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
-        long long days = (long long)era * 146097LL + (long long)doe - 719468LL;
-        long long re = days * 86400LL + hh * 3600LL + mm * 60LL + ss;
-        d["updateAvailable"] = ((long long)re > (long long)buildEpoch() + 60) && ((long long)re > (long long)g_updSeen);
-      } else { d["remote"] = nullptr; d["updateAvailable"] = false; d["note"] = "GitHub-Antwort unlesbar"; }
-    } else { d["remote"] = nullptr; d["updateAvailable"] = false; d["note"] = "GitHub nicht erreichbar / Token?"; }
-  }
+        d["updateAvailable"] = zoSemverNewer(tag, String(ZO_VERSION));
+      } else { d["remote"] = nullptr; d["updateAvailable"] = false; d["note"] = "Kein Release gefunden"; }
+    } else { d["remote"] = nullptr; d["updateAvailable"] = false; d["note"] = "GitHub-Antwort unlesbar"; }
+  } else { d["remote"] = nullptr; d["updateAvailable"] = false; d["note"] = "GitHub nicht erreichbar (bei privatem Repo: Token noetig)"; }
   String out;
   serializeJson(d, out);
   sendJson(200, out);
@@ -3365,7 +3365,7 @@ static void h_app_update() {
   addCors();
   if (g_server->method() == HTTP_OPTIONS) { g_server->send(204); return; }
   if (g_server->method() != HTTP_POST) { sendJson(405, "{\"ok\":false,\"error\":\"method not allowed\"}"); return; }
-  String url = g_cfg["update"]["firmwareUrl"] | "https://raw.githubusercontent.com/3IUN/zen-one/main/esp/firmware/zendure_one_esp32.bin";
+  String url = g_cfg["update"]["firmwareUrl"] | "https://github.com/3IUN/zen-one/releases/latest/download/zendure_one_esp32.bin";
   String tok = g_cfg["update"]["token"] | "";
   sendJson(200, "{\"ok\":true,\"message\":\"Update startet\"}");
   logLine("Firmware-Update: " + url);
@@ -3374,6 +3374,7 @@ static void h_app_update() {
   sc.setInsecure();
   if (!http.begin(sc, url)) { logLine("Update: Verbindung fehlgeschlagen"); return; }
   http.setTimeout(8000);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.addHeader("User-Agent", "zendure-one-esp");
   if (tok.length()) http.addHeader("Authorization", "Bearer " + tok);
   int code = http.GET();
