@@ -949,7 +949,14 @@ function makeCollapsible(){
     if (!h2) return;
     const det = document.createElement('details');
     det.className = 'sec-det';
-    det.open = false; // Standard: zugeklappt
+    // Aufklapp-Zustand je Sektion merken (localStorage)
+    const key = 'zo_cfg_open_' + (sec.id || (h2.textContent || '').trim().slice(0, 30));
+    let wasOpen = false;
+    try { wasOpen = localStorage.getItem(key) === '1'; } catch (e) {}
+    det.open = wasOpen; // Standard: zugeklappt
+    det.addEventListener('toggle', () => {
+      try { localStorage.setItem(key, det.open ? '1' : '0'); } catch (e) {}
+    });
     const sum = document.createElement('summary');
     sum.appendChild(h2.cloneNode(true));
     h2.remove();
