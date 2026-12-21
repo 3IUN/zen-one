@@ -1,6 +1,6 @@
 {
   "name": "zendure-one",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "private": true,
   "type": "module",
   "description": "Zendure One — ein Dienst, ein Gerät: Regler, Dashboard, Konfigurator, Logger, Statistik",
