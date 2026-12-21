@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dataDir, loadConfig, saveConfig } from "./config.ts";
 import { prepare } from "./core/regulation.ts";
@@ -50,9 +50,28 @@ reg = regulator;
 const port = Number(process.env.ZENDURE_PORT ?? raw.port) || 8080;
 const server = createApp(webDir, regulator);
 
+// Log-Ausgabe zusaetzlich in Datei (Windows-exe laeuft spaeter ohne Konsolenfenster)
+if (process.platform === "win32" && process.execPath.toLowerCase().endsWith(".exe")) {
+  try {
+    const logFile = join(dataDir(), "zen-one.log");
+    mkdirSync(dataDir(), { recursive: true });
+    const origLog = console.log.bind(console);
+    const origErr = console.error.bind(console);
+    const toFile = (args: unknown[]) => {
+      try {
+        appendFileSync(logFile, args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ") + "\n");
+      } catch { /* egal */ }
+    };
+    console.log = (...args: unknown[]) => { toFile(args); try { origLog(...args); } catch { /* kein Konsolenhandle */ } };
+    console.error = (...args: unknown[]) => { toFile(args); try { origErr(...args); } catch { /* egal */ } };
+  } catch { /* egal */ }
+}
+
 let listenTries = 0;
-function tryListen(): void {
-  server.listen(port, () => {
+let listeningStarted = false;
+server.on("listening", () => {
+  if (listeningStarted) return;
+  listeningStarted = true;
   console.log(
     `${APP_NAME} ${VERSION} läuft: http://localhost:${port}/  (Daten: ${dataDir()}, dryRun: ${regulator.cfg.dryRun}, Intervall: ${regulator.cfg.regulation.intervalMs} ms)`,
   );
@@ -74,7 +93,10 @@ function tryListen(): void {
       /* Browser-Start fehlgeschlagen – URL steht im Log */
     }
   }
-  });
+});
+
+function tryListen(): void {
+  server.listen(port);
 }
 
 // Nach einem Windows-exe-Update kann der alte Prozess den Port noch kurz halten → erneut versuchen.

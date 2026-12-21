@@ -46,6 +46,10 @@ jobs:
           Copy-Item (Get-Command node).Source build/zen-one-win-x64.exe
           npx --yes postject@1.0.0-alpha.6 build/zen-one-win-x64.exe NODE_SEA_BLOB build/sea-prep.blob --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
 
+      - name: Kein Konsolenfenster (PE-Subsystem GUI)
+        working-directory: pi/linux
+        run: node tools/patch-pe-gui.mjs build/zen-one-win-x64.exe
+
       - name: Smoke-Test
         working-directory: pi/linux
         shell: pwsh

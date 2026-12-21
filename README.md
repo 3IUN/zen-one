@@ -71,7 +71,7 @@ Jedes Release enthält `zen-one-win-x64.exe` (wird per GitHub Actions gebaut).
 
 1. `zen-one-win-x64.exe` herunterladen und in einen Ordner legen
 2. Doppelklick → der Standardbrowser öffnet sich automatisch mit `http://localhost:8080` (sonst URL manuell; abschalten mit `set ZENDURE_NO_BROWSER=1`)
-3. Daten liegen daneben in `data\`
+3. Die exe läuft ohne Konsolenfenster; Daten und Logs (`zen-one.log`, `update.log`) liegen daneben in `data\`
 
 **Die exe ist nicht signiert** (kein Code-Signing-Zertifikat). Deshalb zeigt Windows SmartScreen beim ersten Start „Windows hat den Computer geschützt“:
 

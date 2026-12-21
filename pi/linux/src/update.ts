@@ -3,7 +3,8 @@
 // Remote: neuestes Release (tag_name, published_at) von GitHub.
 
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dataDir } from "./config.ts";
 import { dirname, join } from "node:path";
 import { VERSION } from "./version.ts";
 
@@ -178,6 +179,9 @@ export async function runUpdate(): Promise<{ changed: boolean; message: string; 
 
 /** Windows-exe: Release-Asset `zen-one-win-x64.exe` laden, laufende exe tauschen, neu starten. */
 async function runExeUpdate(tag: string): Promise<{ changed: boolean; message: string; tag?: string }> {
+  const logFile = join(dataDir(), "update.log");
+  const ulog = (m: string) => { try { appendFileSync(logFile, `${new Date().toISOString()} ${m}\n`); } catch { /* egal */ } };
+  ulog(`Update auf ${tag} gestartet (${process.execPath})`);
   const tok = githubToken();
   const headers: Record<string, string> = { Accept: "application/vnd.github+json", "User-Agent": "zendure-one" };
   if (tok) headers.Authorization = `Bearer ${tok}`;
@@ -192,20 +196,37 @@ async function runExeUpdate(tag: string): Promise<{ changed: boolean; message: s
   });
   if (!dl.ok) throw new Error(`Download HTTP ${dl.status}`);
   const buf = Buffer.from(await dl.arrayBuffer());
+  ulog(`Download ok: ${buf.length} B`);
   const exe = process.execPath;
   const tmp = exe + ".new";
   const old = exe + ".old";
   writeFileSync(tmp, buf);
   try { rmSync(old, { force: true }); } catch { /* egal */ }
-  renameSync(exe, old); // laufende exe darf unter Windows umbenannt werden
+  try {
+    renameSync(exe, old); // laufende exe darf unter Windows umbenannt werden
+    ulog(`alte exe umbenannt -> ${old}`);
+  } catch (e) {
+    ulog(`rename alt fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`);
+    throw e;
+  }
   try {
     renameSync(tmp, exe);
+    ulog(`neue exe eingesetzt -> ${exe}`);
   } catch (e) {
     try { renameSync(old, exe); } catch { /* Rollback fehlgeschlagen */ }
+    ulog(`rename neu fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`);
     throw e;
   }
   // Neuen Prozess direkt starten (er wartet selbst auf einen freien Port – EADDRINUSE-Retry in main.ts)
-  spawn(exe, [], { detached: true, stdio: "ignore", cwd: dirname(exe) }).unref();
+  try {
+    const child = spawn(exe, [], { detached: true, stdio: "ignore", cwd: dirname(exe) });
+    child.on("error", (e) => ulog(`spawn error: ${e.message}`));
+    ulog(`neuer Prozess gestartet, pid ${child.pid ?? "?"}`);
+    child.unref();
+  } catch (e) {
+    ulog(`spawn threw: ${e instanceof Error ? e.message : String(e)}`);
+    throw e;
+  }
   setTimeout(() => { try { rmSync(old, { force: true }); } catch { /* egal */ } }, 15000).unref();
   return { changed: true, message: `Release ${tag} geladen – Neustart`, tag };
 }
