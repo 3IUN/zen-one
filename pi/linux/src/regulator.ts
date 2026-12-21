@@ -578,7 +578,9 @@ export class Regulator {
   private async runCycle(cycleId: number, cycleStarted: number = Date.now()): Promise<void> {
     const { cfg, st } = this;
 
-    const skipDevices = cfg.regulation.idleSkip.enabled && st.idleSkipRemaining > 0;
+    // Solange ein Dashboard am SSE-Stream haengt, nicht in den Sparmodus (sonst zeigt das Dash veraltete Werte).
+    const watching = this.listeners.size > 0;
+    const skipDevices = cfg.regulation.idleSkip.enabled && st.idleSkipRemaining > 0 && !watching;
     if (skipDevices) {
       st.idleSkipRemaining -= 1;
       st.idleSkipActiveThisCycle = true;
@@ -630,7 +632,10 @@ export class Regulator {
     if (grTarget !== null) await this.applyGridReverse(grTarget);
 
     this.lastSetpointForSample = effCfg.regulation.setpoint;
-    const targets = calculateTargets(effCfg, this.params, st, this.log);
+    const calcCfg = watching && effCfg.regulation.idleSkip.enabled
+      ? { ...effCfg, regulation: { ...effCfg.regulation, idleSkip: { ...effCfg.regulation.idleSkip, enabled: false } } }
+      : effCfg;
+    const targets = calculateTargets(calcCfg, this.params, st, this.log);
     if (targets) {
       st.targets = targets.slice();
       const writes = applyOutputs(effCfg, this.params, st, targets, this.log);
