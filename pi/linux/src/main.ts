@@ -50,7 +50,9 @@ reg = regulator;
 const port = Number(process.env.ZENDURE_PORT ?? raw.port) || 8080;
 const server = createApp(webDir, regulator);
 
-server.listen(port, () => {
+let listenTries = 0;
+function tryListen(): void {
+  server.listen(port, () => {
   console.log(
     `${APP_NAME} ${VERSION} läuft: http://localhost:${port}/  (Daten: ${dataDir()}, dryRun: ${regulator.cfg.dryRun}, Intervall: ${regulator.cfg.regulation.intervalMs} ms)`,
   );
@@ -72,7 +74,20 @@ server.listen(port, () => {
       /* Browser-Start fehlgeschlagen – URL steht im Log */
     }
   }
+  });
+}
+
+// Nach einem Windows-exe-Update kann der alte Prozess den Port noch kurz halten → erneut versuchen.
+server.on("error", (err: NodeJS.ErrnoException) => {
+  if (err.code === "EADDRINUSE" && listenTries < 40) {
+    listenTries++;
+    setTimeout(tryListen, 500);
+    return;
+  }
+  console.error("Server-Fehler:", err);
+  process.exit(1);
 });
+tryListen();
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {

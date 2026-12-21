@@ -204,13 +204,8 @@ async function runExeUpdate(tag: string): Promise<{ changed: boolean; message: s
     try { renameSync(old, exe); } catch { /* Rollback fehlgeschlagen */ }
     throw e;
   }
-  // Neustart mit kleiner Verzoegerung, damit der alte Prozess den Port freigibt
-  const cmd = process.env.ComSpec || "cmd.exe";
-  spawn(cmd, ["/c", `ping -n 3 127.0.0.1 >nul & start "" "${exe}"`], {
-    detached: true,
-    stdio: "ignore",
-    windowsHide: true,
-  }).unref();
+  // Neuen Prozess direkt starten (er wartet selbst auf einen freien Port – EADDRINUSE-Retry in main.ts)
+  spawn(exe, [], { detached: true, stdio: "ignore", cwd: dirname(exe) }).unref();
   setTimeout(() => { try { rmSync(old, { force: true }); } catch { /* egal */ } }, 15000).unref();
   return { changed: true, message: `Release ${tag} geladen – Neustart`, tag };
 }
