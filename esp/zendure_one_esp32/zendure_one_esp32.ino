@@ -3403,6 +3403,10 @@ static void h_update() {
         rem["version"] = tag;
         rem["commit"] = nullptr;
         rem["date"] = date;
+        String rname = r["name"] | "";
+        String rnotes = r["body"] | "";
+        if (rname.length()) d["releaseName"] = rname;
+        if (rnotes.length()) d["releaseNotes"] = rnotes;
         d["updateAvailable"] = zoSemverNewer(tag, String(ZO_VERSION));
       } else { d["remote"] = nullptr; d["updateAvailable"] = false; d["note"] = "Kein Release gefunden"; }
     } else { d["remote"] = nullptr; d["updateAvailable"] = false; d["note"] = "GitHub-Antwort unlesbar"; }

@@ -31,6 +31,10 @@ export interface UpdateInfo {
   checkedAt: number;
   releaseTag: string | null;
   releaseUrl: string | null;
+  /** Release-Notizen (Markdown/Text aus GitHub) fuer den Update-Dialog */
+  releaseNotes?: string | null;
+  /** Release-Titel aus GitHub */
+  releaseName?: string | null;
   /** Fehlermeldung, falls der GitHub-Abruf fehlgeschlagen ist */
   error?: string | null;
 }
@@ -85,6 +89,8 @@ interface ReleaseInfo {
   version: string;
   date: string | null;
   url: string | null;
+  name: string | null;
+  notes: string | null;
 }
 
 async function fetchLatestRelease(): Promise<{ rel: ReleaseInfo | null; error?: string }> {
@@ -100,7 +106,7 @@ async function fetchLatestRelease(): Promise<{ rel: ReleaseInfo | null; error?: 
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) return { rel: null, error: `GitHub HTTP ${res.status}` };
-    const j = (await res.json()) as { tag_name?: string; published_at?: string; html_url?: string };
+    const j = (await res.json()) as { tag_name?: string; name?: string; body?: string; published_at?: string; html_url?: string };
     const tag = typeof j.tag_name === "string" ? j.tag_name.trim() : "";
     if (!tag) return { rel: null, error: "kein tag_name in GitHub-Antwort" };
     return {
@@ -109,6 +115,8 @@ async function fetchLatestRelease(): Promise<{ rel: ReleaseInfo | null; error?: 
         version: tag.replace(/^v/i, ""),
         date: j.published_at ?? null,
         url: j.html_url ?? null,
+        name: typeof j.name === "string" && j.name.trim() ? j.name.trim() : null,
+        notes: typeof j.body === "string" && j.body.trim() ? j.body.trim() : null,
       },
     };
   } catch (e) {
@@ -132,6 +140,8 @@ export async function checkUpdate(): Promise<UpdateInfo> {
     checkedAt: Date.now(),
     releaseTag: rel ? rel.tag : null,
     releaseUrl: rel ? rel.url : null,
+    releaseNotes: rel ? rel.notes : null,
+    releaseName: rel ? rel.name : null,
     error: error ?? null,
   };
 }

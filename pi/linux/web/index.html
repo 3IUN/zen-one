@@ -108,10 +108,38 @@
   @keyframes zo3 { 0%{stroke-dashoffset:1;fill-opacity:0} 28.8%{stroke-dashoffset:1;fill-opacity:0} 39.5%{stroke-dashoffset:0;fill-opacity:0} 42.3%{stroke-dashoffset:0;fill-opacity:1} 58%{stroke-dashoffset:0;fill-opacity:1} 63.25%{stroke-dashoffset:0;fill-opacity:0} 69.4%{stroke-dashoffset:1;fill-opacity:0} 100%{stroke-dashoffset:1;fill-opacity:0} }
   @keyframes zoDot { 0%{opacity:0} 1.8%{opacity:1} 5%{opacity:0} 94%{opacity:0} 97%{opacity:1} 100%{opacity:0} }
   @keyframes loPulse { 0%,100%{opacity:.55} 50%{opacity:1} }
+
+  /* Update-Dialog: Neuerungen + Update / Verwerfen */
+  #updModal { position:fixed; inset:0; z-index:9998; display:none; align-items:center; justify-content:center; padding:14px; background:rgba(0,0,0,.62); }
+  #updModal.open { display:flex; }
+  .upd-card { width:100%; max-width:560px; max-height:86vh; display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line); border-radius:16px; box-shadow:0 14px 44px rgba(0,0,0,.55); }
+  .upd-head { padding:16px 18px 4px; font-size:18px; font-weight:700; }
+  .upd-sub { padding:0 18px 8px; font-size:13px; color:var(--mut); }
+  .upd-body { padding:4px 18px 10px; overflow:auto; font-size:14px; line-height:1.5; color:#c9d3df; white-space:normal; }
+  .upd-body .upd-h { font-weight:700; color:var(--fg); margin:10px 0 2px; }
+  .upd-body .upd-h:first-child { margin-top:0; }
+  .upd-body .upd-li { padding-left:2px; }
+  .upd-body .upd-gap { height:8px; }
+  .upd-body code { background:#0b0f14; border:1px solid var(--line); border-radius:4px; padding:0 4px; font-size:.92em; }
+  .upd-foot { display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; padding:12px 18px 16px; border-top:1px solid var(--line); }
+  .upd-btn { border:1px solid var(--line); background:var(--card2); color:var(--fg); border-radius:10px; padding:10px 16px; font-size:14px; font-weight:600; cursor:pointer; min-width:110px; }
+  .upd-btn.pri { background:#1f6feb; border-color:transparent; color:#fff; }
+  .upd-btn:active { transform:translateY(1px); }
 </style>
 </head>
 <body>
 <div id="chartTip"></div>
+<div id="updModal" role="dialog" aria-modal="true" aria-labelledby="updTitle">
+  <div class="upd-card">
+    <div class="upd-head" id="updTitle">Update</div>
+    <div class="upd-sub" id="updSub"></div>
+    <div class="upd-body" id="updBody"></div>
+    <div class="upd-foot">
+      <button class="upd-btn" type="button" id="updDismiss" onclick="updDismiss()">Verwerfen</button>
+      <button class="upd-btn pri" type="button" id="updStart" onclick="updStart()">Update</button>
+    </div>
+  </div>
+</div>
 <div class="wrap">
 
   <div class="panel" style="margin-top:0"><zo-flow id="flow"><div slot="appbar" class="sub" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end"><span id="verline">lade …</span><span id="buildline"></span><button class="dlbtn" id="updBtn" type="button" hidden onclick="doUpdate()" title="Neue Version von GitHub laden">Update</button><button class="rbtn" id="kioskBtn" type="button" title="Kiosk-Modus (Vollbild)" aria-label="Kiosk-Modus">⛶</button><a class="rbtn" href="/setup.html" title="Konfigurator" aria-label="Konfigurator">K</a></div></zo-flow></div>
@@ -521,21 +549,71 @@ async function loadUpdate(force) {
       bl.textContent = `Build ${loc.version || '?'}`;
     }
     const btn = document.getElementById('updBtn');
+    const ver = rem && (rem.version || rem.commit) ? (rem.version || rem.commit) : '';
+    UPD = j.updateAvailable ? { version: ver, notes: j.releaseNotes || '', name: j.releaseName || (rem && rem.name) || '' } : null;
+    let skipped = '';
+    try { skipped = localStorage.getItem('zoUpdSkipped') || ''; } catch (e) { /* egal */ }
+    const dismissed = !!(j.updateAvailable && ver && ver === skipped);
     if (btn) {
-      if (j.updateAvailable) {
+      if (j.updateAvailable && !dismissed) {
         btn.hidden = false;
-        btn.textContent = '⬇ Update ' + (rem && (rem.version || rem.commit) ? (rem.version || rem.commit) : 'verfügbar');
+        btn.textContent = '⬇ Update ' + (ver || 'verfügbar');
         btn.title = 'Neues Release auf GitHub' + (rem && rem.date ? ' (' + new Date(rem.date).toLocaleString('de-DE') + ')' : '');
       } else {
         btn.hidden = true;
       }
     }
+    if (!j.updateAvailable && skipped) { try { localStorage.removeItem('zoUpdSkipped'); } catch (e) { /* egal */ } }
   } catch (e) { /* nächster Versuch */ }
 }
-async function doUpdate() {
+let UPD = null;
+function updNotesHtml(t) {
+  const esc = String(t || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fmt = (x) => x.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+  const out = [];
+  for (const ln of esc.split(/\r?\n/)) {
+    if (/^#{1,3}\s+/.test(ln)) {
+      const txt = ln.replace(/^#{1,3}\s+/, '');
+      if (/^ZEN ONE\b/i.test(txt)) continue;
+      out.push('<div class="upd-h">' + fmt(txt) + '</div>');
+    } else if (/^\s*[-*]\s+/.test(ln)) {
+      out.push('<div class="upd-li">• ' + fmt(ln.replace(/^\s*[-*]\s+/, '')) + '</div>');
+    } else if (!ln.trim()) {
+      out.push('<div class="upd-gap"></div>');
+    } else {
+      out.push('<div>' + fmt(ln) + '</div>');
+    }
+  }
+  return out.join('');
+}
+function doUpdate() {
+  if (!UPD) return;
+  const t = document.getElementById('updTitle');
+  const sub = document.getElementById('updSub');
+  const body = document.getElementById('updBody');
+  if (t) t.textContent = 'Update ' + (UPD.version || '');
+  if (sub) sub.textContent = UPD.name || '';
+  if (body) body.innerHTML = updNotesHtml(UPD.notes) || '<div class="upd-gap"></div><div>Keine Neuerungen angegeben.</div>';
+  const modal = document.getElementById('updModal');
+  if (modal) modal.classList.add('open');
+}
+function updClose() {
+  const modal = document.getElementById('updModal');
+  if (modal) modal.classList.remove('open');
+}
+function updDismiss() {
+  if (UPD && UPD.version) { try { localStorage.setItem('zoUpdSkipped', UPD.version); } catch (e) { /* egal */ } }
+  updClose();
+  const btn = document.getElementById('updBtn');
+  if (btn) btn.hidden = true;
+}
+function updStart() {
+  updClose();
+  runUpdate();
+}
+async function runUpdate() {
   const btn = document.getElementById('updBtn');
   if (!btn || btn.disabled) return;
-  if (!confirm('Update von GitHub laden und den Dienst neu starten?')) return;
   btn.disabled = true;
   btn.textContent = 'Update läuft …';
   try {
