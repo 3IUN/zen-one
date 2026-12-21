@@ -123,8 +123,7 @@
       <div class="kv"><span class="k">Zyklus</span><span id="rCycle">–</span></div>
       <div class="kv"><span class="k">Letzter Zyklus</span><span id="rAgo">–</span></div>
       <div class="kv"><span class="k">Intervall</span><span id="rInt">–</span></div>
-      <div class="kv"><span class="k">Regelsignal (Entladen)</span><span id="rOut">–</span></div>
-      <div class="kv"><span class="k">Regelsignal (Laden)</span><span id="rChg">–</span></div>
+      <div class="kv"><span class="k">Regelsignal (Entladen + / Laden −)</span><span id="rOut">–</span></div>
       <div class="kv"><span class="k">Verteilung</span><span id="rDist">–</span></div>
     </div>
     <div class="card">
@@ -304,8 +303,14 @@ function render(st){
   document.getElementById('rCycle').textContent = st.cycleId;
   document.getElementById('rAgo').textContent = ago(st.lastCycleAt);
   document.getElementById('rInt').textContent = (st.intervalMs / 1000) + ' s';
-  document.getElementById('rOut').textContent = st.regulation.smoothedOutput === null ? '–' : wPlain(st.regulation.smoothedOutput);
-  document.getElementById('rChg').textContent = st.regulation.smoothedCharge === null ? '–' : wPlain(st.regulation.smoothedCharge);
+  {
+    const so = st.regulation.smoothedOutput, sc = st.regulation.smoothedCharge;
+    const rOutEl = document.getElementById('rOut');
+    let sig = '–';
+    if (sc !== null && sc !== undefined && sc < 0) sig = `−${Math.abs(Math.round(sc))} W (Laden)`;
+    else if (so !== null && so !== undefined) sig = `${Math.round(so)} W (Entladen)`;
+    if (rOutEl) rOutEl.textContent = sig;
+  }
   document.getElementById('rDist').textContent = `Entladen ${st.regulation.dischargeMode} · Laden ${st.regulation.chargeMode}`;
   document.getElementById('eGrid').textContent = st.grid.online ? w(st.grid.power) : '–';
   document.getElementById('ePv').textContent = wPlain(st.totals.pv);
