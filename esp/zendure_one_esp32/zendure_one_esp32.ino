@@ -26,6 +26,7 @@
 #include <time.h>
 #include <esp_heap_caps.h>
 #include <sys/time.h>
+#include "web_assets.h"  // erzeugt von esp/tools/gen_web_assets.py (Web-UI eingebettet)
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -41,7 +42,7 @@
 #define ZO_OTA_PASSWORD "zendure-ota"
 #endif
 #ifndef ZO_VERSION
-#define ZO_VERSION "0.3.0"
+#define ZO_VERSION "0.4.0"
 #endif
 
 static const char* APP_NAME = "zendure-one";
@@ -164,6 +165,7 @@ struct DevLive {
   bool available = false;
   int soc = 0;
   int socLimit = -1;
+  int rssi = 0;
   int socStatus = -1;
   int gridReverse = -1;
   int acMode = -1;
@@ -719,6 +721,7 @@ static void readDevices() {
     s.serial = doc["sn"] | (p["sn"] | "");
     s.soc = jnum(p["electricLevel"], 0);
     s.socLimit = jnum(p["socLimit"], -1);
+    s.rssi = jnum(p["rssi"], 0);
     s.socStatus = jnum(p["socStatus"], -1);
     s.gridReverse = jnum(p["gridReverse"], -1);
     s.acMode = jnum(p["acMode"], -1);
@@ -878,7 +881,9 @@ static void buildSnapshot() {
     o["packInputPower"] = lv.packInputPower;
     o["socSet"] = lv.socSet;
     o["packNum"] = lv.packNum;
-    o["lastFull"] = nullptr;
+    if (idx < MAX_RDEV && g_lastFull[idx].length()) o["lastFull"] = g_lastFull[idx]; else o["lastFull"] = nullptr;
+    if (lv.rssi) o["rssi"] = lv.rssi; else o["rssi"] = nullptr;
+    o["calibActive"] = (idx < MAX_RDEV && g_calib[idx].active);
     o["minSoc"] = d["minSoc"] | 10;
     o["maxSoc"] = d["maxSoc"] | 100;
     o["maxOutput"] = d["maxOutput"] | 2400;
@@ -981,7 +986,36 @@ static void sendJson(int code, const String& body) {
   g_server->send(code, "application/json; charset=utf-8", body);
 }
 
+struct WebAsset { const char* path; const uint8_t* data; uint32_t len; const char* ct; bool gz; };
+// Eingebettete Web-Dateien (aus web_assets.h) - Vorrang vor LittleFS, damit ein
+// Firmware-Update per OTA auch Dashboard/Konfigurator aktualisiert.
+static const WebAsset WEB_ASSETS[] = {
+  {"/index.html", WEB_INDEX, WEB_INDEX_LEN, WEB_INDEX_CT, WEB_INDEX_GZ},
+  {"/setup.html", WEB_SETUP, WEB_SETUP_LEN, WEB_SETUP_CT, WEB_SETUP_GZ},
+  {"/flow.js", WEB_FLOW, WEB_FLOW_LEN, WEB_FLOW_CT, WEB_FLOW_GZ},
+  {"/favicon.svg", WEB_FAVICON_SVG, WEB_FAVICON_SVG_LEN, WEB_FAVICON_SVG_CT, WEB_FAVICON_SVG_GZ},
+  {"/favicon-16.png", WEB_FAVICON_16, WEB_FAVICON_16_LEN, WEB_FAVICON_16_CT, WEB_FAVICON_16_GZ},
+  {"/favicon-32.png", WEB_FAVICON_32, WEB_FAVICON_32_LEN, WEB_FAVICON_32_CT, WEB_FAVICON_32_GZ},
+  {"/favicon-64.png", WEB_FAVICON_64, WEB_FAVICON_64_LEN, WEB_FAVICON_64_CT, WEB_FAVICON_64_GZ},
+  {"/favicon-180.png", WEB_FAVICON_180, WEB_FAVICON_180_LEN, WEB_FAVICON_180_CT, WEB_FAVICON_180_GZ},
+  {"/fonts/orbitron-800.woff2", WEB_FONT_ORBITRON, WEB_FONT_ORBITRON_LEN, WEB_FONT_ORBITRON_CT, WEB_FONT_ORBITRON_GZ},
+  {"/wakelock.mp4", WEB_WAKELOCK, WEB_WAKELOCK_LEN, WEB_WAKELOCK_CT, WEB_WAKELOCK_GZ},
+};
+static bool serveEmbedded(const String& path) {
+  for (const WebAsset& a : WEB_ASSETS) {
+    if (path != a.path) continue;
+    g_server->sendHeader("Cache-Control", "no-store");
+    if (a.gz) g_server->sendHeader("Content-Encoding", "gzip");
+    g_server->setContentLength(a.len);
+    g_server->send(200, a.ct, "");
+    g_server->sendContent((const char*)a.data, a.len);
+    return true;
+  }
+  return false;
+}
+
 static bool streamFsFile(const String& path) {
+  if (serveEmbedded(path)) return true;
   String usePath = path;
   bool gz = false;
   if (!LittleFS.exists(usePath)) {

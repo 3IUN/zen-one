@@ -1,6 +1,6 @@
 <p align="center"><img src="logo.svg" alt="ZEN ONE" width="440"></p>
 
-<p align="center"><img src="docs/dashboard.png" alt="ZEN ONE Dashboard" width="720"></p>
+<p align="center"><img src="docs/dashboard.jpg" alt="ZEN ONE Dashboard" width="360"> <img src="docs/configurator.jpg" alt="ZEN ONE Konfigurator" width="360"></p>
 
 # ZEN ONE
 
@@ -13,7 +13,7 @@ Im Repo liegen zwei Editionen:
 | [`pi/linux`](pi/linux/README.md) | **Pi / Linux / Windows** — volle Edition (Regler, Dashboard, Energiefluss, Konfigurator, Zeitplan, Watchdog, Benachrichtigungen, Statistik, Bericht, MQTT, Update-Check) | Node.js ≥ 24, natives TypeScript, keine npm-Pakete, node:sqlite |
 | [`esp`](esp/README.md) | **ESP32-S3** — eigenständige Firmware mit gleichem API (Regler im Dry-Run, Mini-Dashboard, Konfigurator, Mini-Bericht, OTA) | Arduino C++, LittleFS, WebServer |
 
-## Highlights (0.2.0)
+## Highlights
 
 - **Ein Dienst, ein Gerät** — Regler, Dashboard, Konfigurator, Statistik, Bericht, Watchdog, MQTT und Update; auf Raspberry Pi/Linux **und** als eigenständige ESP32-S3-Firmware (inkl. OTA)
 - **Für Alexa optimiert** — läuft als Kiosk auf dem Echo Show (WallPanel/Kiosk-Mode), kompakte Optik für Silk; **auch für kleine Bildschirme** geeignet
@@ -21,17 +21,42 @@ Im Repo liegen zwei Editionen:
 - **Bericht** — Kalender (von–bis), 24-h-Ring, Tagesarchiv (ESP 10 Jahre, Pi dauerhaft)
 - **Dry-Run als Standard**, Update-Check + OTA
 
-## Bedienung (Dashboard)
+## Die Oberfläche
 
-- **ZEN ONE** antippen → Bereiche unter dem Energiefluss ein-/ausklappen
-- **Temperatur** antippen → Wetteranimation an/aus
-- **⛶** → Kiosk-Modus (Vollbild, Bildschirm bleibt wach) · **K** → Konfigurator
-- **Update** (nur wenn ein neues Release da ist) → aktualisiert und startet neu
-- **Kacheln** (PV, Netz, Haus, Geräte) antippen → Details, Verlauf, Schalter, manuelles Laden
-- **„100 %: vor 1 Tag“** in der Geräte-Kachel → letzte Vollladung; antippen zeigt das Datum (grün < 7 Tage, amber ≤ 20, rot > 20)
-- Deko am Logo: Weihnachtsmütze (Adventszeit), Feuerwerk (Silvester/Neujahr), Hasenohren + Ei (Ostern)
+### Dashboard (Energiefluss) — `/`
 
-Ausführlich: [`pi/linux/README.md`](pi/linux/README.md#bedienung-im-dashboard-tippklick)
+**Energiefluss-Karte**
+- Solar, Netz, Haus (Kreis) und alle Speicher als Kacheln; die Linien zeigen die Richtung (Solar gelb, Bezug rot, Einspeisung grün, Entladen blau, Laden türkis)
+- Jede Geräte-Kachel: Leistung, Zustand (Ladung/Entladung/Inaktiv), Ladestand mit min/max-Marken, verfügbare Energie bis minSoc, **„100 %: vor X Tagen“** (letzte Vollladung – grün < 7 Tage, amber ≤ 20, rot > 20; Tippen zeigt das Datum)
+- Kreis in der Mitte: Verbrauch, Autarkie-Pille, Anteile Solar/Batterie/Netz
+- Kopfzeile: Uhr, Temperatur (**Tippen: Wetteranimation an/aus**), **ZEN ONE** (**Tippen: Bereiche unten ein-/ausklappen**), Version/Build, **Update** (nur wenn ein neues Release da ist), **⛶** (Kiosk/Vollbild + Wachhalter), **K** (Konfigurator)
+- Hintergrund: Himmel nach Tageszeit (Sonne/Mond), Wetteranimation nach Open-Meteo (Wolken, Nebel, Regen/Schnee, Gewitter)
+- Deko am Logo: Weihnachtsmütze (20.11.–30.12.), Feuerwerk (31.12./1.1.), Hasenohren + Ei (Ostern)
+- Fußzeile: Bezug, Einspeisung, Batterie geladen/entladen, Haus heute
+
+**Detailfenster (Kachel antippen)**
+- **Solar**: Erzeugung jetzt, Solar heute, Prognose heute/morgen, Wetter, Eingang je Gerät, Tages-Chart
+- **Netz**: Leistung, Bezug/Einspeisung heute, Sollwert, Chart
+- **Haus**: Verbrauch, Autarkie/Eigenverbrauch, Herkunft des Stroms, Chart
+- **Gerät**: Ladestand, WLAN-Signal, Leistung, Vorgabe der Regelung, Solar-Eingang, verfügbar bis minSoc, Akku-Größe, Ladegrenzen, Max-Leistung, Zustand (Ladestatus-Grenze, Einspeisung, Betriebsart, Off-Grid-Steckdose/-Leistung), zuletzt voll geladen, **Steuerung** (Entladen erlauben, Netzladen erlauben, manuelles Laden starten/stoppen), Akkupacks (SOC, Zellspannung, Temperatur), Batterieleistungs-Chart
+
+**Bereiche unter dem Fluss**
+- **Statistik 24 h**, **Energie je Tag** (5 Tage sichtbar, aufklappbar), Chart-Tabs (Energie, Leistung, Solar/Batterie/Netz, Typischer Tagesverlauf, Regelgüte, Stellbefehle, Störungen, Zyklusdauer)
+- **Bericht** mit Kalender (von–bis), Tages-Tabelle, **Log** mit Download
+
+### Konfigurator — `/setup.html`
+
+- **Netzmessung**: Shelly 3EM (IP, EM-ID) oder HTTP-JSON-Zähler (URL, Feld, invertiert)
+- **Geräte**: HTTP/MQTT, IP bzw. Prodkey/DeviceId, Label, minSoc/maxSoc, maxOutput/maxInputPower, Kapazität, Off-Grid-Modus, „Laden erlauben“ / „Entladen erlauben“, Test-Buttons, Netzwerkscan
+- **MQTT**: Broker (Host, Port, Benutzer, Passwort, User-ID), optional lokaler Broker auf dem ESP
+- **Benachrichtigungen**: Signal/WhatsApp (CallMeBot) oder Webhook
+- **Regelung**: Intervall, Sollwert, Hysterese, Dämpfung, Sprungfaktor, Verteilungs-Schwellen (Entladen/Laden), Haltezeit, SOC-Ausgleich, Start/Stop-Leistungen, Richtungs-Cooldown, gridReverse-Modus, Lade-/Entlade-Reset-Marge, Fix-Entladung
+- **Standort** (lat/lon für Sonnenzeiten, Prognose, Kälte-Weckruf)
+- **Zeitplan**: Fenster (Tage, von–bis inkl. Sonnenauf-/-untergang + Versatz), Modi zero/fixed/charge/locked, Außen-Modus, Ausschluss, minSoc-Reserve
+- **Watchdog & Tagesübersicht**: Intervall, Offline-Alarm, voll/entladeReset, Pack-Spannungen, Temperaturen, Tagesübersicht (Uhrzeit), Abendbericht
+- **Kalibrierung** (tägliche Vollladung) und **Kälte-Weckruf**
+- **PV-Prognose**: Forecast.Solar / Solcast / aus, Neigung, Azimut, kWp, Intervall
+- **Speichern** übernimmt nur Änderungen (Laufzeit-Zustand bleibt erhalten), dazu Export/Import/Neustart
 
 ## Schnellstart (Pi/Linux)
 
@@ -53,4 +78,4 @@ LICENSE          MIT
 
 MIT — siehe [LICENSE](LICENSE).
 
-_Release 0.2.0: Pi/Linux + ESP32-S3 — Bericht mit Kalender, lokaler MQTT-Broker auf dem ESP, Update-Knopf oben rechts im Header, Versionszeile kompakt, Build-Zeile ohne Dopplung._
+_Release 0.4.0: Dashboard- und Konfigurator-Doku, gleiche Oberfläche auf Pi und ESP (Web-UI in der Firmware eingebettet, OTA aktualisiert sie mit), Vollladung in den Kacheln, Wetter-Toggle per Tipp auf die Temperatur, Silvester-Feuerwerk, responsive Hub, größere Klickflächen, Update nur über Releases, Retry für Benachrichtigungen._

@@ -15,6 +15,7 @@ arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRA
   Ohne Zugangsdaten (oder wenn die Verbindung fehlschlägt) startet ein Setup-AP **ZEN-ONE-Setup** → `http://192.168.4.1/wifi` öffnen, SSID/Passwort eintragen, Gerät startet neu.
 - OTA-Passwort: `secrets.h` (`ZO_OTA_PASSWORD`) bzw. Default `zendure-ota`
 - Veröffentlichungs-Image **ohne** `secrets.h` bauen: `esp/tools/build_release.sh [ziel.bin]` (kopiert das Sketch ohne `secrets.h`, setzt `upload.maximum_size=4194304`)
+- **Web-UI eingebettet**: `esp/tools/gen_web_assets.py` erzeugt aus `pi/linux/web` die Datei `web_assets.h` (index.html, setup.html, flow.js gzip + Favicons/Font/Wakelock). Die Firmware liefert diese Dateien zuerst aus (Fallback: LittleFS) - so bringt ein Firmware-OTA auch Dashboard und Konfigurator auf den neuen Stand. Vor dem Bauen einmal `python3 esp/tools/gen_web_assets.py` laufen lassen (macht `build_release.sh` automatisch).
 - Board: ESP32-S3 mit 16 MB Flash und PSRAM (N16R8)
 
 ## Stand / nächste Schritte
