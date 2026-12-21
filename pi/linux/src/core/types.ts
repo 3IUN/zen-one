@@ -159,6 +159,8 @@ export interface ForecastConfig {
 export interface LocationConfig {
   lat: number;
   lon: number;
+  /** IANA-Zeitzone des Standorts (z. B. "Europe/Berlin") – für Sonnenzeiten/Zeitplan. */
+  tz?: string;
 }
 
 export interface WatchdogConfig {

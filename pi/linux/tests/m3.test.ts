@@ -49,7 +49,7 @@ test("Zeitplan: Fenster, Übernacht, Außenmodus, Modi", () => {
 });
 
 test("Zeitplan: Sonnenzeiten und Zeitleiste", () => {
-  const loc = { lat: 52.52, lon: 13.405 };
+  const loc = { lat: 52.52, lon: 13.405, tz: "Europe/Berlin" };
   const sum = sunTimes(new Date(2026, 5, 21, 12, 0), loc);
   assert.ok(sum, "Sonnenzeiten für Berlin im Juni");
   // Sonnenaufgang ~04:45 (285 min), Sonnenuntergang ~21:30 (1290 min) — Toleranz ±25 min

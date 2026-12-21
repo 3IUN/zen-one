@@ -256,6 +256,7 @@
     <div class="grid2">
       <label>Breite (lat) <input type="number" id="loc-lat" step="0.0001" placeholder="z. B. 52.52"></label>
       <label>Länge (lon) <input type="number" id="loc-lon" step="0.0001" placeholder="z. B. 13.405"></label>
+      <label>Zeitzone (IANA) <input type="text" id="loc-tz" placeholder="z. B. Europe/Berlin"></label>
     </div>
     <div class="msg">Wird für Sonnenauf-/-untergang (Zeitplan, Kälte-Weckruf), die Hintergrund-Animation und die PV-Prognose genutzt.</div>
   </section>
@@ -528,6 +529,8 @@ function renderAll(){
   $('ms-enabled').checked = !!(CFG.schedule && CFG.schedule.minSoc && CFG.schedule.minSoc.enabled);
   $('loc-lat').value = CFG.location ? CFG.location.lat : '';
   $('loc-lon').value = CFG.location ? CFG.location.lon : '';
+  $('loc-tz').value = (CFG.location && CFG.location.tz) || '';
+  try { $('loc-tz').placeholder = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin'; } catch (e) {}
   renderWindows();
   renderTimeline();
   renderMinSocGrid();
@@ -755,7 +758,8 @@ function collectForm(){
   c.schedule = schedule;
   const latRaw = $('loc-lat').value.trim(), lonRaw = $('loc-lon').value.trim();
   if (latRaw !== '' && lonRaw !== '' && Number.isFinite(Number(latRaw)) && Number.isFinite(Number(lonRaw))) {
-    c.location = { lat: Number(latRaw), lon: Number(lonRaw) };
+    const tzRaw = $('loc-tz').value.trim();
+    c.location = tzRaw ? { lat: Number(latRaw), lon: Number(lonRaw), tz: tzRaw } : { lat: Number(latRaw), lon: Number(lonRaw) };
   } else {
     c.location = null;
   }

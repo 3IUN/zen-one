@@ -256,7 +256,8 @@ function normalizeLocation(raw: unknown): LocationConfig | null {
   const lon = num(r.lon, NaN);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
-  return { lat, lon };
+  const tz = typeof r.tz === "string" && r.tz.trim() ? r.tz.trim() : undefined;
+  return tz ? { lat, lon, tz } : { lat, lon };
 }
 
 function normalizeWatchdog(raw: unknown): WatchdogConfig {
