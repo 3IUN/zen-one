@@ -518,10 +518,7 @@ async function loadUpdate(force) {
     const rem = j.remote || null;
     const bl = document.getElementById('buildline');
     if (bl) {
-      const localTxt = `Build ${loc.version || '?'}`;
-      const repoTxt = rem ? `Release ${rem.version || '?'}` : 'Release —';
-      const sameVer = !!(rem && loc.version && rem.version === loc.version);
-      bl.textContent = sameVer ? localTxt : (localTxt + ' · ' + repoTxt);
+      bl.textContent = `Build ${loc.version || '?'}`;
     }
     const btn = document.getElementById('updBtn');
     if (btn) {
