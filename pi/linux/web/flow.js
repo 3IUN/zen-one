@@ -91,7 +91,7 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .brand .brand-z{position:relative;display:inline-block;font-size:1.34em;line-height:.9}
 .brand .brand-o{position:relative;display:inline-block;font-size:1.34em;line-height:.9}
 .brand svg.hat,.brand svg.ears,.brand svg.egg{display:none;position:absolute;pointer-events:none;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))}
-.brand.xmas svg.hat{display:block;width:27px;height:20px;left:-4px;top:-14px;transform:rotate(-10deg);opacity:.8}
+.brand.xmas svg.hat{display:block;width:24px;height:18px;left:-8px;top:-5px;transform:rotate(-26deg);opacity:.8}
 .brand.easter svg.ears{display:block;width:23px;height:26px;left:-3px;top:-24px}
 .brand.easter svg.egg{display:block;width:11px;height:14px;right:-13px;bottom:-3px;transform:rotate(16deg)}
 .wx-demo{display:none;margin-left:14px;font-size:.62em;letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:rgb(var(--pv));opacity:.9}
