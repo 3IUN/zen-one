@@ -548,13 +548,32 @@ class ZoFlow extends HTMLElement {
     const sun = st && st.sun;
     if (!sun) { sunEl.style.opacity = '0'; moonEl.style.opacity = '0'; return; }
     const now = new Date();
-    const tod = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+    let tod = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
     const SR = sun.sunrise, SS = sun.sunset;
     const dayLen = Math.max(1, SS - SR);
     const nightLen = Math.max(1, 1440 - dayLen);
+    if (this._wxLoop) {
+      // Demo: Tag = Sonnenhöchststand, Nacht = Mondhöchststand
+      tod = (this._demoDay === false) ? (SS + nightLen / 2) % 1440 : SR + dayLen / 2;
+    }
     const f = (tod - SR) / dayLen;
     const isDay = f >= 0 && f <= 1;
     const g = (((tod - SS) % 1440) + 1440) % 1440 / nightLen;
+
+    // Himmel-Helligkeit: Tag heller, Nacht dunkler
+    {
+      const wrapEl = this._$('.wrap');
+      if (wrapEl) {
+        const dayness = this._wxLoop ? (this._demoDay === false ? -1 : 1) : (isDay ? Math.sin(Math.PI * f) : -Math.sin(Math.PI * g));
+        const t = Math.max(0, Math.min(1, (dayness + 1) / 2));
+        const mix = (a, b) => {
+          const c = a.map((v, i) => Math.round(v + (b[i] - v) * t));
+          return `rgb(${c[0]},${c[1]},${c[2]})`;
+        };
+        wrapEl.style.setProperty('--bg1', mix([8, 13, 26], [38, 58, 98]));
+        wrapEl.style.setProperty('--bg0', mix([3, 6, 12], [16, 28, 52]));
+      }
+    }
 
     if (isDay) {
       const x = 6 + f * 88;
@@ -593,21 +612,26 @@ class ZoFlow extends HTMLElement {
     }
     if (this._wxLoop) {
       const LOOP = ['clear', 'partly', 'cloudy', 'fog', 'rain', 'snow', 'storm'];
+      const total = LOOP.length * 2;
+      if (this._demoDay === undefined) this._demoDay = true;
       if (!this._wxTimer) {
         this._wxTimer = setInterval(() => {
-          this._wxIdx = (this._wxIdx + 1) % LOOP.length;
+          this._wxIdx = (this._wxIdx + 1) % total;
           this._wxKey = null;
           this._applyWeather(this._st && this._st.weather);
+          this._updateSky();
         }, 20000);
       }
-      wx = Object.assign({}, wx || {}, { effect: LOOP[this._wxIdx % LOOP.length] });
+      const k = this._wxIdx % total;
+      this._demoDay = k < LOOP.length;
+      wx = Object.assign({}, wx || {}, { effect: LOOP[k % LOOP.length] });
     }
     const eff = wx && wx.effect ? wx.effect : 'clear';
     const lbl = this._$('.wx-demo');
     if (lbl) {
       if (this._wxLoop) {
         const names = { clear: 'Klar', partly: 'Teilweise bewölkt', cloudy: 'Bewölkt', fog: 'Nebel', rain: 'Regen', snow: 'Schnee', storm: 'Gewitter' };
-        lbl.textContent = 'Demo: ' + (names[eff] || eff);
+        lbl.textContent = 'Demo: ' + (names[eff] || eff) + ' · ' + (this._demoDay ? 'Tag' : 'Nacht');
         lbl.classList.add('on');
       } else {
         lbl.classList.remove('on');
