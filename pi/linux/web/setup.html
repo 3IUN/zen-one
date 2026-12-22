@@ -74,6 +74,24 @@
   details.sec-det:not([open]) > summary:after { transform:rotate(-90deg); }
   details.sec-det[open] > summary { border-bottom:1px solid var(--line); }
   details.sec-det .sec-body { padding:6px 18px 16px; }
+  /* Eigene Dropdown-Listen (Immer im Design statt natives System-Menü) */
+  .zsel { position:relative; width:100%; }
+  .zsel-hidden { display:none !important; }
+  .zsel-btn { width:100%; margin-top:4px; background:#0b0f14; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; font-size:14px; text-align:left; cursor:pointer; display:flex; align-items:center; gap:8px; }
+  .zsel-btn:hover { border-color:var(--acc); }
+  .zsel-btn .zsel-txt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .zsel-btn:after { content:'\25BE'; margin-left:auto; flex:0 0 auto; color:var(--mut); font-size:11px; transition:transform .15s ease; }
+  .zsel.open .zsel-btn { border-color:var(--acc); }
+  .zsel.open .zsel-btn:after { transform:rotate(180deg); }
+  .zsel-pop { position:absolute; left:0; right:0; top:calc(100% + 4px); background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 28px rgba(0,0,0,.5); padding:4px; max-height:264px; overflow:auto; z-index:9000; display:none; }
+  .zsel.open .zsel-pop { display:block; }
+  .zsel-opt { padding:9px 12px; border-radius:8px; cursor:pointer; font-size:14px; color:var(--fg); display:flex; align-items:center; gap:8px; }
+  .zsel-opt:hover { background:var(--card2); }
+  .zsel-opt.on { color:var(--acc); font-weight:600; }
+  .zsel-opt.on:after { content:'\2713'; margin-left:auto; }
+  .zsel-opt.dis { opacity:.45; cursor:default; }
+  .wtimebox .zsel { width:auto; }
+  .wtimebox .zsel-btn { width:auto; }
   .tlbar { position:relative; height:30px; border-radius:8px; background:#0b0f14; border:1px solid var(--line); overflow:hidden; }
   .tlseg { position:absolute; top:0; bottom:0; border-right:1px solid rgba(0,0,0,.4); }
   .tlseg.m-zero { background:#34d399; } .tlseg.m-fixed { background:#f6c453; } .tlseg.m-charge { background:#60a5fa; } .tlseg.m-locked { background:#4b5563; }
@@ -1006,6 +1024,75 @@ function makeCollapsible(){
   });
 }
 
+// ---------- Eigene Dropdown-Listen (Design statt natives Menü) --------------
+
+function zselSync(wrap){
+  const sel = wrap.querySelector('select');
+  const txt = wrap.querySelector('.zsel-btn .zsel-txt');
+  if (!sel || !txt) return;
+  const o = sel.options[sel.selectedIndex];
+  const t = o ? o.textContent : '';
+  if (txt.textContent !== t) txt.textContent = t;
+}
+function zselUpgrade(selEl){
+  if (!selEl.parentNode || selEl.dataset.zsel) return;
+  selEl.dataset.zsel = '1';
+  const wrap = document.createElement('div');
+  wrap.className = 'zsel';
+  selEl.parentNode.insertBefore(wrap, selEl);
+  selEl.classList.add('zsel-hidden');
+  wrap.appendChild(selEl);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'zsel-btn';
+  const txt = document.createElement('span');
+  txt.className = 'zsel-txt';
+  btn.appendChild(txt);
+  const pop = document.createElement('div');
+  pop.className = 'zsel-pop';
+  wrap.appendChild(btn);
+  wrap.appendChild(pop);
+  function close(){ wrap.classList.remove('open'); }
+  function open(){
+    document.querySelectorAll('.zsel.open').forEach((w)=>{ if (w !== wrap) w.classList.remove('open'); });
+    pop.innerHTML = '';
+    [...selEl.options].forEach((o)=>{
+      const d = document.createElement('div');
+      d.className = 'zsel-opt' + (o === selEl.options[selEl.selectedIndex] ? ' on' : '') + (o.disabled ? ' dis' : '');
+      d.textContent = o.textContent;
+      if (!o.disabled) d.addEventListener('click', ()=>{
+        if (selEl.value !== o.value){ selEl.value = o.value; selEl.dispatchEvent(new Event('change', { bubbles:true })); }
+        close();
+      });
+      pop.appendChild(d);
+    });
+    wrap.classList.add('open');
+  }
+  btn.addEventListener('click', (e)=>{ e.preventDefault(); e.stopPropagation(); wrap.classList.contains('open') ? close() : open(); });
+  document.addEventListener('click', (e)=>{ if (!wrap.contains(e.target)) close(); });
+  document.addEventListener('keydown', (e)=>{ if (e.key === 'Escape') close(); });
+  zselSync(wrap);
+}
+function zselScan(){
+  document.querySelectorAll('select:not([data-zsel])').forEach(zselUpgrade);
+  document.querySelectorAll('.zsel').forEach(zselSync);
+}
+function zselInit(){
+  zselScan();
+  new MutationObserver((muts)=>{
+    let dirty = false;
+    for (const m of muts){
+      for (const n of m.addedNodes){
+        if (n.nodeType !== 1) continue;
+        if (n.tagName === 'SELECT' || (n.querySelector && n.querySelector('select'))){ dirty = true; break; }
+      }
+      if (dirty) break;
+    }
+    if (dirty) zselScan();
+  }).observe(document.body, { childList:true, subtree:true });
+  setInterval(()=>{ document.querySelectorAll('.zsel').forEach(zselSync); }, 400);
+}
+
 // ---------- Navigation -------------------------------------------------------
 
 function setMode(m){
@@ -1279,6 +1366,7 @@ async function restartApp(){
   try {
     await load();
     makeCollapsible();
+    zselInit();
     await refreshModeBadge();
     MODE = CFG.devices.length && CFG.grid && (CFG.grid.ip || CFG.grid.url) ? 'settings' : 'wizard';
     STEP = 1;
