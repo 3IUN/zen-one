@@ -320,6 +320,7 @@ class ZoFlow extends HTMLElement {
           </div>
         </div>
         <footer>
+          <div class="stat" data-s="pv" style="--c:var(--pv)"><span><i></i>Solar heute</span><b>—</b></div>
           <div class="stat" data-s="imp" style="--c:var(--imp)"><span><i></i>Bezug heute</span><b>—</b></div>
           <div class="stat" data-s="exp" style="--c:var(--exp)"><span><i></i>Einspeisung heute</span><b>—</b></div>
           <div class="stat" data-s="batc" style="--c:var(--chg)"><span><i></i>Batterie geladen</span><b>—</b></div>
@@ -499,8 +500,9 @@ class ZoFlow extends HTMLElement {
       const charging = p < -20;
       const discharging = p > 20;
       node.classList.toggle('on', d.available && (charging || discharging));
-      node.classList.toggle('charging', charging);
-      node.style.setProperty('--c', charging ? 'var(--chg)' : discharging ? 'var(--dis)' : 'var(--bat)');
+      const calib = d.calibActive === true;
+      node.classList.toggle('charging', charging || calib);
+      node.style.setProperty('--c', calib ? 'var(--imp)' : charging ? 'var(--chg)' : discharging ? 'var(--dis)' : 'var(--bat)');
       if (d.available) this._setNum(`.node.bat[data-k="bat${i}"]`, Math.abs(p));
       else {
         const selB = `.node.bat[data-k="bat${i}"]`;
@@ -508,7 +510,7 @@ class ZoFlow extends HTMLElement {
         const n = node.querySelector('.num'); if (n) n.textContent = '–';
         const u = node.querySelector('.unit'); if (u) u.textContent = '';
       }
-      node.querySelector('.tag').textContent = !d.available ? 'Offline' : charging ? 'Ladung' : discharging ? 'Entladung' : 'Inaktiv';
+      node.querySelector('.tag').textContent = !d.available ? 'Offline' : calib ? 'Kalibrierung' : charging ? 'Ladung' : discharging ? 'Entladung' : 'Inaktiv';
       const fill = node.querySelector('.soc-fill');
       if (fill) fill.style.width = Math.max(0, Math.min(100, d.soc || 0)) + '%';
       const lowEl = node.querySelector('.soc-low');
@@ -611,6 +613,7 @@ class ZoFlow extends HTMLElement {
       if (b) b.textContent = text;
     };
     if (t) {
+      setStat('pv', fmtKwh(t.pv_kwh) + ' kWh');
       setStat('imp', fmtKwh(t.grid_import_kwh) + ' kWh');
       setStat('exp', fmtKwh(t.grid_export_kwh) + ' kWh');
       setStat('batc', fmtKwh(t.charge_kwh) + ' kWh');
