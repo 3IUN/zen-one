@@ -93,6 +93,22 @@
   .zsel-opt.on { color:var(--acc); font-weight:600; }
   .zsel-opt.on:after { content:'\2713'; margin-left:auto; }
   .zsel-opt.dis { opacity:.45; cursor:default; }
+  /* Eigener Kalender (Design statt natives Datumsmenü) */
+  .zcal-pop { position:fixed; background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 28px rgba(0,0,0,.5); padding:10px; z-index:9001; display:none; }
+  .zcal.open .zcal-pop { display:block; }
+  .zcal-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+  .zcal-nav { background:var(--card2); color:var(--fg); border:1px solid var(--line); border-radius:8px; width:26px; height:26px; cursor:pointer; font-size:13px; line-height:1; }
+  .zcal-nav:hover { border-color:var(--acc); color:var(--acc); }
+  .zcal-title { font-size:13px; font-weight:600; }
+  .zcal-grid { display:grid; grid-template-columns:repeat(7, 30px); gap:2px; }
+  .zcal-dow { font-size:10px; color:var(--mut); text-align:center; padding:4px 0; text-transform:uppercase; }
+  .zcal-day { font-size:12px; text-align:center; padding:6px 0; border-radius:8px; cursor:pointer; color:var(--fg); }
+  .zcal-day:hover { background:var(--card2); }
+  .zcal-day.blank, .zcal-day.blank:hover { background:none; cursor:default; }
+  .zcal-day.today { color:var(--sun); font-weight:700; }
+  .zcal-day.on { background:var(--acc); color:#08131f; font-weight:700; }
+  .zcal-day.dis { opacity:.25; cursor:default; }
+  .zcal-day.dis:hover { background:none; }
   .rbtn { display:inline-flex; align-items:center; justify-content:center; min-width:42px; height:26px; padding:0 12px; box-sizing:border-box; border-radius:999px; background:var(--acc); color:#08131f; font-weight:700; font-size:13px; line-height:1; text-decoration:none; box-shadow:0 0 0 1px rgba(88,166,255,.35); transition:transform .15s ease, box-shadow .15s ease; }
   .rbtn:hover { transform:scale(1.08); box-shadow:0 0 0 1px rgba(88,166,255,.6), 0 0 12px rgba(88,166,255,.45); }
   button.rbtn { border:0; cursor:pointer; padding:0; font-family:inherit; }
@@ -200,7 +216,7 @@
           <option value="custom">Kalender (von–bis)</option>
         </select>
         <span id="rngWrap" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;margin-left:6px">
-          <input id="rngFrom" class="sel" type="date"> <span>bis</span> <input id="rngTo" class="sel" type="date">
+          <input id="rngFrom" class="sel" type="date" placeholder="Von"> <span>bis</span> <input id="rngTo" class="sel" type="date" placeholder="Bis">
           <button id="rngApply" class="sel" type="button" style="cursor:pointer">Anzeigen</button>
         </span>
       </label>
@@ -1164,6 +1180,106 @@ function zselInit(){
   setInterval(()=>{ document.querySelectorAll('.zsel').forEach(zselSync); }, 400);
 }
 zselInit();
+
+// ---------- Eigener Kalender (Design statt natives Datumsmenü) ---------------
+
+const ZCAL_MONTHS = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+const ZCAL_DOW = ['Mo','Di','Mi','Do','Fr','Sa','So'];
+function zcalPad(n){ return String(n).padStart(2,'0'); }
+function zcalFmt(v){ if (!v) return ''; const p = v.split('-'); return p.length === 3 ? p[2] + '.' + p[1] + '.' + p[0] : v; }
+function zcalUpgrade(inp){
+  if (!inp.parentNode || inp.dataset.zcal) return;
+  inp.dataset.zcal = '1';
+  const wrap = document.createElement('span');
+  wrap.className = 'zcal';
+  inp.parentNode.insertBefore(wrap, inp);
+  inp.classList.add('zsel-hidden');
+  wrap.appendChild(inp);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'zsel-btn';
+  const txt = document.createElement('span');
+  txt.className = 'zsel-txt';
+  btn.appendChild(txt);
+  const pop = document.createElement('div');
+  pop.className = 'zcal-pop';
+  wrap.appendChild(btn);
+  wrap.appendChild(pop);
+  const view = { y:0, m:0 };
+  function close(){ wrap.classList.remove('open'); window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); }
+  function place(){
+    const r = btn.getBoundingClientRect();
+    pop.style.top = (r.bottom + 4) + 'px';
+    pop.style.left = r.left + 'px';
+    pop.style.minWidth = r.width + 'px';
+    pop.style.width = 'auto';
+    const h = pop.offsetHeight;
+    if (h && r.bottom + 4 + h > window.innerHeight) pop.style.top = Math.max(4, r.top - 4 - h) + 'px';
+  }
+  function sync(){ txt.textContent = zcalFmt(inp.value) || inp.placeholder || 'Datum'; }
+  function render(){
+    const now = new Date();
+    if (!view.y){ view.y = now.getFullYear(); view.m = now.getMonth(); }
+    const min = inp.min || '', max = inp.max || '';
+    const today = now.getFullYear() + '-' + zcalPad(now.getMonth() + 1) + '-' + zcalPad(now.getDate());
+    const first = new Date(view.y, view.m, 1);
+    const start = (first.getDay() + 6) % 7;
+    const days = new Date(view.y, view.m + 1, 0).getDate();
+    let html = '<div class="zcal-head"><button type="button" class="zcal-nav" data-nav="-1">‹</button><span class="zcal-title">' + ZCAL_MONTHS[view.m] + ' ' + view.y + '</span><button type="button" class="zcal-nav" data-nav="1">›</button></div><div class="zcal-grid">';
+    for (const d of ZCAL_DOW) html += '<div class="zcal-dow">' + d + '</div>';
+    for (let i = 0; i < start; i++) html += '<div class="zcal-day blank"></div>';
+    for (let d = 1; d <= days; d++){
+      const v = view.y + '-' + zcalPad(view.m + 1) + '-' + zcalPad(d);
+      let cls = 'zcal-day';
+      if (v === today) cls += ' today';
+      if (v === inp.value) cls += ' on';
+      if ((min && v < min) || (max && v > max)) cls += ' dis';
+      html += '<div class="' + cls + '" data-d="' + v + '">' + d + '</div>';
+    }
+    pop.innerHTML = html + '</div>';
+  }
+  function open(){
+    document.querySelectorAll('.zsel.open, .zcal.open').forEach((w)=>{ if (w !== wrap) w.classList.remove('open'); });
+    const cur = (inp.value || '').split('-');
+    view.y = cur.length === 3 ? Number(cur[0]) : 0;
+    view.m = cur.length === 3 ? Number(cur[1]) - 1 : 0;
+    render();
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    wrap.classList.add('open');
+  }
+  btn.addEventListener('click', (e)=>{ e.preventDefault(); e.stopPropagation(); wrap.classList.contains('open') ? close() : open(); });
+  pop.addEventListener('click', (e)=>{
+    const nav = e.target.closest('[data-nav]');
+    if (nav){
+      view.m += Number(nav.dataset.nav);
+      if (view.m < 0){ view.m = 11; view.y--; } else if (view.m > 11){ view.m = 0; view.y++; }
+      render();
+      return;
+    }
+    const day = e.target.closest('[data-d]');
+    if (!day || day.classList.contains('dis') || day.classList.contains('blank')) return;
+    inp.value = day.dataset.d;
+    inp.dispatchEvent(new Event('change', { bubbles:true }));
+    sync();
+    close();
+  });
+  document.addEventListener('click', (e)=>{ if (!wrap.contains(e.target)) close(); });
+  document.addEventListener('keydown', (e)=>{ if (e.key === 'Escape') close(); });
+  sync();
+}
+function zcalInit(){
+  document.querySelectorAll('input[type=date]:not([data-zcal])').forEach(zcalUpgrade);
+  setInterval(()=>{
+    document.querySelectorAll('.zcal').forEach((w)=>{
+      const inp = w.querySelector('input[type=date]');
+      const txt = w.querySelector('.zsel-btn .zsel-txt');
+      if (inp && txt){ const t = zcalFmt(inp.value) || inp.placeholder || 'Datum'; if (txt.textContent !== t) txt.textContent = t; }
+    });
+  }, 400);
+}
+zcalInit();
 
 loadReport();
 setInterval(loadReport, 60000);
