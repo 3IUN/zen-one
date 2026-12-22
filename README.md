@@ -1,9 +1,11 @@
 <p align="center"><img src="logo.svg?v=4" alt="ZEN ONE" width="440"></p>
 
 <p align="center"><b>1. Kiosk-Modus – Vollbild</b></p>
-<p align="center"><img src="docs/dashboard-kiosk.jpg" alt="ZEN ONE Dashboard (Kiosk-Ansicht mit MQTT-Gerät)" width="460"></p>
-<p align="center"><b>2. Dashboard</b> &nbsp;&nbsp; <b>3. Konfigurator</b></p>
-<p align="center"><img src="docs/dashboard.jpg" alt="ZEN ONE Dashboard" width="360"> <img src="docs/configurator.jpg?v=3" alt="ZEN ONE Konfigurator" width="360"></p>
+<p align="center"><img src="docs/dashboard-kiosk.jpg?v=2" alt="ZEN ONE Dashboard (Kiosk-Ansicht mit MQTT-Gerät)" width="460"></p>
+<p align="center"><b>2. Dashboard</b></p>
+<p align="center"><img src="docs/dashboard.jpg?v=2" alt="ZEN ONE Dashboard" width="360"></p>
+<p align="center"><b>3. Konfigurator</b></p>
+<p align="center"><img src="docs/configurator.jpg?v=4" alt="ZEN ONE Konfigurator" width="360"></p>
 
 # ZEN ONE
 
