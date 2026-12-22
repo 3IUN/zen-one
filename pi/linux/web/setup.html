@@ -1235,10 +1235,14 @@ async function cloudFetch(){
       const http = d.transport === 'http';
       return `<div class="dev" data-c="${i}">
         <div class="devhead"><label class="chk" style="margin:0"><input type="checkbox" data-cb="${i}" checked> <b>${esc(d.model || d.product || d.prodkey)}</b></label>
-          <span class="sub">${esc(d.sn)} · ${esc(d.kind)} · ${d.transport === 'mqtt' ? 'MQTT' : 'HTTP'}${d.online ? ' · online' : ' · offline'}</span></div>
+          <span class="sub">${esc(d.sn)} · ${esc(d.kind)}${d.online ? ' · online' : ' · offline'}</span></div>
         <div class="grid2">
           <label>Name <input type="text" data-cf="name" value="${esc(d.name || '')}"></label>
           <label>IP <input type="text" data-cf="ip" value="${esc(d.ip || '')}"></label>
+          <label>Anbindung <select data-cf="transport">
+            <option value="http" ${http ? 'selected' : ''}>HTTP (zenSDK)</option>
+            <option value="mqtt" ${http ? '' : 'selected'}>MQTT</option>
+          </select></label>
           <label>max Entladen (W) <input type="number" data-cf="maxOutput" value="${d.maxOutput}"></label>
           <label>max Laden (W) <input type="number" data-cf="maxInputPower" value="${d.maxInputPower}"></label>
         </div>
@@ -1257,13 +1261,14 @@ function cloudApply(){
     if (!cb || !cb.checked) continue;
     const d = CLOUD[Number(row.dataset.c)];
     const f = (n) => row.querySelector(`[data-cf="${n}"]`).value;
+    const tr = f('transport') === 'mqtt' ? 'mqtt' : 'http';
     const id = String(d.deviceId || ('dev' + Date.now())).toLowerCase();
     if (CFG.devices.some(x => x.id === id)) continue;
     CFG.devices.push({
       id,
       label: f('name').trim() || d.model || 'Gerät',
       ip: f('ip').trim(),
-      ...(d.transport === 'mqtt' ? { transport: 'mqtt', prodkey: d.prodkey || '', deviceId: d.deviceId || '', kind: d.kind || '', sn: d.sn || '' } : {}),
+      ...(tr === 'mqtt' ? { transport: 'mqtt', prodkey: d.prodkey || '', deviceId: d.deviceId || '', kind: d.kind || '', sn: d.sn || '' } : {}),
       minSoc: 10, maxSoc: 100,
       maxOutput: num(f('maxOutput'), d.maxOutput || 2400),
       maxInputPower: num(f('maxInputPower'), d.maxInputPower || 2400),

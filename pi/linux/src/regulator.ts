@@ -318,8 +318,8 @@ export class Regulator {
         const dc = nextCfg.devices[i];
         const ds = this.st.devices[i];
         if (!ds || !ds.available) continue;
-        if (ds.socLimit === 2 || ds.soc <= dc.minSoc) ds.dischargeLocked = true;
-        else if (ds.soc >= dc.minSoc + dischargeResetMarginFor(dc, this.cfg)) ds.dischargeLocked = false;
+        if (ds.socLimit === 2 || (ds.soc !== null && ds.soc <= dc.minSoc)) ds.dischargeLocked = true;
+        else if (ds.soc !== null && ds.soc >= dc.minSoc + dischargeResetMarginFor(dc, this.cfg)) ds.dischargeLocked = false;
       }
     }
     // Caches nur verwerfen, wenn sich die zugehörige Konfiguration wirklich geändert hat
@@ -397,8 +397,8 @@ export class Regulator {
         // Sperrzeustand sofort neu bewerten (gleiche Regel wie bei Config-Änderung)
         const ds = this.st.devices[index];
         if (ds && ds.available) {
-          if (ds.socLimit === 2 || ds.soc <= dc.minSoc) ds.dischargeLocked = true;
-          else if (ds.soc >= dc.minSoc + dischargeResetMarginFor(dc, this.cfg)) ds.dischargeLocked = false;
+          if (ds.socLimit === 2 || (ds.soc !== null && ds.soc <= dc.minSoc)) ds.dischargeLocked = true;
+          else if (ds.soc !== null && ds.soc >= dc.minSoc + dischargeResetMarginFor(dc, this.cfg)) ds.dischargeLocked = false;
         }
       }
     }
@@ -1272,7 +1272,8 @@ export class Regulator {
     const imp = Math.max(0, grid);
     const exp = Math.max(0, -grid);
     const home = Math.max(0, pv + imp + dis - exp - chg);
-    const soc = avail.length ? avail.reduce((a, d) => a + d.soc, 0) / avail.length : null;
+    const socVals = avail.map((d) => d.soc).filter((v): v is number => v !== null);
+    const soc = socVals.length ? socVals.reduce((a, v) => a + v, 0) / socVals.length : null;
     const devDis = st.devices.map((d) => (d.available ? Math.round(deviceDischarge(d)) : 0));
     const devChg = st.devices.map((d) => (d.available ? Math.round(d.outputPackPower ?? 0) : 0));
     this.stats.add({
@@ -1442,7 +1443,8 @@ export class Regulator {
   private batteryLines(): string[] | null {
     const devs = this.st.devices.filter((d) => d.available);
     if (!devs.length) return null;
-    const soc = Math.round(devs.reduce((a, d) => a + d.soc, 0) / devs.length);
+    const socVals = devs.map((d) => d.soc).filter((v): v is number => v !== null);
+    const soc = socVals.length ? Math.round(socVals.reduce((a, v) => a + v, 0) / socVals.length) : 0;
     let tmin: number | null = null;
     let tmax: number | null = null;
     let vmin: number | null = null;
@@ -1816,7 +1818,8 @@ export class Regulator {
       m.setHours(0, 0, 0, 0);
       today = this.stats.energy(Math.floor(m.getTime() / 1000), Math.floor(Date.now() / 1000));
     }
-    const socAvg = avail.length ? round1(avail.reduce((a, d) => a + d.soc, 0) / avail.length) : null;
+    const socVals = avail.map((d) => d.soc).filter((v): v is number => v !== null);
+    const socAvg = socVals.length ? round1(socVals.reduce((a, v) => a + v, 0) / socVals.length) : null;
 
     return {
       ok: true,

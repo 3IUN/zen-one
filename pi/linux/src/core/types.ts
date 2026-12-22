@@ -234,7 +234,7 @@ export interface PackInfo {
 
 export interface DeviceState {
   available: boolean;
-  soc: number;
+  soc: number | null;
   socLimit: number | null;
   socStatus: number | null;
   serial: string | null;
@@ -311,7 +311,7 @@ export interface DeviceWrite {
 export function emptyDeviceState(): DeviceState {
   return {
     available: false,
-    soc: 0,
+    soc: null,
     socLimit: null,
     socStatus: null,
     serial: null,

@@ -99,7 +99,7 @@ test("PUT /api/config übernimmt Änderungen in den Regulator", async () => {
 
     const st = (await (await fetch(`${base}/api/state`)).json()) as any;
     assert.equal(st.setpoint, 25);
-    assert.equal(st.devices[0].soc, 0); // Zustand frisch nach Config-Update, nächster Zyklus füllt
+    assert.equal(st.devices[0].soc, null); // Zustand frisch nach Config-Update: SOC unbekannt (null), nächster Zyklus füllt
   });
 });
 

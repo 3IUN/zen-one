@@ -3,7 +3,7 @@ import { fetchJson, postJson } from "./http.ts";
 
 export interface DeviceReport {
   serial: string | null;
-  soc: number;
+  soc: number | null;
   socLimit: number | null;
   socStatus: number | null;
   gridReverse: number | null;
@@ -42,8 +42,7 @@ export function parseDeviceReport(j: any, fallbackSn?: string | null): DeviceRep
   const p: Record<string, unknown> =
     j && typeof j === "object" && j.properties && typeof j.properties === "object" ? j.properties : (j ?? {});
 
-  const soc = optNum(p, "electricLevel");
-  if (soc === null) throw new Error("electricLevel fehlt in report");
+  const soc = optNum(p, "electricLevel") ?? optNum(p, "soc");
 
   const acMode = optNum(p, "acMode");
   const outputHomePower = optNum(p, "outputHomePower") ?? 0;
