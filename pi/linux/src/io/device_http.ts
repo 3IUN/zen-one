@@ -25,6 +25,8 @@ export interface DeviceReport {
   rssi: number | null;
   /** + Entladen (outputHomePower), − Laden (gridInputPower) */
   zenPower: number;
+  /** aus packData abgeleitete Gesamtkapazität (kWh), null wenn nicht eindeutig */
+  repCapacity: number | null;
 }
 
 function optNum(p: Record<string, unknown>, key: string): number | null {
@@ -32,6 +34,21 @@ function optNum(p: Record<string, unknown>, key: string): number | null {
   if (v === undefined || v === null || v === "") return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
+}
+
+/** Nominelle Pack-Kapazität aus Serien-Familie / packType (Community-Mapping,
+ * an realen Geräten verifiziert: J=2.4, G=2.88 → z. B. 4-Packs = 11.04 kWh).
+ * Quelle: ffunes/Omnibattery (zendure.py), abgeleitet von Zendure-HA. */
+function packCapacityKwh(p: PackInfo): number | null {
+  const sn = p.sn || "";
+  if (sn.length < 4) return null;
+  const fam = sn[0];
+  if (fam === "A") return sn[3] === "3" ? 2.4 : 0.96;
+  if (fam === "B") return p.packType === 70 ? 8.0 : 0.96;
+  if (fam === "C") return 1.92;
+  if (fam === "F" || fam === "G") return 2.88;
+  if (fam === "J") return 2.4;
+  return null;
 }
 
 /**
@@ -60,12 +77,26 @@ export function parseDeviceReport(j: any, fallbackSn?: string | null): DeviceRep
     return {
       sn: String(pk.sn ?? ""),
       soc: optNum(pk, "socLevel"),
+      packType: optNum(pk, "packType"),
       minVolt: mv === null ? null : mv / 100,
       maxVolt: xv === null ? null : xv / 100,
       temp: tp === null || tp <= 0 ? null : Math.round(((tp - 2731) / 10) * 10) / 10,
       state: optNum(pk, "state"),
     };
   });
+
+  const repCapacity = (() => {
+    if (!packs.length) return null;
+    const pn = optNum(p, "packNum");
+    if (pn !== null && pn !== packs.length) return null;
+    let sum = 0;
+    for (const pk of packs) {
+      const c = packCapacityKwh(pk);
+      if (c === null) return null;
+      sum += c;
+    }
+    return Math.round(sum * 100) / 100;
+  })();
 
   return {
     serial: typeof snRaw === "string" && snRaw ? snRaw : typeof snRaw === "number" ? String(snRaw) : null,
@@ -88,6 +119,7 @@ export function parseDeviceReport(j: any, fallbackSn?: string | null): DeviceRep
     heatState: optNum(p, "heatState"),
     rssi: optNum(p, "rssi"),
     zenPower,
+    repCapacity,
   };
 }
 

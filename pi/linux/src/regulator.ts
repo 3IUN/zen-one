@@ -1637,6 +1637,7 @@ export class Regulator {
       ds.socSet = r.socSet;
       ds.packNum = r.packNum;
       ds.packs = r.packs ?? [];
+      ds.repCapacity = r.repCapacity ?? null;
       ds.gridOffMode = r.gridOffMode ?? null;
       ds.gridOffPower = r.gridOffPower ?? null;
       ds.isError = r.isError ?? null;
@@ -1798,7 +1799,7 @@ export class Regulator {
         reverse: dc.reverse !== false,
         inputLimit: Number(dc.inputLimit) || 0,
         manualActive: this.isManualCharge(dc),
-        capacityKwh: dc.capacityKwh,
+        capacityKwh: Number(dc.capacityKwh) > 0 ? dc.capacityKwh : (ds.repCapacity ?? 0),
         gridOffModeConfig: dc.gridOffMode,
         gridOffMode: ds.gridOffMode,
         gridOffPower: ds.gridOffPower,

@@ -226,6 +226,8 @@ export interface PreparedConfig {
 export interface PackInfo {
   sn: string;
   soc: number | null;
+  /** Rohcode des Pack-Typs (z. B. 70 bei B-Familie 8 kWh) */
+  packType: number | null;
   minVolt: number | null;
   maxVolt: number | null;
   temp: number | null;
@@ -259,6 +261,8 @@ export interface DeviceState {
   socSet: number | null;
   packNum: number | null;
   packs: PackInfo[];
+  /** aus packData abgeleitete Kapazität (kWh), null wenn nicht eindeutig */
+  repCapacity: number | null;
   gridOffMode: number | null;
   gridOffPower: number | null;
   /** Kälteschutz-Fehler (is_error) und Heizungsstatus aus dem Geräte-Report */
@@ -333,6 +337,7 @@ export function emptyDeviceState(): DeviceState {
     socSet: null,
     packNum: null,
     packs: [],
+    repCapacity: null,
     gridOffMode: null,
     gridOffPower: null,
     isError: null,
