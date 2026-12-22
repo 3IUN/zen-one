@@ -511,7 +511,7 @@ class ZoFlow extends HTMLElement {
       if (lowEl) lowEl.style.width = Math.max(0, Math.min(100, d.minSoc || 0)) + '%';
       if (highEl) highEl.style.width = Math.max(0, Math.min(100, 100 - (d.maxSoc ?? 100))) + '%';
       const socB = node.querySelector('.soc-txt');
-      if (socB) socB.textContent = d.available ? `${d.soc} %` : '–';
+      if (socB) socB.textContent = !d.available || d.soc === null || d.soc === undefined ? '–' : `${d.soc} %`;
       const avB = node.querySelector('.avail-kwh');
       if (avB) {
         const cap = Number(d.capacityKwh) || 0;
