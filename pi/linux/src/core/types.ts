@@ -166,6 +166,8 @@ export interface LocationConfig {
 }
 
 export interface WatchdogConfig {
+  /** Hauptschalter: aus => der Watchdog sendet KEINERLEI Benachrichtigungen */
+  enabled: boolean;
   /** Altfeld (Zyklen) – bleibt für Kompatibilität; die Logik nutzt intervalSec/offlineAlarmMin */
   offlineCycles: number;
   /** Prüf-Intervall des Watchdogs in Sekunden (mind. 60) */
@@ -178,10 +180,14 @@ export interface WatchdogConfig {
   entladeReset: number;
   packMinVolt: number;
   packResetVolt: number;
-  /** Pack-Temperaturwarnung ab °C */
+  /** Pack-Temperaturwarnung ab °C (zu heiss) */
   tempWarn: number;
-  /** Reset der Temperaturwarnung unter °C */
+  /** Reset der Hitze-Temperaturwarnung unter °C */
   tempReset: number;
+  /** Kälte-Warnung unter °C (zu kalt, z. B. 1) */
+  tempColdWarn: number;
+  /** Reset der Kälte-Warnung über °C */
+  tempColdReset: number;
   /** Morgenbericht (SOC/Temp/Spannung, Entladung seit Sonnenuntergang, PV-Prognose, Tageswerte gestern) */
   dailySummary: boolean;
   dailySummaryTime: string; // "HH:MM"
@@ -189,6 +195,16 @@ export interface WatchdogConfig {
   eveningReport: boolean;
   /** Dauer PV 0 W bis zum Abendbericht (Minuten) */
   eveningPvZeroMin: number;
+  /** Welche Ereignisse gemeldet werden (je Typ) */
+  notify: {
+    offline: boolean;
+    voll: boolean;
+    pack: boolean;
+    temp: boolean;
+    heizung: boolean;
+    calib: boolean;
+    berichte: boolean;
+  };
 }
 
 export interface AppConfig {

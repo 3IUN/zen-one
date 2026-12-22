@@ -9,8 +9,20 @@ export interface ScanDevice {
   product: string;
   model: string;
   soc: number;
+  minSoc: number;
+  maxSoc: number;
   maxOutput: number;
   maxInputPower: number;
+  capacityKwh: number;
+}
+
+// Akku-Kapazität grob pro Modellfamilie im Scan (ohne packData nicht exakt bestimmbar).
+// SF800-Pro2: 1.92 kWh fest. SF2400Pro: abhängig von Anzahl/Packtyp der Packs -> hier 0
+// (im Konfigurator per Serien-Familie/Kapazitäts-Check nachziehen).
+function capacityFromSn(sn: string, product: string): number {
+  const p = product || "";
+  if (/800|pro2|sf800pro2/i.test(p)) return 1.92;
+  return 0;
 }
 
 function isPrivateIPv4(ip: string): boolean {
@@ -54,14 +66,22 @@ export async function scanLanDevices(timeoutMs = 700, concurrency = 32): Promise
         const lvl = Number(p.electricLevel);
         if (!Number.isFinite(lvl)) continue;
         const product = String(j.product ?? p.product ?? "");
+        const minSoc = Math.round(Number(p.minSoc ?? 0) / 10) || 10;
+        const socSet = Number(p.socSet ?? 1000);
+        const maxSoc = Math.round(socSet / 10) || 100;
+        const invMax = Math.round(Number(p.inverseMaxPower ?? 0)) || 2400;
+        const chgMax = Math.round(Number(p.chargeMaxLimit ?? p.chargeAvailPower ?? 0)) || 2400;
         found.push({
           ip,
           sn: String(j.sn ?? p.sn ?? ""),
           product,
           model: product || "SolarFlow",
           soc: Math.round(lvl),
-          maxOutput: 2400,
-          maxInputPower: 2400,
+          minSoc: Math.min(95, Math.max(5, minSoc)),
+          maxSoc: Math.min(100, Math.max(10, maxSoc)),
+          maxOutput: invMax,
+          maxInputPower: chgMax,
+          capacityKwh: capacityFromSn(String(j.sn ?? p.sn ?? ""), product),
         });
       } catch {
         /* kein Gerät / Timeout */

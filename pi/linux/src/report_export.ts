@@ -12,6 +12,9 @@ export interface ReportExportData {
     home_kwh: number;
     autarky_pct: number | null;
   } | null;
+  devices?: Array<{ id: string; label: string }>;
+  /** date -> deviceIndex -> {min,max} */
+  devSocByDay?: Record<string, Record<string, { min: number | null; max: number | null }>>;
 }
 
 function n2(v: number | null | undefined): string {
@@ -24,41 +27,75 @@ function n2de(v: number | null | undefined): string {
   return s ? s.replace(".", ",") : "-";
 }
 
-function sumWrites(d: DaySummary): number {
-  return Object.values(d.stellbefehle ?? {}).reduce((a, b) => a + (Number(b) || 0), 0);
+function devLabel(devices: ReportExportData["devices"], i: number): string {
+  const d = devices && devices[i];
+  return (d && d.label) || "Gerät " + (i + 1);
 }
 
-function stopsTotal(d: DaySummary): number {
-  const s = d.stoerungen;
-  if (!s) return 0;
-  return (s.nicht_erreichbar || 0) + (s.takt_uebersprungen || 0) + (s.watchdog || 0);
-}
-
-/** CSV (Trennzeichen ;, Dezimalkomma) mit Tageswerten + Summenzeile. */
+/** CSV (Trennzeichen ;, Dezimalkomma) mit Tageswerten, Stellbefehlen je Gerät, Störungen und SOC je Gerät. */
 export function reportCsv(r: ReportExportData): string {
+  const nDev = (r.devices || []).length;
+  const socCols: string[] = [];
+  const wrCols: string[] = [];
+  for (let i = 0; i < nDev; i++) {
+    const lbl = devLabel(r.devices, i).replace(/[;,]/g, " ").trim();
+    socCols.push(`SOC_${lbl}_min`, `SOC_${lbl}_max`);
+    wrCols.push(`Stellbefehle_${lbl}`);
+  }
   const head = [
     "Datum", "Solar_kWh", "Haus_kWh", "Netzbezug_kWh", "Einspeisung_kWh", "Batterie_geladen_kWh", "Batterie_entladen_kWh",
-    "Autarkie_%", "SOC_min_%", "SOC_max_%", "Regelguete_%", "Regel_Median_Abw_W", "Regel_Versatz_W",
-    "Zyklus_avg_ms", "Zyklus_max_ms", "Zyklen", "Stellbefehle", "Stoerungen",
+    "Autarkie_%", "SOC_min_%", "SOC_max_%",
+    ...socCols,
+    "Regelguete_%", "Regel_Median_Abw_W", "Regel_Versatz_W",
+    "Zyklus_avg_ms", "Zyklus_max_ms", "Zyklen",
+    ...wrCols,
+    "Stoer_nicht_erreichbar", "Stoer_takt_uebersprungen", "Stoer_watchdog",
   ];
   const lines: string[] = [head.join(";")];
   for (const d of r.days) {
-    lines.push([
+    const row: string[] = [
       d.date,
       n2de(d.pv_kwh), n2de(d.home_kwh), n2de(d.grid_import_kwh), n2de(d.grid_export_kwh),
       n2de(d.charge_kwh), n2de(d.discharge_kwh), n2de(d.autarky_pct),
-      n2de(d.soc_min), n2de(d.soc_max), n2de(d.regel_im_band_pct), n2de(d.regel_median_abw_w), n2de(d.regel_versatz_w),
+      n2de(d.soc_min), n2de(d.soc_max),
+    ];
+    const devSoc = (r.devSocByDay || {})[d.date] || {};
+    for (let i = 0; i < nDev; i++) {
+      const rec = devSoc[String(i)];
+      row.push(rec ? n2de(rec.min) : "", rec ? n2de(rec.max) : "");
+    }
+    row.push(
+      n2de(d.regel_im_band_pct), n2de(d.regel_median_abw_w), n2de(d.regel_versatz_w),
       d.zyklus_avg_ms === null || d.zyklus_avg_ms === undefined ? "" : String(Math.round(d.zyklus_avg_ms)),
       d.zyklus_max_ms === null || d.zyklus_max_ms === undefined ? "" : String(Math.round(d.zyklus_max_ms)),
-      String(d.zyklus_n ?? ""), String(sumWrites(d)), String(stopsTotal(d)),
-    ].join(";"));
+      String(d.zyklus_n ?? ""),
+    );
+    for (let i = 0; i < nDev; i++) {
+      const did = r.devices && r.devices[i] && r.devices[i].id;
+      row.push(String((d.stellbefehle && did && d.stellbefehle[did]) || 0));
+    }
+    const s = d.stoerungen;
+    row.push(String((s && s.nicht_erreichbar) || 0), String((s && s.takt_uebersprungen) || 0), String((s && s.watchdog) || 0));
+    lines.push(row.join(";"));
   }
   if (r.totals) {
     const t = r.totals;
-    lines.push([
+    const sum: string[] = [
       "Summe", n2de(t.pv_kwh), n2de(t.home_kwh), n2de(t.grid_import_kwh), n2de(t.grid_export_kwh),
       n2de(t.charge_kwh), n2de(t.discharge_kwh), n2de(t.autarky_pct),
-    ].join(";"));
+    ];
+    for (let i = 0; i < nDev * 2; i++) sum.push(""); // SOC je Gerät: keine Summe
+    sum.push("", "", "", "", "", ""); // Regelgüte/Median/Versatz/Zyklus
+    for (let i = 0; i < nDev; i++) {
+      let total = 0;
+      for (const d of r.days) {
+        const did = r.devices && r.devices[i] && r.devices[i].id;
+        if (did) total += Number((d.stellbefehle && d.stellbefehle[did]) || 0);
+      }
+      sum.push(String(total));
+    }
+    sum.push("", "", ""); // Störungen: keine Summe
+    lines.push(sum.join(";"));
   }
   return "\uFEFF" + lines.join("\r\n") + "\r\n";
 }
@@ -198,9 +235,33 @@ export function reportPdf(r: ReportExportData, meta: { from: string; to: string;
     }
     y += 12.5;
   }
-  // Spaltenueberschriften erklaeren
-  const lastY = Math.min(H - 30, y + 10);
-  pdf.text(margin, lastY, 7, false, "Werte in kWh (Autarkie/SOC/Regelgüte in %). Solar = Erzeugung, Haus = Verbrauch, Bezug/Einspeisung = Netz.");
-  pdf.text(margin, lastY + 10, 7, false, `Tageswerte: ${r.days.length} Zeilen.`);
+  // Zusammenfassung / SoC je Gerät + Stellbefehle + Störungen (nur letzte Seite)
+  const nDev = (r.devices || []).length;
+  const lastY0 = Math.min(H - 40, y + 8);
+  let ly = lastY0;
+  pdf.text(margin, ly, 8, true, "Detail (SOC je Gerät, min–max in %; Stellbefehle je Gerät; Störungen)");
+  ly += 12;
+  for (let i = 0; i < nDev; i++) {
+    const lbl = devLabel(r.devices, i);
+    const stops = ["nicht erreichbar", "Takt übersprungen", "Watchdog"].join("/");
+    // Sammelwerte über den Zeitraum
+    let socMin = Infinity, socMax = -Infinity;
+    for (const d of r.days) {
+      const rec = (r.devSocByDay || {})[d.date] && (r.devSocByDay || {})[d.date][String(i)];
+      if (rec && rec.min !== null) socMin = Math.min(socMin, rec.min);
+      if (rec && rec.max !== null) socMax = Math.max(socMax, rec.max);
+    }
+    const socTxt = socMin === Infinity ? "-" : `${socMin}–${socMax} %`;
+    let wr = 0, st = 0;
+    for (const d of r.days) {
+      const did = r.devices && r.devices[i] && r.devices[i].id;
+      if (did && d.stellbefehle) wr += Number(d.stellbefehle[did] || 0);
+      if (d.stoerungen) st += (d.stoerungen.nicht_erreichbar || 0) + (d.stoerungen.takt_uebersprungen || 0) + (d.stoerungen.watchdog || 0);
+    }
+    const line = `${lbl}: SOC ${socTxt}  |  Stellbefehle ${wr}  |  Störungen ${st} (${stops})`;
+    if (ly > H - 44) { pdf.newPage(); ly = 40; pdf.text(margin, ly, 8, true, "Detail (Fortsetzung)"); ly += 12; }
+    pdf.text(margin, ly, 8, false, line.slice(0, 120));
+    ly += 11;
+  }
   return pdf.build();
 }

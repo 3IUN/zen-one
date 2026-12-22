@@ -213,6 +213,7 @@ export class Regulator {
   private offlineSent: boolean[];
   private packLow = new Set<string>();
   private tempHigh = new Set<string>();
+  private tempLow = new Set<string>();
   private vollSent = new Set<string>();
   private heatSent = new Set<string>();
   private lastWatchAt = 0;
@@ -297,6 +298,7 @@ export class Regulator {
       this.offlineSent = this.cfg.devices.map(() => false);
       this.packLow.clear();
       this.tempHigh.clear();
+      this.tempLow.clear();
       this.vollSent.clear();
       this.heatSent.clear();
       this.socSync.clear();
@@ -1176,7 +1178,7 @@ export class Regulator {
       if (cfg.dryRun) {
         this.calibRun.set(i, { since: Date.now(), tries: 1, limit });
         this.log(`  ${dc.label}: [DRYRUN] wuerde Kalibrierung starten (inputLimit ${limit} W bis 100 %)`);
-        this.notifier.send(`🔧 ${dc.label}: Kalibrierung gestartet (Dry-Run, bis 100 % mit ${limit} W)`);
+        this.wdNotify("calib", `🔧 ${dc.label}: Kalibrierung gestartet (Dry-Run, bis 100 % mit ${limit} W)`);
         continue;
       }
       try {
@@ -1187,7 +1189,7 @@ export class Regulator {
         ds.smartMode = 1;
         ds.realDirection = 1;
         this.log(`${dc.label}: Kalibrierung gestartet (inputLimit ${limit} W bis 100 %)`);
-        this.notifier.send(`🔧 ${dc.label}: Kalibrierung gestartet (bis 100 % mit ${limit} W)`);
+        this.wdNotify("calib", `🔧 ${dc.label}: Kalibrierung gestartet (bis 100 % mit ${limit} W)`);
       } catch (e) {
         this.log(`${dc.label}: Kalibrierung Start fehlgeschlagen (${msg(e)})`);
       }
@@ -1282,6 +1284,7 @@ export class Regulator {
     const soc = socVals.length ? socVals.reduce((a, v) => a + v, 0) / socVals.length : null;
     const devDis = st.devices.map((d) => (d.available ? Math.round(deviceDischarge(d)) : 0));
     const devChg = st.devices.map((d) => (d.available ? Math.round(d.outputPackPower ?? 0) : 0));
+    const devSoc = st.devices.map((d) => (d.available && d.soc !== null && d.soc !== undefined ? Math.round(d.soc) : null));
     this.stats.add({
       ts: Math.floor(Date.now() / 1000),
       grid,
@@ -1294,6 +1297,7 @@ export class Regulator {
       cycleMs: cycleMs === null ? null : Math.max(1, Math.round(cycleMs)),
       devDis,
       devChg,
+      devSoc,
     });
   }
 
@@ -1321,11 +1325,19 @@ export class Regulator {
       }
     }
   }
+  /** Watchdog-Benachrichtigung: sendet nur, wenn Hauptschalter an + Ereignis-Typ aktiviert. */
+  private wdNotify(cat: keyof NonNullable<WatchdogConfig["notify"]>, msg: string): void {
+    const w = this.cfg.watchdog;
+    if (!w || w.enabled === false) return;
+    const n = w.notify;
+    if (!n || n[cat] === false) return;
+    this.notifier.send(msg);
+  }
 
   private watchDevices(now: Date): void {
     const { cfg, st } = this;
     const w = cfg.watchdog;
-    if (!w) return;
+    if (!w || w.enabled === false) return;   // Watchdog komplett aus: keine Pruefung/Meldungen
     const nowMs = now.getTime();
     const intervalMs = Math.max(60, w.intervalSec || 120) * 1000;
     if (this.lastWatchAt && nowMs - this.lastWatchAt < intervalMs) return;
@@ -1336,6 +1348,8 @@ export class Regulator {
     const entladeReset = w.entladeReset ?? 90;
     const tempWarn = w.tempWarn ?? 45;
     const tempReset = w.tempReset ?? 30;
+    const tempColdWarn = w.tempColdWarn ?? 1;
+    const tempColdReset = w.tempColdReset ?? 6;
 
     for (let i = 0; i < cfg.devices.length; i++) {
       const ds = st.devices[i];
@@ -1348,14 +1362,14 @@ export class Regulator {
         const sinceMin = (nowMs - this.offlineSince[i]) / 60000;
         if (!this.offlineSent[i] && sinceMin >= needMin) {
           this.offlineSent[i] = true;
-          this.notifier.send(`❌ ${dc.label}: nicht erreichbar seit ${Math.floor(sinceMin)} min`);
+          this.wdNotify("offline", `❌ ${dc.label}: nicht erreichbar seit ${Math.floor(sinceMin)} min`);
           this.stats?.addEvent(nowSec, "watchdog", dc.id);
           this.log(`${dc.label}: nicht erreichbar seit ${Math.floor(sinceMin)} min`);
         }
         continue;
       }
       if (this.offlineSince[i] !== 0) {
-        if (this.offlineSent[i]) this.notifier.send(`✅ ${dc.label}: wieder erreichbar`);
+        if (this.offlineSent[i]) this.wdNotify("offline", `✅ ${dc.label}: wieder erreichbar`);
         this.offlineSince[i] = 0;
         this.offlineSent[i] = false;
       }
@@ -1372,7 +1386,7 @@ export class Regulator {
                 this.stateStore.data.packLow[key] = true;
                 this.stateStore.save();
               }
-              this.notifier.send(`🔋 ${dc.label}: Pack ${pk.sn || "?"} nur ${pk.minVolt.toFixed(2)} V`);
+              this.wdNotify("pack", `🔋 ${dc.label}: Pack ${pk.sn || "?"} nur ${pk.minVolt.toFixed(2)} V`);
             }
           } else if (pk.minVolt > w.packResetVolt && this.packLow.has(key)) {
             this.packLow.delete(key);
@@ -1387,17 +1401,26 @@ export class Regulator {
       if (tmax !== null && tmax > tempWarn) {
         if (!this.tempHigh.has(dc.id)) {
           this.tempHigh.add(dc.id);
-          this.notifier.send(`🔥 ${dc.label}: Temp hoch: ${tmax.toFixed(1)} °C`);
+              this.wdNotify("temp", `🔥 ${dc.label}: Temp hoch: ${tmax.toFixed(1)} °C`);
         }
       } else if (tmax !== null && tmax < tempReset && this.tempHigh.has(dc.id)) {
         this.tempHigh.delete(dc.id);
+      }
+      // Kälte-Warnung (zu kalt): unter tempColdWarn, Reset über tempColdReset
+      if (tmax !== null && tmax < tempColdWarn) {
+        if (!this.tempLow.has(dc.id)) {
+          this.tempLow.add(dc.id);
+              this.wdNotify("temp", `❄️ ${dc.label}: Temp niedrig: ${tmax.toFixed(1)} °C`);
+        }
+      } else if (tmax !== null && tmax > tempColdReset && this.tempLow.has(dc.id)) {
+        this.tempLow.delete(dc.id);
       }
 
       // Voll-Latch: voll ab vollSchwelle, neu bewaffnet unter entladeReset
       if (ds.soc >= vollSoc) {
         if (!this.vollSent.has(dc.id)) {
           this.vollSent.add(dc.id);
-          this.notifier.send(`🔋 ${dc.label} voll (${ds.soc}%)`);
+              this.wdNotify("voll", `🔋 ${dc.label} voll (${ds.soc}%)`);
         }
       } else if (ds.soc < entladeReset && this.vollSent.has(dc.id)) {
         this.vollSent.delete(dc.id);
@@ -1407,11 +1430,11 @@ export class Regulator {
       if (ds.heatState === 1) {
         if (!this.heatSent.has(dc.id)) {
           this.heatSent.add(dc.id);
-          this.notifier.send(`♨️ ${dc.label}: Heizung an`);
+          this.wdNotify("heizung", `♨️ ${dc.label}: Heizung an`);
         }
       } else if (ds.heatState === 0 && this.heatSent.has(dc.id)) {
         this.heatSent.delete(dc.id);
-        this.notifier.send(`♨️ ${dc.label}: Heizung aus`);
+        this.wdNotify("heizung", `♨️ ${dc.label}: Heizung aus`);
       }
 
       // lastFull (Vollladung 100 %)
@@ -1429,7 +1452,7 @@ export class Regulator {
 
   private maybeDailySummary(now: Date): void {
     const w = this.cfg.watchdog;
-    if (!w || !w.dailySummary || !this.notifier.configured()) return;
+    if (!w || w.enabled === false || !w.dailySummary || !this.notifier.configured() || w.notify?.berichte === false) return;
     const hm = parseHm(w.dailySummaryTime);
     if (hm === null) return;
     if (now.getHours() * 60 + now.getMinutes() < hm) return;
@@ -1548,7 +1571,7 @@ export class Regulator {
   /** Abendbericht: nach `eveningPvZeroMin` Minuten mit PV 0 W (einmal je Tag, ab Mittag). */
   private maybeEveningReport(now: Date): void {
     const w = this.cfg.watchdog;
-    if (!w || w.eveningReport === false) return;
+    if (!w || w.enabled === false || w.eveningReport === false || w.notify?.berichte === false) return;
     if (!this.notifier.configured()) return;
     const today = dateStr(now);
     if (this.stateStore?.data.lastEveningDate === today) return;
@@ -1688,6 +1711,16 @@ export class Regulator {
   statsDeviceRange(fromSec: number, toSec: number, bucketSec: number, idx: number): Array<{ ts: number; dis: number; chg: number }> | null {
     if (!this.stats) return null;
     return this.stats.queryDevice(fromSec, toSec, bucketSec, idx);
+  }
+
+  statsDevSocRange(fromSec: number, toSec: number, bucketSec: number, idx: number): Array<{ ts: number; soc: number | null }> | null {
+    if (!this.stats) return null;
+    return this.stats.queryDevSoc(fromSec, toSec, bucketSec, idx);
+  }
+
+  statsDailyDevSoc(fromSec: number, toSec: number): Record<string, Record<string, { min: number | null; max: number | null }>> {
+    if (!this.stats) return {};
+    return this.stats.dailyDevSoc(fromSec, toSec, this.cfg.devices.length);
   }
 
   /** Bericht: Tageswerte + Tagesprofil über die letzten `days` Tage (inkl. heute)

@@ -60,6 +60,7 @@ export const DEFAULT_SCHEDULE: ScheduleConfig = {
 };
 
 export const DEFAULT_WATCHDOG: WatchdogConfig = {
+  enabled: true,
   offlineCycles: 3,
   intervalSec: 120,
   offlineAlarmMin: 10,
@@ -69,10 +70,13 @@ export const DEFAULT_WATCHDOG: WatchdogConfig = {
   packResetVolt: 3.1,
   tempWarn: 45,
   tempReset: 30,
+  tempColdWarn: 1,
+  tempColdReset: 6,
   dailySummary: true,
   dailySummaryTime: "08:00",
   eveningReport: true,
   eveningPvZeroMin: 30,
+  notify: { offline: true, voll: true, pack: true, temp: true, heizung: true, calib: true, berichte: true },
 };
 
 export const DEFAULT_CALIB: CalibConfig = { enabled: false, start: "01:00", sun: false, serial: false, devices: [] };
@@ -271,6 +275,7 @@ function normalizeWatchdog(raw: unknown): WatchdogConfig {
   let tempReset = num(r.tempReset, d.tempReset);
   if (tempReset >= tempWarn) tempReset = tempWarn - 5;
   return {
+    enabled: r.enabled !== false,
     offlineCycles: num(r.offlineCycles, d.offlineCycles),
     intervalSec: Math.max(60, num(r.intervalSec, d.intervalSec)),
     offlineAlarmMin: Math.max(1, num(r.offlineAlarmMin, d.offlineAlarmMin)),
@@ -280,10 +285,21 @@ function normalizeWatchdog(raw: unknown): WatchdogConfig {
     packResetVolt: num(r.packResetVolt, d.packResetVolt),
     tempWarn,
     tempReset,
+    tempColdWarn: num(r.tempColdWarn, d.tempColdWarn),
+    tempColdReset: Math.max(num(r.tempColdReset, d.tempColdReset), num(r.tempColdWarn, d.tempColdWarn) + 1),
     dailySummary: r.dailySummary !== false,
     dailySummaryTime: String(r.dailySummaryTime ?? d.dailySummaryTime),
     eveningReport: r.eveningReport !== false,
     eveningPvZeroMin: Math.max(5, num(r.eveningPvZeroMin, d.eveningPvZeroMin)),
+    notify: {
+      offline: (r as any).notify?.offline !== false,
+      voll: (r as any).notify?.voll !== false,
+      pack: (r as any).notify?.pack !== false,
+      temp: (r as any).notify?.temp !== false,
+      heizung: (r as any).notify?.heizung !== false,
+      calib: (r as any).notify?.calib !== false,
+      berichte: (r as any).notify?.berichte !== false,
+    },
   };
 }
 

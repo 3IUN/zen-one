@@ -219,6 +219,38 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       });
     }
 
+    // Erweiterte Bericht-Verlaeufe (Sollwert/Netzsaldo/SOC je Zeitpunkt) im gewaehlten Zeitraum
+    if (pathname === "/api/report/verlauf") {
+      if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
+      const days = Number(url.searchParams.get("days") ?? "") || 1;
+      const fromP = url.searchParams.get("from") ?? "";
+      const toP = url.searchParams.get("to") ?? "";
+      const mf = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fromP);
+      const mt = /^(\d{4})-(\d{2})-(\d{2})$/.exec(toP);
+      let fromSec: number;
+      let toSec: number;
+      if (mf && mt) {
+        fromSec = Math.floor(new Date(Number(mf[1]), Number(mf[2]) - 1, Number(mf[3]), 0, 0, 0).getTime() / 1000);
+        toSec = Math.floor(new Date(Number(mt[1]), Number(mt[2]) - 1, Number(mt[3]), 23, 59, 59).getTime() / 1000);
+      } else {
+        const n = Math.max(1, Math.min(366, Math.round(days)));
+        const start = new Date();
+        start.setHours(0, 0, 0, 0);
+        start.setDate(start.getDate() - (n - 1));
+        fromSec = Math.floor(start.getTime() / 1000);
+        toSec = Math.floor(Date.now() / 1000);
+      }
+      // Bucket-Groesse: 1 Tag -> 5 min, sonst groeber, max 60 min
+      const spanDays = (toSec - fromSec) / 86400;
+      let bucketSec = 300;
+      if (spanDays > 7) bucketSec = 1800;
+      if (spanDays > 30) bucketSec = 3600;
+      const sr = regulator.statsRange(fromSec, toSec, bucketSec);
+      // Ladestand je Gerät (Index) als eigene Zeitreihe
+      const devSoc = (regulator.cfg.devices || []).map((_d, i: number) => regulator.statsDevSocRange(fromSec, toSec, bucketSec, i));
+      return sendJson(res, 200, { ok: true, bucketSec, buckets: sr?.buckets ?? [], devSoc });
+    }
+
     // Bericht-Export (gewaehlter Zeitraum): CSV oder PDF
     if (pathname === "/api/report/export") {
       if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
@@ -232,18 +264,29 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       let r;
       let labelFrom: string;
       let labelTo: string;
+      let fromSec: number;
+      let toSec: number;
       if (mf && mt) {
-        const f = Math.floor(new Date(Number(mf[1]), Number(mf[2]) - 1, Number(mf[3]), 0, 0, 0).getTime() / 1000);
-        const t = Math.floor(new Date(Number(mt[1]), Number(mt[2]) - 1, Number(mt[3]), 23, 59, 59).getTime() / 1000);
-        r = regulator.report(1, f, t);
+        fromSec = Math.floor(new Date(Number(mf[1]), Number(mf[2]) - 1, Number(mf[3]), 0, 0, 0).getTime() / 1000);
+        toSec = Math.floor(new Date(Number(mt[1]), Number(mt[2]) - 1, Number(mt[3]), 23, 59, 59).getTime() / 1000);
+        r = regulator.report(1, fromSec, toSec);
         labelFrom = fromP;
         labelTo = toP;
       } else {
+        const n = Math.max(1, Math.min(366, Math.round(days)));
+        const start = new Date();
+        start.setHours(0, 0, 0, 0);
+        start.setDate(start.getDate() - (n - 1));
+        fromSec = Math.floor(start.getTime() / 1000);
+        toSec = Math.floor(Date.now() / 1000);
         r = regulator.report(days);
         labelFrom = r?.days?.[0]?.date ?? "";
         labelTo = r?.days?.[r.days.length - 1]?.date ?? "";
       }
-      const data = { days: r?.days ?? [], totals: r?.totals ?? null };
+      // All-Inkl: SOC je Gerät pro Tag + Gerätedetails in den Export geben
+      const devSocByDay = regulator.statsDailyDevSoc(fromSec, toSec);
+      const devices = r?.devices ?? [];
+      const data = { days: r?.days ?? [], totals: r?.totals ?? null, devices, devSocByDay };
       const fname = `zen-one-bericht_${labelFrom || "start"}_${labelTo || "ende"}.${fmt}`;
       if (fmt === "csv") {
         const csv = reportCsv(data);

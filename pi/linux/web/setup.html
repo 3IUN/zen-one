@@ -235,36 +235,79 @@
       <label>WhatsApp API-Key <input type="password" id="wa-apikey"></label>
       <label>Webhook URL <input type="text" id="wh-url" placeholder="http://192.168.x.x:8123/api/webhook/…"></label>
     </div>
+
+    <div class="det-sub" style="margin-top:14px">Watchdog &amp; Tagesübersicht</div>
+    <label class="chk" style="margin:0 0 8px"><input type="checkbox" id="wd-enabled"> Watchdog aktiv (Meldungen senden)</label>
+    <div class="grid2">
+      <label>Watchdog-Intervall (s) <input type="number" id="wd-interval" min="60" step="10"></label>
+      <label>Offline-Alarm nach Minuten <input type="number" id="wd-offlinemin" min="1"></label>
+      <label>Voll-Meldung ab SOC (%) <input type="number" id="wd-voll" min="50" max="100" step="0.5"></label>
+      <label>Voll-Reset unter SOC (%) <input type="number" id="wd-entlade" min="10" max="100" step="0.5"></label>
+      <label>Pack-Warnspannung (V) <input type="number" id="wd-minvolt" step="0.01"></label>
+      <label>Pack-Resetspannung (V) <input type="number" id="wd-resetvolt" step="0.01"></label>
+      <label>Temp-Warnung zu heiß ab (°C) <input type="number" id="wd-tempwarn" step="0.5"></label>
+      <label>Temp-Reset heiß unter (°C) <input type="number" id="wd-temprest" step="0.5"></label>
+      <label>Temp-Warnung zu kalt unter (°C) <input type="number" id="wd-tempcold" step="0.5"></label>
+      <label>Temp-Reset kalt über (°C) <input type="number" id="wd-tempcoldres" step="0.5"></label>
+      <label class="chk"><input type="checkbox" id="wd-daily"> Morgenbericht senden</label>
+      <label>Uhrzeit (HH:MM) <input type="text" id="wd-time" placeholder="08:00"></label>
+      <label class="chk"><input type="checkbox" id="wd-evening"> Abendbericht bei PV 0</label>
+      <label>PV-0-Dauer bis Abendbericht (Min) <input type="number" id="wd-eveningmin" min="5" step="5"></label>
+    </div>
+    <div class="det-sub" style="margin-top:10px">Diese Ereignisse melden</div>
+    <div class="grid2">
+      <label class="chk"><input type="checkbox" id="wd-n-offline"> Gerät offline / wieder erreichbar</label>
+      <label class="chk"><input type="checkbox" id="wd-n-heizung"> Heizung an / aus</label>
+      <label class="chk"><input type="checkbox" id="wd-n-voll"> Voll geladen</label>
+      <label class="chk"><input type="checkbox" id="wd-n-pack"> Pack-Spannung niedrig</label>
+      <label class="chk"><input type="checkbox" id="wd-n-temp"> Temperatur (zu heiß / zu kalt)</label>
+      <label class="chk"><input type="checkbox" id="wd-n-calib"> Kalibrierung gestartet</label>
+      <label class="chk"><input type="checkbox" id="wd-n-berichte"> Morgen-/Abendbericht</label>
+    </div>
+    <p class="sub">Prüft alle &bdquo;Intervall&ldquo; Sekunden: Gerät offline (Meldung nach Minuten), Pack-Spannung, Temperatur (zu heiß ab &bdquo;Temp-Warnung heiß&ldquo;, zu kalt unter &bdquo;Temp-Warnung kalt&ldquo;), &bdquo;voll&ldquo; (einmal ab Voll-Schwelle, neu bewaffnet unter Voll-Reset), Heizung an und Kalibrierung. Hauptschalter aus = gar keine Meldungen.</p>
   </section>
 
   <!-- 5 Regelung + Speichern -->
   <section class="card fsec" id="sec5">
     <h2 style="display:flex;align-items:center;gap:8px;flex:1 1 auto"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 12h3M12 12h8M4 17h11M20 17h0"/><circle cx="15.5" cy="7" r="2.1"/><circle cx="9.5" cy="12" r="2.1"/><circle cx="17.5" cy="17" r="2.1"/></svg></span> Regelung
       <button class="sec" type="button" id="regReset" onclick="regDefaults()" style="margin-left:auto;padding:4px 12px;font-size:12px" title="Alle Regelungs-Einstellungen auf Standardwerte setzen">Standardwerte</button></h2>
+    <div class="det-sub" style="margin-top:8px">Grundparameter</div>
     <div class="grid2">
-      <label>Intervall (ms, min. 2000) <input type="number" id="reg-interval" value="4000" min="2000"></label>
-      <label>Sollwert / Setpoint (W) <input type="number" id="reg-setpoint" value="0" min="-1000" max="1000"></label>
-      <label>Hysterese (W) <input type="number" id="reg-hysteresis" value="12" min="5" max="40"></label>
-      <label>Dämpfung (0.4–0.8) <input type="number" id="reg-damping" step="0.01" value="0.65"></label>
-      <label class="chk"><input type="checkbox" id="reg-jumpboth"> Schnellpfad auch bei Lastsprung nach oben (jumpBothWays)</label>
-      <label>Entladen: spreadAbove (W) <input type="number" id="reg-dis-spread" value="800"></label>
-      <label>Entladen: concentrateBelow (W) <input type="number" id="reg-dis-conc" value="600"></label>
-      <label>Laden: spreadAbove (W) <input type="number" id="reg-chg-spread" value="800"></label>
-      <label>Laden: concentrateBelow (W) <input type="number" id="reg-chg-conc" value="600"></label>
-      <label>Entladen Start (W) <input type="number" id="reg-dis-start" value="40"></label>
-      <label>Entladen Stop (W) <input type="number" id="reg-dis-stop" value="30"></label>
-      <label>Laden Start (W) <input type="number" id="reg-rev-start" value="40"></label>
-      <label>Laden Stop (W) <input type="number" id="reg-rev-stop" value="30"></label>
-      <label>Laden: Reset-Marge (%) <input type="number" id="reg-chg-reset" value="10"></label>
-      <label>Entladen: Reset-Marge (%) <input type="number" id="reg-dis-reset" value="3"></label>
-      <label>SOC-Ausgleich (%-Punkte) <input type="number" id="reg-socmargin" value="6"></label>
-      <label>Richtungs-Cooldown (Zyklen) <input type="number" id="reg-cooldown" value="4"></label>
-      <label>gridReverse-Modus
+      <label title="Wie oft der Regler neu entscheidet (je Zyklus wird gemessen+geregelt)">Intervall (ms, min. 2000) <input type="number" id="reg-interval" value="4000" min="2000"></label>
+      <label title="Regelziel: das Netz soll diesen Wert haben. Positiv = Einspeisung gewollt, negativ = Bezug/Laden">Sollwert / Setpoint (W) <input type="number" id="reg-setpoint" value="0" min="-1000" max="1000"></label>
+      <label title="Toleranzbereich um den Sollwert, in dem der Regler NICHT eingreift">Hysterese (W) <input type="number" id="reg-hysteresis" value="12" min="5" max="40"></label>
+      <label title="Wie stark der Regler Fehler dämpft (höher = träger, stabiler)">Dämpfung (0.4–0.8) <input type="number" id="reg-damping" step="0.01" value="0.65"></label>
+      <label class="chk" title="Bei größerem Lastsprung nach oben sofort voll einspeisen statt langsam hochzugehen"><input type="checkbox" id="reg-jumpboth"> Schnellpfad auch bei Lastsprung nach oben</label>
+    </div>
+
+    <div class="det-sub" style="margin-top:10px">Entladen (Batterie gibt Leistung ab)</div>
+    <div class="grid2">
+      <label title="Unter dieser Leistung wird die Entlade-Leistung auf wenige Geräte konzentriert">Konzentrieren unter (W) <input type="number" id="reg-dis-conc" value="600"></label>
+      <label title="Über dieser Leistung wird auf alle Geräte verteilt geladen">Verteilen über (W) <input type="number" id="reg-dis-spread" value="800"></label>
+      <label title="Mindestleistung, ab der überhaupt entladen wird">Startleistung (W) <input type="number" id="reg-dis-start" value="40"></label>
+      <label title="Leistung, ab der das Entladen wieder beendet wird (unterhalb Start)">Stoppleistung (W) <input type="number" id="reg-dis-stop" value="30"></label>
+      <label title="Wie viel % über dem minSoc die Entladung freigegeben wird (Sperr-Latch)">Freigabe-Marge (%) <input type="number" id="reg-dis-reset" value="3"></label>
+    </div>
+
+    <div class="det-sub" style="margin-top:10px">Laden</div>
+    <div class="grid2">
+      <label title="Unter dieser Leistung wird die Lade-Leistung auf wenige Geräte konzentriert">Konzentrieren unter (W) <input type="number" id="reg-chg-conc" value="600"></label>
+      <label title="Über dieser Leistung wird auf alle Geräte verteilt geladen">Verteilen über (W) <input type="number" id="reg-chg-spread" value="800"></label>
+      <label title="Mindestleistung, ab der überhaupt geladen wird">Startleistung (W) <input type="number" id="reg-rev-start" value="40"></label>
+      <label title="Leistung, ab der das Laden wieder beendet wird (unterhalb Start)">Stoppleistung (W) <input type="number" id="reg-rev-stop" value="30"></label>
+      <label title="Wie viel % über dem minSoc das Laden wieder neu erlaubt wird">Reset-Marge (%) <input type="number" id="reg-chg-reset" value="10"></label>
+    </div>
+
+    <div class="det-sub" style="margin-top:10px">Balance &amp; Richtung</div>
+    <div class="grid2">
+      <label title="Ausgleich: bei wie viel % Differenz zwischen den Akkus wird neu verteilt">SOC-Ausgleich (%-Punkte) <input type="number" id="reg-socmargin" value="6"></label>
+      <label title="Wie viele Zyklen lang die Lade-/Entlade-Richtung gehalten wird, bevor gewechselt wird">Richtungs-Cooldown (Zyklen) <input type="number" id="reg-cooldown" value="4"></label>
+      <label title="Steuerung der Netzeinspeisung: dynamic = automatisch nach Netzlage">gridReverse-Modus
         <select id="reg-gridrev">
           <option value="dynamic">dynamic</option><option value="always1">always1</option><option value="always2">always2</option>
         </select>
       </label>
-      <label class="chk"><input type="checkbox" id="reg-idle"> Sparmodus (idleSkip)</label>
+      <label class="chk" title="Rechnet die Leistung nur neu, wenn sich etwas ändert – spart Rechenleistung/Takt-Wechsel"><input type="checkbox" id="reg-idle"> Sparmodus (idleSkip)</label>
     </div>
 
     <div id="summaryBox" class="hidden" style="margin-top:12px">
@@ -317,26 +360,6 @@
     <label class="chk"><input type="checkbox" id="ms-enabled"> monatliche Reserve aktiv (minSoc je Monat)</label>
     <div id="msGrid" class="grid2" style="margin-top:4px"></div>
 
-  </section>
-
-  <!-- 7 Watchdog & Tagesübersicht (nur Einstellungen) -->
-  <section class="card fsec settings-only" id="sec7">
-    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V6l8-3z"/><path d="M9 12l2.2 2.2L15.2 10"/></svg></span> Watchdog &amp; Tagesübersicht</h2>
-    <div class="grid2">
-      <label>Watchdog-Intervall (s) <input type="number" id="wd-interval" min="60" step="10"></label>
-      <label>Offline-Alarm nach Minuten <input type="number" id="wd-offlinemin" min="1"></label>
-      <label>Voll-Meldung ab SOC (%) <input type="number" id="wd-voll" min="50" max="100" step="0.5"></label>
-      <label>Voll-Reset unter SOC (%) <input type="number" id="wd-entlade" min="10" max="100" step="0.5"></label>
-      <label>Pack-Warnspannung (V) <input type="number" id="wd-minvolt" step="0.01"></label>
-      <label>Pack-Resetspannung (V) <input type="number" id="wd-resetvolt" step="0.01"></label>
-      <label>Pack-Temp-Warnung ab (°C) <input type="number" id="wd-tempwarn" step="0.5"></label>
-      <label>Pack-Temp-Reset unter (°C) <input type="number" id="wd-temprest" step="0.5"></label>
-      <label class="chk"><input type="checkbox" id="wd-daily"> Morgenbericht senden</label>
-      <label>Uhrzeit (HH:MM) <input type="text" id="wd-time" placeholder="08:00"></label>
-      <label class="chk"><input type="checkbox" id="wd-evening"> Abendbericht bei PV 0</label>
-      <label>PV-0-Dauer bis Abendbericht (Min) <input type="number" id="wd-eveningmin" min="5" step="5"></label>
-    </div>
-    <p class="sub">Prüft alle &bdquo;Intervall&ldquo; Sekunden: Gerät offline (Meldung nach Minuten), Pack-Spannung, Pack-Temperatur, &bdquo;voll&ldquo; (einmal ab Voll-Schwelle, neu bewaffnet unter Voll-Reset), Heizung an.</p>
   </section>
 
   <!-- 8 Auto-Kalibrierung (nur Einstellungen) -->
@@ -604,18 +627,29 @@ function renderAll(){
   $('ck-offset').value = ck.sunOffset ?? 60;
   renderColdList();
   const wd = CFG.watchdog || {};
+  $('wd-enabled').checked = wd.enabled !== false;
   $('wd-interval').value = wd.intervalSec ?? 120;
   $('wd-offlinemin').value = wd.offlineAlarmMin ?? 10;
   $('wd-voll').value = wd.vollSchwelle ?? 99;
   $('wd-entlade').value = wd.entladeReset ?? 90;
   $('wd-tempwarn').value = wd.tempWarn ?? 45;
   $('wd-temprest').value = wd.tempReset ?? 30;
+  $('wd-tempcold').value = wd.tempColdWarn ?? 1;
+  $('wd-tempcoldres').value = wd.tempColdReset ?? 6;
   $('wd-minvolt').value = wd.packMinVolt ?? 2.9;
   $('wd-resetvolt').value = wd.packResetVolt ?? 3.1;
   $('wd-daily').checked = wd.dailySummary !== false;
   $('wd-time').value = wd.dailySummaryTime || '08:00';
   $('wd-evening').checked = wd.eveningReport !== false;
   $('wd-eveningmin').value = wd.eveningPvZeroMin ?? 30;
+  const nt = wd.notify || {};
+  $('wd-n-offline').checked = nt.offline !== false;
+  $('wd-n-voll').checked = nt.voll !== false;
+  $('wd-n-pack').checked = nt.pack !== false;
+  $('wd-n-temp').checked = nt.temp !== false;
+  $('wd-n-heizung').checked = nt.heizung !== false;
+  $('wd-n-calib').checked = nt.calib !== false;
+  $('wd-n-berichte').checked = nt.berichte !== false;
 
   applyMode();
 }
@@ -842,6 +876,7 @@ function collectForm(){
     solcastSite: $('fc-solcast-site').value.trim(),
   };
   c.watchdog = {
+    enabled: $('wd-enabled').checked,
     offlineCycles: (CFG.watchdog && CFG.watchdog.offlineCycles) ?? 3,
     intervalSec: num($('wd-interval').value, 120),
     offlineAlarmMin: num($('wd-offlinemin').value, 10),
@@ -851,10 +886,21 @@ function collectForm(){
     packResetVolt: num($('wd-resetvolt').value, 3.1),
     tempWarn: num($('wd-tempwarn').value, 45),
     tempReset: num($('wd-temprest').value, 30),
+    tempColdWarn: num($('wd-tempcold').value, 1),
+    tempColdReset: num($('wd-tempcoldres').value, 6),
     dailySummary: $('wd-daily').checked,
     dailySummaryTime: $('wd-time').value.trim() || '08:00',
     eveningReport: $('wd-evening').checked,
     eveningPvZeroMin: num($('wd-eveningmin').value, 30),
+    notify: {
+      offline: $('wd-n-offline').checked,
+      voll: $('wd-n-voll').checked,
+      pack: $('wd-n-pack').checked,
+      temp: $('wd-n-temp').checked,
+      heizung: $('wd-n-heizung').checked,
+      calib: $('wd-n-calib').checked,
+      berichte: $('wd-n-berichte').checked,
+    },
   };
 
   CFG = c;
@@ -1185,8 +1231,11 @@ async function scanFetch(){
         <div class="grid2">
           <label>Name <input type="text" data-sf="name" value="${esc((d.model || 'Gerät') + ' ' + last)}"></label>
           <label>IP <input type="text" data-sf="ip" value="${esc(d.ip || '')}"></label>
+          <label>min SOC (%) <input type="number" data-sf="minSoc" value="${d.minSoc ?? 10}"></label>
+          <label>max SOC (%) <input type="number" data-sf="maxSoc" value="${d.maxSoc ?? 100}"></label>
           <label>max Entladen (W) <input type="number" data-sf="maxOutput" value="${d.maxOutput || 2400}"></label>
           <label>max Laden (W) <input type="number" data-sf="maxInputPower" value="${d.maxInputPower || 2400}"></label>
+          ${d.capacityKwh ? `<label>Kapazität (kWh) <input type="number" step="0.01" data-sf="capacityKwh" value="${d.capacityKwh}"></label>` : ''}
         </div>
       </div>`;
     }).join('');
@@ -1209,9 +1258,11 @@ function scanApply(){
       label: f('name').trim() || d.model || 'Gerät',
       ip: f('ip').trim(),
       ...(d.sn ? { sn: d.sn } : {}),
-      minSoc: 10, maxSoc: 100,
-      maxOutput: num(f('maxOutput'), 2400),
-      maxInputPower: num(f('maxInputPower'), 2400),
+      minSoc: num(f('minSoc'), d.minSoc ?? 10),
+      maxSoc: num(f('maxSoc'), d.maxSoc ?? 100),
+      maxOutput: num(f('maxOutput'), d.maxOutput ?? 2400),
+      maxInputPower: num(f('maxInputPower'), d.maxInputPower ?? 2400),
+      ...(f('capacityKwh') ? { capacityKwh: num(f('capacityKwh'), 0) } : {}),
       gridOffMode: 0, reverse: true, dischargeAllowed: true, inputLimit: 0,
     });
     added++;

@@ -17,6 +17,8 @@ export interface SampleInput {
   /** Leistung je Gerät (Index): Entladen / Laden in W */
   devDis?: number[] | null;
   devChg?: number[] | null;
+  /** Ladestand je Gerät (Index) in % (analog devDis/devChg) */
+  devSoc?: (number | null)[] | null;
 }
 
 export interface StatsBucket {
@@ -27,6 +29,7 @@ export interface StatsBucket {
   chg: number;
   home: number;
   soc: number | null;
+  setpoint: number | null;
   n: number;
 }
 
@@ -119,8 +122,9 @@ export class Stats {
     }
     if (!cols.some((c) => c.name === "dev_dis")) this.db.exec("ALTER TABLE samples ADD COLUMN dev_dis TEXT");
     if (!cols.some((c) => c.name === "dev_chg")) this.db.exec("ALTER TABLE samples ADD COLUMN dev_chg TEXT");
+    if (!cols.some((c) => c.name === "dev_soc")) this.db.exec("ALTER TABLE samples ADD COLUMN dev_soc TEXT");
     this.ins = this.db.prepare(
-      "INSERT OR REPLACE INTO samples(ts, grid, pv, dis, chg, home, soc, setpoint, cycle_ms, dev_dis, dev_chg) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO samples(ts, grid, pv, dis, chg, home, soc, setpoint, cycle_ms, dev_dis, dev_chg, dev_soc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     this.db.exec(`CREATE TABLE IF NOT EXISTS device_writes (
       ts INTEGER NOT NULL,
@@ -161,6 +165,7 @@ export class Stats {
       s.cycleMs ?? null,
       Array.isArray(s.devDis) ? JSON.stringify(s.devDis) : null,
       Array.isArray(s.devChg) ? JSON.stringify(s.devChg) : null,
+      Array.isArray(s.devSoc) ? JSON.stringify(s.devSoc) : null,
     );
   }
 
@@ -228,7 +233,7 @@ export class Stats {
     const rows = this.db
       .prepare(
         `SELECT CAST(ts / ? AS INTEGER) * ? AS b, AVG(grid) AS grid, AVG(pv) AS pv, AVG(dis) AS dis, AVG(chg) AS chg,
-                AVG(home) AS home, AVG(soc) AS soc, COUNT(*) AS n
+                AVG(home) AS home, AVG(soc) AS soc, AVG(setpoint) AS setpoint, COUNT(*) AS n
          FROM samples WHERE ts >= ? AND ts < ? GROUP BY b ORDER BY b`,
       )
       .all(bucket, bucket, Math.round(fromSec), Math.round(toSec)) as Array<Record<string, number | null>>;
@@ -240,6 +245,7 @@ export class Stats {
       chg: r2(Number(r.chg ?? 0)),
       home: r2(Number(r.home ?? 0)),
       soc: r.soc === null || r.soc === undefined ? null : r2(Number(r.soc)),
+      setpoint: r.setpoint === null || r.setpoint === undefined ? null : r2(Number(r.setpoint)),
       n: Number(r.n ?? 0),
     }));
   }
@@ -257,6 +263,46 @@ export class Stats {
       )
       .all({ b: bucket, p: `$[${i}]`, f: Math.round(fromSec), t: Math.round(toSec) }) as Array<Record<string, number | null>>;
     return rows.map((r) => ({ ts: Number(r.b), dis: r2(Number(r.dis ?? 0)), chg: r2(Number(r.chg ?? 0)) }));
+  }
+
+  /** Ladestand EINES Geräts (Index) in Buckets: in %.*/
+  queryDevSoc(fromSec: number, toSec: number, bucketSec: number, idx: number): Array<{ ts: number; soc: number | null }> {
+    const bucket = Math.max(1, Math.round(bucketSec));
+    const i = Math.max(0, Math.round(idx));
+    const rows = this.db
+      .prepare(
+        `SELECT CAST(ts / $b AS INTEGER) * $b AS b,
+                AVG(CAST(json_extract(dev_soc, $p) AS REAL)) AS soc
+         FROM samples WHERE ts >= $f AND ts < $t AND dev_soc IS NOT NULL GROUP BY b ORDER BY b`,
+      )
+      .all({ b: bucket, p: `$[${i}]`, f: Math.round(fromSec), t: Math.round(toSec) }) as Array<Record<string, number | null>>;
+    return rows.map((r) => ({ ts: Number(r.b), soc: r.soc === null || r.soc === undefined ? null : r2(Number(r.soc)) }));
+  }
+
+  /** Ladestand je Gerät pro Tag (min/max) aus dev_soc. Rückgabe: Map date -> { [deviceId]: {min,max} } */
+  dailyDevSoc(fromSec: number, toSec: number, deviceCount: number): Record<string, Record<string, { min: number | null; max: number | null }>> {
+    const from = Math.round(fromSec);
+    const to = Math.round(toSec);
+    const out: Record<string, Record<string, { min: number | null; max: number | null }>> = {};
+    const rows = this.db
+      .prepare("SELECT ts, dev_soc FROM samples WHERE ts >= ? AND ts < ? AND dev_soc IS NOT NULL ORDER BY ts")
+      .all(from, to) as Array<{ ts: number; dev_soc: string }>;
+    for (const r of rows) {
+      let arr: (number | null)[];
+      try { arr = JSON.parse(r.dev_soc); } catch { continue; }
+      if (!Array.isArray(arr)) continue;
+      const d = new Date(r.ts * 1000);
+      const key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      const day = out[key] ?? (out[key] = {});
+      for (let i = 0; i < deviceCount; i++) {
+        const v = arr[i];
+        if (v === null || v === undefined || !Number.isFinite(v)) continue;
+        const rec = day[String(i)] ?? (day[String(i)] = { min: null, max: null });
+        if (rec.min === null || v < rec.min) rec.min = v;
+        if (rec.max === null || v > rec.max) rec.max = Math.round(v);
+      }
+    }
+    return out;
   }
 
   /** Energie über den Zeitraum (Integration der 60-s-Mittelwerte). */
