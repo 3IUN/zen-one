@@ -574,9 +574,13 @@ export class Regulator {
 
   private log = (line: string): void => {
     this.logSeq += 1;
-    this.logs.push({ seq: this.logSeq, line });
+    const d = new Date();
+    const p = (n: number) => String(n).padStart(2, "0");
+    const ts = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    const lineTs = `[${ts}] ${line}`;
+    this.logs.push({ seq: this.logSeq, line: lineTs });
     if (this.logs.length > this.logLimit) this.logs.shift();
-    console.log(line);
+    console.log(lineTs);
   };
 
   getLogs(since: number): { lines: string[]; next: number } {
@@ -1172,6 +1176,7 @@ export class Regulator {
       if (cfg.dryRun) {
         this.calibRun.set(i, { since: Date.now(), tries: 1, limit });
         this.log(`  ${dc.label}: [DRYRUN] wuerde Kalibrierung starten (inputLimit ${limit} W bis 100 %)`);
+        this.notifier.send(`🔧 ${dc.label}: Kalibrierung gestartet (Dry-Run, bis 100 % mit ${limit} W)`);
         continue;
       }
       try {
@@ -1182,6 +1187,7 @@ export class Regulator {
         ds.smartMode = 1;
         ds.realDirection = 1;
         this.log(`${dc.label}: Kalibrierung gestartet (inputLimit ${limit} W bis 100 %)`);
+        this.notifier.send(`🔧 ${dc.label}: Kalibrierung gestartet (bis 100 % mit ${limit} W)`);
       } catch (e) {
         this.log(`${dc.label}: Kalibrierung Start fehlgeschlagen (${msg(e)})`);
       }

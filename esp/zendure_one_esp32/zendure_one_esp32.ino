@@ -42,7 +42,7 @@
 #define ZO_OTA_PASSWORD "zendure-ota"
 #endif
 #ifndef ZO_VERSION
-#define ZO_VERSION "0.5.0"
+#define ZO_VERSION "0.5.1"
 #endif
 
 static const char* APP_NAME = "zendure-one";
@@ -73,10 +73,24 @@ static unsigned long g_logNext = 1;
 static int g_logIdx = 0;
 
 static void logLine(const String& s) {
-  g_log[g_logIdx] = s;
+  String ts;
+  time_t nowT = time(nullptr);
+  if (nowT > 1700000000) {  // NTP-Zeit synchronisiert
+    struct tm tmv;
+    localtime_r(&nowT, &tmv);
+    char b[24];
+    snprintf(b, sizeof(b), "%04d-%02d-%02d %02d:%02d:%02d",
+             tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday,
+             tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+    ts = b;
+  } else {
+    ts = "--";
+  }
+  String line = "[" + ts + "] " + s;
+  g_log[g_logIdx] = line;
   g_logSeq[g_logIdx] = g_logNext++;
   g_logIdx = (g_logIdx + 1) % LOG_LINES;
-  Serial.println(s);
+  Serial.println(line);
 }
 
 // ---------------------------------------------------------------- Config

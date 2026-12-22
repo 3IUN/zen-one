@@ -322,6 +322,22 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       return sendJson(res, 405, { ok: false, error: "method not allowed" });
     }
 
+    // ---- Sollwert / Setpoint live setzen (Netz-Schieberegler im Dashboard) ----
+    if (pathname === "/api/regulation/setpoint") {
+      if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
+      if (req.method !== "POST" && req.method !== "PUT") {
+        return sendJson(res, 405, { ok: false, error: "method not allowed" });
+      }
+      const body = await readJsonBody(req);
+      const v = Number(body?.setpoint);
+      if (!Number.isFinite(v)) return sendJson(res, 400, { ok: false, error: "setpoint (Zahl) erwartet" });
+      const setpoint = Math.max(-1000, Math.min(1000, Math.round(v)));
+      regulator.cfg = { ...regulator.cfg, regulation: { ...regulator.cfg.regulation, setpoint } };
+      saveConfig(regulator.cfg);
+      regulator.updateConfig(prepare(regulator.cfg));
+      return sendJson(res, 200, { ok: true, setpoint: regulator.cfg.regulation.setpoint });
+    }
+
     // ---- Aktionen ------------------------------------------------------------
     if (pathname === "/api/actions/dryrun") {
       if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });

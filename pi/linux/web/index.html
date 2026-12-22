@@ -410,7 +410,9 @@ async function pollLog(){
     const j = await r.json();
     if (j.lines && j.lines.length){
       const box = document.getElementById('logbox');
-      box.textContent += (box.textContent ? '\n' : '') + j.lines.join('\n');
+      // Zeitstempel nur in Download/Daten, nicht in der Live-Anzeige
+      const show = j.lines.map((l) => String(l).replace(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] /, ''));
+      box.textContent += (box.textContent ? '\n' : '') + show.join('\n');
       LOG_NEXT = j.next;
       box.scrollTop = box.scrollHeight;
     }
@@ -697,6 +699,17 @@ function exportReport(fmt) {
 async function loadReport() {
   const sel = document.getElementById('range');
   const value = sel.value;
+  try {
+    localStorage.setItem('zo_report_range', value);
+    if (value === 'custom') {
+      const f = (document.getElementById('rngFrom') || {}).value;
+      const t = (document.getElementById('rngTo') || {}).value;
+      const rs = {};
+      if (f) rs.zo_report_from = f;
+      if (t) rs.zo_report_to = t;
+      for (const k in rs) localStorage.setItem(k, rs[k]);
+    }
+  } catch (e) { /* egal */ }
   const days = Number(value) || 30;
   const wrap = document.getElementById('rngWrap');
   if (wrap) wrap.style.display = value === 'custom' ? 'inline-flex' : 'none';
@@ -1281,6 +1294,24 @@ function zcalInit(){
 }
 zcalInit();
 
+// Gewählte Bericht-Ansicht (Zeitraum) wiederherstellen
+function restoreReportRange(){
+  try {
+    const sel = document.getElementById('range');
+    if (!sel) return;
+    const saved = localStorage.getItem('zo_report_range');
+    if (saved && [...sel.options].some(o => o.value === saved)) sel.value = saved;
+    const f = document.getElementById('rngFrom');
+    const t = document.getElementById('rngTo');
+    const lf = localStorage.getItem('zo_report_from');
+    const lt = localStorage.getItem('zo_report_to');
+    if (f && lf) f.value = lf;
+    if (t && lt) t.value = lt;
+    const wrap = document.getElementById('rngWrap');
+    if (wrap) wrap.style.display = sel.value === 'custom' ? 'inline-flex' : 'none';
+  } catch (e) { /* egal */ }
+}
+restoreReportRange();
 loadReport();
 setInterval(loadReport, 60000);
 

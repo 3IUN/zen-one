@@ -351,7 +351,7 @@ class ZoFlow extends HTMLElement {
     if (dlg) {
       dlg.querySelector('.det-x').addEventListener('click', () => dlg.close());
       dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-      dlg.addEventListener('close', () => { this._socStop(); this._stopDetailRefresh(); });
+      dlg.addEventListener('close', () => { this._socStop(); this._spStop(); this._stopDetailRefresh(); });
       const detBody = dlg.querySelector('.det-b');
       if (detBody) detBody.addEventListener('click', (e) => {
         const btn = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
@@ -359,7 +359,9 @@ class ZoFlow extends HTMLElement {
       });
       if (detBody) detBody.addEventListener('input', (e) => {
         const r = e.target && e.target.closest ? e.target.closest('input.ctl-soc-r') : null;
-        if (r) this._socSlide(r);
+        if (!r) return;
+        if (r.classList.contains('ctl-soc-sp')) this._spSlide(r);
+        else this._socSlide(r);
       });
     }
     this._fitFill();
@@ -1046,9 +1048,9 @@ class ZoFlow extends HTMLElement {
     if (vb) vb.textContent = val + ' %';
     const hint = this._$('dialog.det .ctl-soc-hint');
     this._socStop();
-    let remain = 10;
+    let remain = 5;
     const paint = () => {
-      if (hint) hint.textContent = `minSoc ${val} % — wird in ${remain} s übernommen (Wert muss 10 s stehen bleiben) …`;
+      if (hint) hint.textContent = `minSoc ${val} % — wird in ${remain} s übernommen (Wert muss 5 s stehen bleiben) …`;
     };
     paint();
     this._socTimer = setInterval(async () => {
@@ -1069,6 +1071,53 @@ class ZoFlow extends HTMLElement {
       this._openDetail('bat' + i);
       const h2 = this._$('dialog.det .ctl-soc-hint');
       if (h2) h2.textContent = `minSoc ${val} % übernommen.`;
+    } catch (e) {
+      if (hint) hint.textContent = 'Fehler: ' + (e && e.message ? e.message : String(e));
+    }
+  }
+
+  
+  // ---- Sollwert (Netz)-Schieberegler: 10er-Schritte bis ±100, 50er bis ±500 ----
+  _spStep(val) {
+    const a = Math.abs(val);
+    const step = a <= 100 ? 10 : 50;
+    const r = Math.round(val / step) * step;
+    return Math.max(-500, Math.min(500, r));
+  }
+
+  _spStop() {
+    if (this._spTimer) { clearInterval(this._spTimer); this._spTimer = null; }
+  }
+
+  _spSlide(inp) {
+    const raw = Math.round(Number(inp.value));
+    const val = this._spStep(raw);
+    if (raw !== val) inp.value = String(val);
+    const wrap = inp.closest('.ctl-soc');
+    const vb = wrap ? wrap.querySelector('.ctl-soc-v') : null;
+    if (vb) vb.textContent = (val > 0 ? '+ ' : '') + val + ' W';
+    const hint = this._$('dialog.det .ctl-soc-hint');
+    this._spStop();
+    let remain = 5;
+    const paint = () => { if (hint) hint.textContent = `Sollwert ${val} W — wird in ${remain} s übernommen (Wert muss 5 s stehen bleiben) …`; };
+    paint();
+    this._spTimer = setInterval(async () => {
+      remain -= 1;
+      if (remain > 0) { paint(); return; }
+      this._spStop();
+      await this._spCommit(val);
+    }, 1000);
+  }
+
+  async _spCommit(val) {
+    const hint = this._$('dialog.det .ctl-soc-hint');
+    try {
+      const r = await fetch('/api/regulation/setpoint', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ setpoint: val }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j && j.error ? j.error : 'Fehler ' + r.status);
+      try { const rs = await fetch('/api/state'); if (rs.ok) this.setState(await rs.json()); } catch (e) { /* nächster Tick */ }
+      const h2 = this._$('dialog.det .ctl-soc-hint');
+      if (h2) h2.textContent = `Sollwert ${j.setpoint ?? val} W übernommen.`;
     } catch (e) {
       if (hint) hint.textContent = 'Fehler: ' + (e && e.message ? e.message : String(e));
     }
@@ -1148,7 +1197,13 @@ class ZoFlow extends HTMLElement {
       }
       html += this._row('Bezug heute', t ? fmtKwh(t.grid_import_kwh) + ' kWh' : '—');
       html += this._row('Einspeisung heute', t ? fmtKwh(t.grid_export_kwh) + ' kWh' : '—');
-      html += this._row('Sollwert (Regelziel)', Math.round(st.setpoint ?? 0) + ' W');
+      const sp = Math.round(Number(st.setpoint ?? 0));
+      html += `<div class="ctl-soc">
+        <span class="ctl-soc-l">Sollwert</span>
+        <input class="ctl-soc-r ctl-soc-sp" type="range" min="-500" max="500" value="${sp}" step="1" aria-label="Sollwert in Watt">
+        <b class="ctl-soc-v ctl-soc-sp-v">${sp} W</b>
+      </div>`;
+      html += '<div class="ctl-hint ctl-soc-hint">Sollwert −500…500 W · 10er-Schritte bis ±100, danach 50er · wird übernommen, wenn der Wert 5 s lang steht</div>';
     } else if (k === 'hub') {
       title.textContent = 'Haus';
       html += this._row('Verbrauch jetzt', W(home));
@@ -1215,7 +1270,7 @@ class ZoFlow extends HTMLElement {
         <input class="ctl-soc-r" type="range" min="5" max="80" step="5" value="${d.minSoc}" data-i="${i}" aria-label="minSoc in Prozent">
         <b class="ctl-soc-v">${d.minSoc} %</b>
       </div>`;
-      html += '<div class="ctl-hint ctl-soc-hint">Schieberegler 5–80 % in 5er-Schritten – der Wert wird erst übernommen, wenn er 10 s lang unverändert steht.</div>';
+      html += '<div class="ctl-hint ctl-soc-hint">Schieberegler 5–80 % in 5er-Schritten – der Wert wird erst übernommen, wenn er 5 s lang unverändert steht.</div>';
       html += `<div class="ctl">
         <button class="ctl-b ${da ? 'on' : 'off'}" data-act="ctl-discharge" data-i="${i}" data-v="${da ? '0' : '1'}">${da ? '● Entladen erlaubt' : '○ Entladen gesperrt'}</button>
         <button class="ctl-b ${rv ? 'on' : 'off'}" data-act="ctl-reverse" data-i="${i}" data-v="${rv ? '0' : '1'}">${rv ? '● Netzladen erlaubt' : '○ Netzladen gesperrt'}</button>
