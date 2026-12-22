@@ -548,10 +548,18 @@ class ZoFlow extends HTMLElement {
     // Hub
     this._setNum('.hub-wrap .hub .core', home);
     // Ring-Anteile: nur der Solar-Anteil, der tatsächlich im Haus ankommt
-    // (pvHome = pv − Einspeisung − Akku-Laden), wie im Original
-    const pvHome = Math.max(0, Math.min(pv, pv - exp - chg));
-    const supply = pvHome + dis + imp;
-    const segs = { pv: supply > 0 ? pvHome / supply : 0, bat: supply > 0 ? dis / supply : 0, grid: supply > 0 ? imp / supply : 0 };
+    // (pvHome = pv − Einspeisung − Akku-Laden), wie im Original.
+    // WR-Solar (Gerät ohne Akku, z. B. Hyper via MQTT) zählt hier NICHT mit –
+    // seine Ausgabe läuft bereits über dis (Batterie-Segment) ins Haus.
+    // WR-Solar (Gerät ohne Akku, z. B. Hyper via MQTT) zählt im Ring als SOLAR:
+    // seine Ausgabe ins Haus (= Solaranteil über den WR), nicht als Batterie.
+    const invOut = (st.devices || []).reduce((a, d) => a + (flowIsInv(d) ? (Number(d.outputHomePower) || 0) : 0), 0);
+    const pvDirect = pv - invSolarSum;
+    const pvDirectHome = Math.max(0, Math.min(pvDirect, pvDirect - exp - chg));
+    const solarRing = pvDirectHome + invOut;
+    const batRing = Math.max(0, dis - invOut);
+    const supply = solarRing + batRing + imp;
+    const segs = { pv: supply > 0 ? solarRing / supply : 0, bat: supply > 0 ? batRing / supply : 0, grid: supply > 0 ? imp / supply : 0 };
     // Ring-Segmente wie im Original: kleine Lücken zwischen den Segmenten, runde Enden
     let start = 0;
     for (const k of ['pv', 'bat', 'grid']) {
