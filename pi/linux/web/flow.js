@@ -245,16 +245,19 @@ class ZoFlow extends HTMLElement {
     const devices = st.devices || [];
     this._devs = devices.length;
 
-    const bats = devices.map((d, i) => `
+    const bats = devices.map((d, i) => {
+      const inv = flowIsInv(d);
+      return `
       <div class="node bat" data-k="bat${i}" data-i="${i}" style="--c:var(--bat)">
         <div class="n-top"><span class="ico">${ICON_BAT}</span><span class="lbl">${escHtml(d.label)}</span></div>
-        <div class="full-line" data-full="${i}" title="Letzte Vollladung (100 %) – antippen für Datum">—</div>
+        ${inv ? '' : `<div class="full-line" data-full="${i}" title="Letzte Vollladung (100 %) – antippen für Datum">—</div>`}
         <div class="val"><span class="num">—</span><span class="unit">W</span></div>
         <div class="tag"></div>
-        <div class="soc"><div class="soc-fill"></div><div class="soc-low"></div><div class="soc-high"></div></div>
+        ${inv ? '' : `<div class="soc"><div class="soc-fill"></div><div class="soc-low"></div><div class="soc-high"></div></div>
         <div class="soc-row"><span>Ladestand</span><b class="soc-txt">—</b></div>
-        <div class="avail"><span>verfügbar</span><b class="avail-kwh">—</b></div>
-      </div>`).join('');
+        <div class="avail"><span>verfügbar</span><b class="avail-kwh">—</b></div>`}
+      </div>`;
+    }).join('');
 
     const links = ['pv', 'grid', ...devices.map((_, i) => 'bat' + i)];
 
@@ -1165,7 +1168,7 @@ class ZoFlow extends HTMLElement {
       title.textContent = d.label;
       const p = Number(d.acPower ?? d.zenPower) || 0;
       const powerTxt = !d.available ? 'offline' : p > 20 ? Math.round(p) + ' W — entlädt' : p < -20 ? Math.abs(Math.round(p)) + ' W — lädt' : 'keine Leistung';
-      html += this._row('Ladestand', d.available ? d.soc + ' %' : 'offline');
+      html += this._row('Ladestand', !d.available ? 'offline' : (d.soc === null || d.soc === undefined) ? '–' : d.soc + ' %');
       {
         const rs = (d.rssi === null || d.rssi === undefined) ? null : Number(d.rssi);
         const q = rs === null ? '—' : rs >= -55 ? 'sehr gut' : rs >= -67 ? 'gut' : rs >= -75 ? 'okay' : rs >= -85 ? 'schwach' : 'schlecht';
