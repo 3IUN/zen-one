@@ -83,7 +83,7 @@
   .zsel-btn:after { content:'\25BE'; margin-left:auto; flex:0 0 auto; color:var(--mut); font-size:11px; transition:transform .15s ease; }
   .zsel.open .zsel-btn { border-color:var(--acc); }
   .zsel.open .zsel-btn:after { transform:rotate(180deg); }
-  .zsel-pop { position:absolute; left:0; right:0; top:calc(100% + 4px); background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 28px rgba(0,0,0,.5); padding:4px; max-height:264px; overflow:auto; z-index:9000; display:none; }
+  .zsel-pop { position:fixed; background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 28px rgba(0,0,0,.5); padding:4px; max-height:264px; overflow:auto; z-index:9000; display:none; }
   .zsel.open .zsel-pop { display:block; }
   .zsel-opt { padding:9px 12px; border-radius:8px; cursor:pointer; font-size:14px; color:var(--fg); display:flex; align-items:center; gap:8px; }
   .zsel-opt:hover { background:var(--card2); }
@@ -1052,7 +1052,15 @@ function zselUpgrade(selEl){
   pop.className = 'zsel-pop';
   wrap.appendChild(btn);
   wrap.appendChild(pop);
-  function close(){ wrap.classList.remove('open'); }
+  function close(){ wrap.classList.remove('open'); window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); }
+  function place(){
+    const r = btn.getBoundingClientRect();
+    pop.style.top = (r.bottom + 4) + 'px';
+    pop.style.left = r.left + 'px';
+    pop.style.width = r.width + 'px';
+    const h = pop.offsetHeight;
+    if (h && r.bottom + 4 + h > window.innerHeight) pop.style.top = Math.max(4, r.top - 4 - h) + 'px';
+  }
   function open(){
     document.querySelectorAll('.zsel.open').forEach((w)=>{ if (w !== wrap) w.classList.remove('open'); });
     pop.innerHTML = '';
@@ -1066,6 +1074,9 @@ function zselUpgrade(selEl){
       });
       pop.appendChild(d);
     });
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
     wrap.classList.add('open');
   }
   btn.addEventListener('click', (e)=>{ e.preventDefault(); e.stopPropagation(); wrap.classList.contains('open') ? close() : open(); });
