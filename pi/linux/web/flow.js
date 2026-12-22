@@ -1165,10 +1165,11 @@ class ZoFlow extends HTMLElement {
       const i = Number(k.slice(3));
       const d = devices[i];
       if (!d) { dlg.close(); return; }
+      const inv = flowIsInv(d);
       title.textContent = d.label;
       const p = Number(d.acPower ?? d.zenPower) || 0;
       const powerTxt = !d.available ? 'offline' : p > 20 ? Math.round(p) + ' W — entlädt' : p < -20 ? Math.abs(Math.round(p)) + ' W — lädt' : 'keine Leistung';
-      html += this._row('Ladestand', !d.available ? 'offline' : (d.soc === null || d.soc === undefined) ? '–' : d.soc + ' %');
+      if (!inv) html += this._row('Ladestand', !d.available ? 'offline' : (d.soc === null || d.soc === undefined) ? '–' : d.soc + ' %');
       {
         const rs = (d.rssi === null || d.rssi === undefined) ? null : Number(d.rssi);
         const q = rs === null ? '—' : rs >= -55 ? 'sehr gut' : rs >= -67 ? 'gut' : rs >= -75 ? 'okay' : rs >= -85 ? 'schwach' : 'schlecht';
@@ -1181,14 +1182,16 @@ class ZoFlow extends HTMLElement {
       if (d.calibActive) html += '<div class="det-warn">🔧 Kalibrierung läuft — lädt mit bis zu ' + Math.round(d.maxInputPower || 2400) + ' W auf 100 %. Die Regelung pausiert für dieses Gerät so lange.</div>';
       html += this._row('Vorgabe der Regelung', W(d.target));
       html += this._row('Solar-Eingang', d.solarPower === null || d.solarPower === undefined ? '—' : W(d.solarPower));
-      const cap = Number(d.capacityKwh) || 0;
-      const avail = cap > 0 ? Math.max(0, ((d.soc - (d.minSoc ?? 0)) / 100) * cap) : null;
-      html += this._row('Verfügbar bis minSoc', avail === null ? '—' : fmtKwh(avail) + ' kWh');
-      html += this._row('Akku-Größe', cap > 0 ? fmtKwh(cap) + ' kWh' : '—');
-      html += this._row('Ladegrenzen', `${d.minSoc} % min · ${d.maxSoc} % max`);
+      if (!inv) {
+        const cap = Number(d.capacityKwh) || 0;
+        const avail = cap > 0 ? Math.max(0, ((d.soc - (d.minSoc ?? 0)) / 100) * cap) : null;
+        html += this._row('Verfügbar bis minSoc', avail === null ? '—' : fmtKwh(avail) + ' kWh');
+        html += this._row('Akku-Größe', cap > 0 ? fmtKwh(cap) + ' kWh' : '—');
+        html += this._row('Ladegrenzen', `${d.minSoc} % min · ${d.maxSoc} % max`);
+      }
       html += this._row('Max. Leistung', `${Math.round(d.maxOutput)} W entladen · ${Math.round(d.maxInputPower)} W laden`);
       html += '<div class="det-sub">Zustand</div>';
-      html += this._row('Ladestatus-Grenze', socLimitText(d.socLimit));
+      if (!inv) html += this._row('Ladestatus-Grenze', socLimitText(d.socLimit));
       html += this._row('Einspeisung ins Netz', gridRevText(d.gridReverse));
       html += this._row('Betriebsart', acText(d.acMode));
       const og = d.gridOffMode !== null && d.gridOffMode !== undefined ? d.gridOffMode : d.gridOffModeConfig;
@@ -1197,9 +1200,11 @@ class ZoFlow extends HTMLElement {
         const ogp = Number(d.gridOffPower) || 0;
         html += this._row('Off-Grid-Leistung', ogp < 0 ? `${W(Math.abs(ogp))} (Einspeisung → zählt als Solar)` : W(ogp));
       }
-      html += this._row('Zuletzt voll geladen', dateDE(d.lastFull) || 'noch nicht erfasst');
+      if (!inv) html += this._row('Zuletzt voll geladen', dateDE(d.lastFull) || 'noch nicht erfasst');
 
       // ---- Steuerung: Schalter + manuelles Laden (wie im Vorbild-Dashboard) ----
+      // Bei Geraeten ohne Akku (reiner WR) entfaellt die Akku-Steuerung komplett.
+      if (!inv) {
       const da = d.dischargeAllowed !== false;
       const rv = d.reverse !== false;
       const lim = Number(d.inputLimit) || 0;
@@ -1223,6 +1228,7 @@ class ZoFlow extends HTMLElement {
         try { const sv = Number(localStorage.getItem('zoManualW_' + d.id)); if (sv >= 50) defW = Math.min(Math.round(d.maxInputPower), sv); } catch (e) { /* egal */ }
         html += `<div class="ctl-row"><input class="ctl-w" type="number" min="50" max="${Math.round(d.maxInputPower)}" step="50" value="${defW}" inputmode="numeric" aria-label="Ladeleistung in Watt"><button class="ctl-b act" data-act="ctl-manual-start" data-i="${i}">▶ Manuelles Laden starten</button></div>`;
         html += `<div class="ctl-hint">Schaltet Entladen und Netzladen aus und lädt mit der gewählten Leistung aus dem Netz; die Regelung pausiert für dieses Gerät. Zeitplan-Fenster (gesperrt/Laden) überstimmen die Schalter.</div>`;
+      }
       }
       html += '<div class="ctl-msg" hidden></div>';
 
