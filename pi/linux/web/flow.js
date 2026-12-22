@@ -204,6 +204,15 @@ function escHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Reiner WR ohne Akku (z. B. Hyper über Cloud-MQTT): kein SOC, keine Kapazität.
+// Sein Solar-Eingang läuft über das Gerät ins Haus (Solar→WR→Haus), nicht direkt Solar→Haus.
+function flowIsInv(d) {
+  return (d.soc === null || d.soc === undefined) && !(Number(d.capacityKwh) > 0);
+}
+function flowInvSolar(d) {
+  return (Number(d.solarPower) || 0) + Math.max(0, -(Number(d.gridOffPower) || 0));
+}
+
 class ZoFlow extends HTMLElement {
   constructor() {
     super();
@@ -247,7 +256,8 @@ class ZoFlow extends HTMLElement {
         <div class="avail"><span>verfügbar</span><b class="avail-kwh">—</b></div>
       </div>`).join('');
 
-    const links = ['pv', 'grid', ...devices.map((_, i) => 'bat' + i)];
+    const links = ['pv', 'grid', ...devices.map((_, i) => 'bat' + i),
+      ...devices.map((_, i) => (flowIsInv(devices[i]) ? 'p2b' + i : null)).filter(Boolean)];
 
     this.shadowRoot.innerHTML = `
       <style>${FLOW_CSS}</style>
@@ -405,7 +415,8 @@ class ZoFlow extends HTMLElement {
     const chg = Number(st.totals?.charge) || 0;
     const imp = Math.max(0, grid);
     const exp = Math.max(0, -grid);
-    const home = Math.max(0, pv + imp + dis - exp - chg);
+    const invSolarSum = (st.devices || []).reduce((a, d) => a + (flowIsInv(d) ? flowInvSolar(d) : 0), 0);
+    const home = Math.max(0, (pv - invSolarSum) + imp + dis - exp - chg);
     const t = st.today || null;
 
     const clk = this._$('.clock');
@@ -485,7 +496,7 @@ class ZoFlow extends HTMLElement {
       const discharging = p > 20;
       node.classList.toggle('on', d.available && (charging || discharging));
       node.classList.toggle('charging', charging);
-      node.style.setProperty('--c', charging ? 'var(--chg)' : discharging ? 'var(--dis)' : 'var(--bat)');
+      node.style.setProperty('--c', charging ? 'var(--chg)' : discharging ? (flowIsInv(d) ? 'var(--home)' : 'var(--dis)') : 'var(--bat)');
       if (d.available) this._setNum(`.node.bat[data-k="bat${i}"]`, Math.abs(p));
       else {
         const selB = `.node.bat[data-k="bat${i}"]`;
@@ -493,7 +504,7 @@ class ZoFlow extends HTMLElement {
         const n = node.querySelector('.num'); if (n) n.textContent = '–';
         const u = node.querySelector('.unit'); if (u) u.textContent = '';
       }
-      node.querySelector('.tag').textContent = !d.available ? 'Offline' : charging ? 'Ladung' : discharging ? 'Entladung' : 'Inaktiv';
+      node.querySelector('.tag').textContent = !d.available ? 'Offline' : charging ? 'Ladung' : discharging ? (flowIsInv(d) ? 'Hausabgabe' : 'Entladung') : 'Inaktiv';
       const fill = node.querySelector('.soc-fill');
       if (fill) fill.style.width = Math.max(0, Math.min(100, d.soc || 0)) + '%';
       const lowEl = node.querySelector('.soc-low');
@@ -602,7 +613,7 @@ class ZoFlow extends HTMLElement {
     for (const g of this._$$('g.link')) {
       const k = g.dataset.l;
       let on = false, rev = false, color = 'var(--pv)', power = 0;
-      if (k === 'pv') { on = pv > 20; power = pv; color = 'var(--pv)'; }
+      if (k === 'pv') { const pvDirect = pv - invSolarSum; on = pvDirect > 20; power = pvDirect; color = 'var(--pv)'; }
       else if (k === 'grid') { on = Math.abs(grid) > 20; power = Math.abs(grid); rev = grid < 0; color = grid >= 0 ? 'var(--imp)' : 'var(--exp)'; }
       else if (k.startsWith('bat')) {
         const i = Number(k.slice(3));
@@ -618,8 +629,16 @@ class ZoFlow extends HTMLElement {
           else if (grid > 0) color = 'var(--imp)';
           else color = 'var(--chg)';
         } else {
-          color = 'var(--dis)';
+          color = flowIsInv(d) ? 'var(--home)' : 'var(--dis)';
         }
+      } else if (k.startsWith('p2b')) {
+        // Solar→WR (reiner Wechselrichter ohne Akku)
+        const i = Number(k.slice(3));
+        const d = (st.devices || [])[i] || {};
+        const p = flowInvSolar(d);
+        on = p > 20;
+        power = p;
+        color = 'var(--pv)';
       }
       g.classList.toggle('on', on);
       g.classList.toggle('rev', on && rev);
@@ -944,6 +963,26 @@ class ZoFlow extends HTMLElement {
 
     for (const g of this._$$('g.link')) {
       const k = g.dataset.l;
+      if (k.startsWith('p2b')) {
+        const src = this._$('.node.pv');
+        const tgt = this._$(`.node.bat[data-k="bat${k.slice(3)}"]`);
+        if (src && tgt) {
+          const s = src.getBoundingClientRect(), t = tgt.getBoundingClientRect();
+          const scx = s.left + s.width / 2 - sr.left, scy = s.top + s.height / 2 - sr.top;
+          const tcx = t.left + t.width / 2 - sr.left, tcy = t.top + t.height / 2 - sr.top;
+          const dx = tcx - scx, dy = tcy - scy;
+          const len = Math.hypot(dx, dy) || 1;
+          const ux = dx / len, uy = dy / len;
+          const rs = Math.min(s.width, s.height) / 2 * 0.95;
+          const rt = Math.min(t.width, t.height) / 2 * 0.95;
+          const ax = scx + ux * rs, ay = scy + uy * rs;
+          const bx = tcx - ux * rt, by = tcy - uy * rt;
+          const mx = (ax + bx) / 2 - uy * 18, my = (ay + by) / 2 + ux * 18;
+          const dpath = `M${ax.toFixed(1)},${ay.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${bx.toFixed(1)},${by.toFixed(1)}`;
+          for (const p of g.querySelectorAll('path')) p.setAttribute('d', dpath);
+        }
+        continue;
+      }
       const el = this._$(`.node[data-k="${k}"]`);
       if (!el) continue;
       const r = el.getBoundingClientRect();
@@ -1070,7 +1109,8 @@ class ZoFlow extends HTMLElement {
     const chg = Number(st.totals?.charge) || 0;
     const imp = Math.max(0, grid);
     const exp = Math.max(0, -grid);
-    const home = Math.max(0, pv + imp + dis - exp - chg);
+    const invSolarSum = devices.reduce((a, d) => a + (flowIsInv(d) ? flowInvSolar(d) : 0), 0);
+    const home = Math.max(0, (pv - invSolarSum) + imp + dis - exp - chg);
     const t = st.today || null;
     const fc = st.forecast || null;
     const W = (v) => (v === null || v === undefined ? '—' : Math.round(v) + ' W');
@@ -1147,7 +1187,7 @@ class ZoFlow extends HTMLElement {
       const d = devices[i];
       if (!d) { dlg.close(); return; }
       title.textContent = d.label;
-      const p = Number(d.acPower ?? d.zenPower) || 0;
+      const p = flowIsInv(d) ? (Number(d.outputHomePower) || 0) : (Number(d.acPower ?? d.zenPower) || 0);
       const powerTxt = !d.available ? 'offline' : p > 20 ? Math.round(p) + ' W — entlädt' : p < -20 ? Math.abs(Math.round(p)) + ' W — lädt' : 'keine Leistung';
       html += this._row('Ladestand', d.available ? d.soc + ' %' : 'offline');
       {
