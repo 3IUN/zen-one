@@ -61,15 +61,19 @@
   .clist label { display:flex; gap:8px; align-items:center; color:var(--fg); }
   footer.nav { position:sticky; bottom:0; background:linear-gradient(transparent, var(--bg) 40%); padding:14px 0 4px; display:flex; gap:8px; justify-content:space-between; }
 
-  details.sec-det > summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; user-select:none; }
+  details.sec-det { background:var(--card); border:1px solid var(--line); border-radius:14px; margin:0 0 14px; overflow:hidden; }
+  details.sec-det > summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; user-select:none; padding:14px 18px; transition:background .15s ease; }
+  details.sec-det > summary:hover { background:var(--card2); }
   details.sec-det > summary::-webkit-details-marker { display:none; }
   details.sec-det > summary h2 { margin:0; font-size:16px; display:flex; align-items:baseline; flex-wrap:wrap; }
   details.sec-det > summary h2 .sub { margin-left:6px; }
   h2 .ico { display:inline-flex; width:19px; height:19px; margin-right:9px; color:var(--acc); filter:drop-shadow(0 0 6px rgba(88,166,255,.45)); }
   h2 .ico svg { width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-  details.sec-det > summary:after { content:'▾'; margin-left:auto; color:var(--mut); transition:transform .15s; }
+  details.sec-det > summary:after { content:'▾'; margin-left:auto; flex:0 0 auto; width:26px; height:26px; border-radius:50%; background:var(--card2); border:1px solid var(--line); display:inline-flex; align-items:center; justify-content:center; font-size:12px; color:var(--mut); transition:transform .2s ease, background .15s ease, color .15s ease; }
+  details.sec-det > summary:hover:after { color:var(--fg); }
   details.sec-det:not([open]) > summary:after { transform:rotate(-90deg); }
-  details.sec-det[open] > summary { margin-bottom:10px; }
+  details.sec-det[open] > summary { border-bottom:1px solid var(--line); }
+  details.sec-det .sec-body { padding:6px 18px 16px; }
   .tlbar { position:relative; height:30px; border-radius:8px; background:#0b0f14; border:1px solid var(--line); overflow:hidden; }
   .tlseg { position:absolute; top:0; bottom:0; border-right:1px solid rgba(0,0,0,.4); }
   .tlseg.m-zero { background:#34d399; } .tlseg.m-fixed { background:#f6c453; } .tlseg.m-charge { background:#60a5fa; } .tlseg.m-locked { background:#4b5563; }
@@ -992,9 +996,12 @@ function makeCollapsible(){
     const sum = document.createElement('summary');
     sum.appendChild(h2.cloneNode(true));
     h2.remove();
+    const body = document.createElement('div');
+    body.className = 'sec-body';
     const kids = [...sec.childNodes];
     det.appendChild(sum);
-    for (const k of kids) { if (k !== h2 && !(k.nodeType === 1 && k.matches('details.sec-det'))) det.appendChild(k); }
+    for (const k of kids) { if (k !== h2 && !(k.nodeType === 1 && k.matches('details.sec-det'))) body.appendChild(k); }
+    det.appendChild(body);
     sec.appendChild(det);
   });
 }
