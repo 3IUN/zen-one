@@ -478,7 +478,8 @@ class ZoFlow extends HTMLElement {
       const node = this._$(`.node.bat[data-k="bat${i}"]`);
       if (!node) return;
       const chgP = Number(d.outputPackPower) || 0;
-      const disP = Number(d.outputHomePower) || 0;
+      // Akku-Entladen: packInputPower (Fallback outputHomePower, falls älteres Gerät kein packInputPower liefert)
+      const disP = Number(d.packInputPower ?? d.outputHomePower) || 0;
       const p = disP - chgP;
       const charging = p < -20;
       const discharging = p > 20;
@@ -1146,7 +1147,7 @@ class ZoFlow extends HTMLElement {
       const d = devices[i];
       if (!d) { dlg.close(); return; }
       title.textContent = d.label;
-      const p = Number(d.zenPower) || 0;
+      const p = Number(d.acPower ?? d.zenPower) || 0;
       const powerTxt = !d.available ? 'offline' : p > 20 ? Math.round(p) + ' W — entlädt' : p < -20 ? Math.abs(Math.round(p)) + ' W — lädt' : 'keine Leistung';
       html += this._row('Ladestand', d.available ? d.soc + ' %' : 'offline');
       {
@@ -1155,6 +1156,9 @@ class ZoFlow extends HTMLElement {
         html += this._row('WLAN-Signal', rs === null ? '—' : Math.round(rs) + ' dBm (' + q + ')');
       }
       html += this._row('Leistung', powerTxt);
+      if (d.outputHomePower !== null && d.outputHomePower !== undefined) {
+        html += this._row('Hausabgabe (Gerät gemeldet)', W(d.outputHomePower));
+      }
       if (d.calibActive) html += '<div class="det-warn">🔧 Kalibrierung läuft — lädt mit bis zu ' + Math.round(d.maxInputPower || 2400) + ' W auf 100 %. Die Regelung pausiert für dieses Gerät so lange.</div>';
       html += this._row('Vorgabe der Regelung', W(d.target));
       html += this._row('Solar-Eingang', d.solarPower === null || d.solarPower === undefined ? '—' : W(d.solarPower));

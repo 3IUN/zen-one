@@ -859,7 +859,7 @@ static void buildSnapshot() {
       avail++;
       socSum += lv.soc;
       pv += lv.solarPower + (lv.gridOffPower < 0 ? -lv.gridOffPower : 0);
-      dis += lv.outputHomePower;
+      dis += lv.packInputPower;   // Akku-Entladen (zenSDK: Battery discharge power)
       chg += lv.outputPackPower;
     }
     JsonObject o = outDevs.add<JsonObject>();
@@ -878,6 +878,7 @@ static void buildSnapshot() {
     if (lv.smartMode >= 0) o["smartMode"] = lv.smartMode; else o["smartMode"] = nullptr;
     o["gridReverse"] = lv.gridReverse;
     o["solarPower"] = lv.solarPower;
+    o["acPower"] = lv.solarPower + lv.packInputPower - lv.outputPackPower - lv.gridOffPower;   // Energiebilanz (Surfer 8.0.3)
     o["outputHomePower"] = lv.outputHomePower;
     o["gridInputPower"] = lv.gridInputPower;
     o["outputPackPower"] = lv.outputPackPower;

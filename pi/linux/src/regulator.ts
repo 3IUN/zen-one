@@ -134,6 +134,8 @@ export interface Snapshot {
     smartMode: number | null;
     gridReverse: number | null;
     solarPower: number | null;
+    /** Leistung am AC-Anschluss aus der Energiebilanz (+ ins Haus, − vom Netz) */
+    acPower: number | null;
     outputHomePower: number | null;
     gridInputPower: number | null;
     outputPackPower: number | null;
@@ -171,6 +173,25 @@ function devicePv(d: DeviceState): number {
   const own = d.solarPower ?? 0;
   const off = d.gridOffPower ?? 0;
   return own + Math.max(0, -off);
+}
+
+/** Akku-Entladen eines Geräts: packInputPower (zenSDK: „Battery discharge power“), Fallback outputHomePower. */
+function deviceDischarge(d: DeviceState): number {
+  return d.packInputPower ?? d.outputHomePower ?? 0;
+}
+
+/**
+ * Leistung am AC-Anschluss aus der Energiebilanz (+ = ins Haus, − = vom Netz):
+ * PV + aus dem Akku − in den Akku − Offgrid. So wie in der Referenz seit v8.0.3:
+ * outputHomePower kann in der Firmware hängen bleiben (Issue #186) und zählt
+ * deshalb nicht mehr mit; Fallback ohne Akkuwerte: outputHomePower − gridInputPower.
+ */
+function deviceAcPower(d: DeviceState): number | null {
+  if (d.packInputPower !== null && d.outputPackPower !== null) {
+    return Math.round((d.solarPower ?? 0) + d.packInputPower - d.outputPackPower - (d.gridOffPower ?? 0));
+  }
+  if (d.outputHomePower !== null) return Math.round(d.outputHomePower - (d.gridInputPower ?? 0));
+  return null;
 }
 
 function dateStr(d: Date): string {
@@ -1242,16 +1263,17 @@ export class Regulator {
     const st = this.st;
     const avail = st.devices.filter((d) => d.available);
     const pv = avail.reduce((a, d) => a + devicePv(d), 0);
-    // Lade-/Entladeleistung aus den Gerätefeldern: outputPackPower = Laden (auch aus Solar, unabhängig von acMode),
-    // outputHomePower = Entladen ans Haus
-    const dis = avail.reduce((a, d) => a + (d.outputHomePower ?? 0), 0);
+    // Lade-/Entladeleistung aus den Gerätefeldern (zenSDK): outputPackPower = Laden,
+    // packInputPower = Entladen aus dem Akku. Hausverbrauch aus der Energiebilanz
+    // (PV + Netz + Akku-Entladen − Akku-Laden − Export); so wie die Referenz seit v8.0.3.
+    const dis = avail.reduce((a, d) => a + deviceDischarge(d), 0);
     const chg = avail.reduce((a, d) => a + (d.outputPackPower ?? 0), 0);
     const grid = st.gridOnline ? st.gridPower : 0;
     const imp = Math.max(0, grid);
     const exp = Math.max(0, -grid);
     const home = Math.max(0, pv + imp + dis - exp - chg);
     const soc = avail.length ? avail.reduce((a, d) => a + d.soc, 0) / avail.length : null;
-    const devDis = st.devices.map((d) => (d.available ? Math.round(d.outputHomePower ?? 0) : 0));
+    const devDis = st.devices.map((d) => (d.available ? Math.round(deviceDischarge(d)) : 0));
     const devChg = st.devices.map((d) => (d.available ? Math.round(d.outputPackPower ?? 0) : 0));
     this.stats.add({
       ts: Math.floor(Date.now() / 1000),
@@ -1758,6 +1780,7 @@ export class Regulator {
         smartMode: ds.smartMode,
         gridReverse: ds.gridReverse,
         solarPower: ds.solarPower,
+        acPower: deviceAcPower(ds),
         outputHomePower: ds.outputHomePower,
         gridInputPower: ds.gridInputPower,
         outputPackPower: ds.outputPackPower,
@@ -1818,7 +1841,7 @@ export class Regulator {
       })(),
       totals: {
         pv: Math.round(avail.reduce((a, d) => a + devicePv(d), 0)),
-        discharge: Math.round(avail.reduce((a, d) => a + (d.outputHomePower ?? 0), 0)),
+        discharge: Math.round(avail.reduce((a, d) => a + deviceDischarge(d), 0)),
         charge: Math.round(avail.reduce((a, d) => a + (d.outputPackPower ?? 0), 0)),
         socAvg,
         available: avail.length,

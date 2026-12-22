@@ -34,6 +34,8 @@ Im Repo liegen zwei Editionen:
 - Deko am Logo: Weihnachtsmütze (20.11.–30.12.), Feuerwerk (31.12./1.1.), Hasenohren + Ei (Ostern)
 - Fußzeile: Bezug, Einspeisung, Batterie geladen/entladen, Haus heute
 
+**Hausverbrauch / Geräteleistung** werden aus der Energiebilanz gerechnet: `PV + Akku-Entladen − Akku-Laden − Offgrid` (Akku-Entladen = `packInputPower`, Laden = `outputPackPower`). Das gemeldete `outputHomePower` kann in der Firmware hängen bleiben und zählt nur noch als Anzeige „Hausabgabe (Gerät gemeldet)“.
+
 **Detailfenster (Kachel antippen)**
 - **Solar**: Erzeugung jetzt, Solar heute, Prognose heute/morgen, Wetter, Eingang je Gerät, Tages-Chart
 - **Netz**: Leistung, Bezug/Einspeisung heute, Sollwert, Chart
