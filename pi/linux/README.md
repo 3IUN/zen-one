@@ -19,6 +19,8 @@ node src/main.ts
 # → http://localhost:8080/     (Mini-Dashboard, /api/state, /api/log, /api/events)
 ```
 
+Die Oberfläche ist im eigenen Netzwerk auch von **anderen Geräten** (Handy, Tablet, PC, Echo Show) per Browser erreichbar – einfach die IP des Rechners verwenden, z. B. `http://192.168.0.233:8080/` (kein Login nötig).
+
 Beim ersten Start entsteht `data/config.json` mit Defaults (dryRun ist **an**). Geräte eintragen:
 `config.example.json` als Vorlage nach `data/config.json` kopieren und IPs/Labels setzen.
 

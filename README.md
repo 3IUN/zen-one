@@ -28,6 +28,8 @@ Im Repo liegen zwei Editionen:
 
 ## Die Oberfläche
 
+Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** ausgeliefert und lässt sich von **jedem Gerät im eigenen Netzwerk per Browser öffnen** – Handy, Tablet, PC oder Echo Show/Kiosk. Einfach die Adresse `http://<IP-des-Pi>:8080/` im Browser eingeben (Pi: standardmäßig Port 8080, ESP: eigene IP). Ein Login ist standardmäßig nicht nötig.
+
 ### Dashboard (Energiefluss) — `/`
 
 **Energiefluss-Karte**
