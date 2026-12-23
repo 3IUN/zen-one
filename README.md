@@ -103,5 +103,3 @@ LICENSE          MIT
 ## Lizenz
 
 MIT — siehe [LICENSE](LICENSE).
-
-_Release 0.4.0: Dashboard- und Konfigurator-Doku, gleiche Oberfläche auf Pi und ESP (Web-UI in der Firmware eingebettet, OTA aktualisiert sie mit), Vollladung in den Kacheln, Wetter-Toggle per Tipp auf die Temperatur, Silvester-Feuerwerk, responsive Hub, größere Klickflächen, Update nur über Releases, Retry für Benachrichtigungen._
