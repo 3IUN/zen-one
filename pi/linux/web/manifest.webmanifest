@@ -4,7 +4,7 @@
   "description": "ZEN ONE — dein Strom, dein Regler. Zendure-/SolarFlow-Laderegler, Dashboard und Konfigurator.",
   "start_url": "/",
   "scope": "/",
-  "display": "standalone",
+  "display": "fullscreen",
   "orientation": "any",
   "background_color": "#0e1116",
   "theme_color": "#0e1116",
