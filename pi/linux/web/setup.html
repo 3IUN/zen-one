@@ -420,6 +420,7 @@
       <button class="sec" onclick="exportConfig()">Export</button>
       <label class="chk" style="margin:0"><input type="file" id="importFile" accept="application/json" style="display:none" onchange="importConfig(event)"><button class="sec" onclick="document.getElementById('importFile').click()">Import</button></label>
       <button class="sec" onclick="restartApp()">Neustart</button>
+      <button class="sec" id="pwaInstallBtn" onclick="pwaInstall()" style="display:none">📱 Als App installieren</button>
       <button id="btnSave" onclick="save()">Speichern</button>
     </div>
   </footer>
@@ -1376,6 +1377,27 @@ async function save(){
     toast('Fehler: ' + e.message, 'err');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Speichern'; btn.classList.remove('done'); }
+  }
+}
+
+// ---- PWA: „Als App installieren“ ---------------------------------------------
+let zPwaPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  zPwaPrompt = e;
+  const b = document.getElementById('pwaInstallBtn');
+  if (b) { b.style.display = ''; b.title = 'ZEN ONE mit Icon + Vollbild auf dem Startbildschirm ablegen'; }
+});
+// Install schon erfolgt / App läuft standalone -> Button ausblenden
+if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
+  window.addEventListener('DOMContentLoaded', () => { const b = document.getElementById('pwaInstallBtn'); if (b) b.style.display = 'none'; });
+}
+function pwaInstall(){
+  if (zPwaPrompt) {
+    zPwaPrompt.prompt();
+    zPwaPrompt.userChoice.then(() => { zPwaPrompt = null; const b = document.getElementById('pwaInstallBtn'); if (b) b.style.display = 'none'; });
+  } else {
+    alert('Installation ist in diesem Browser gerade nicht verfügbar.\nTipp: Öffne das Dashboard und wähle im Browser-Menü (⋮) → „Zum Startbildschirm hinzufügen“ / „App installieren“.');
   }
 }
 
