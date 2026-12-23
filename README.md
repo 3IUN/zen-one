@@ -30,6 +30,8 @@ Im Repo liegen zwei Editionen:
 
 Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** ausgeliefert und lässt sich von **jedem Gerät im eigenen Netzwerk per Browser öffnen** – Handy, Tablet, PC oder Echo Show/Kiosk. Einfach die Adresse `http://<IP-des-Pi>:8080/` im Browser eingeben (Pi: standardmäßig Port 8080, ESP: eigene IP). Ein Login ist standardmäßig nicht nötig.
 
+**Als App installieren (PWA):** ZEN ONE ist eine installierbare Progressive Web App. Auf **Android** (Chrome): Browser-Menü **⋮ → „Zum Startbildschirm hinzufügen“ / „App installieren“** – öffnet dann **kiosk-artig im Vollbild** (`display: fullscreen`, ohne Browser-Leiste) mit eigenem Icon. Auf **Windows** (Edge): **„… → Apps → Diese Website als App installieren“**. Im Konfigurator gibt es dazu den Button **„📱 Als App installieren“** (erscheint, sobald der Browser die Installation anbietet; eine HTTPS-Verbindung ist nötig – z. B. über Tailscale).
+
 ### Dashboard (Energiefluss) — `/`
 
 **Energiefluss-Karte**
@@ -39,7 +41,7 @@ Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** a
 - Kopfzeile: Uhr, Temperatur (**Tippen: Wetteranimation an/aus**), **ZEN ONE** (**Tippen: Bereiche unten ein-/ausklappen**), Version/Build, **Update** (nur wenn ein neues Release da ist), **⛶** (Kiosk/Vollbild + Wachhalter), **K** (Konfigurator)
 - Hintergrund: Himmel nach Tageszeit (Sonne/Mond), Wetteranimation nach Open-Meteo (Wolken, Nebel, Regen/Schnee, Gewitter)
 - Deko am Logo: Weihnachtsmütze (20.11.–30.12.), Feuerwerk (31.12./1.1.), Hasenohren + Ei (Ostern)
-- Fußzeile: Bezug, Einspeisung, Batterie geladen/entladen, Haus heute
+- Fußzeile: **Solar heute**, Bezug, Einspeisung, Batterie geladen/entladen, Haus heute
 
 **Hausverbrauch / Geräteleistung** werden aus der Energiebilanz gerechnet: `PV + Akku-Entladen − Akku-Laden − Offgrid` (Akku-Entladen = `packInputPower`, Laden = `outputPackPower`). Das gemeldete `outputHomePower` kann in der Firmware hängen bleiben und zählt nur noch als Anzeige „Hausabgabe (Gerät gemeldet)“.
 
@@ -51,18 +53,19 @@ Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** a
 
 **Bereiche unter dem Fluss**
 - **Statistik 24 h**, **Energie je Tag** (5 Tage sichtbar, aufklappbar), Chart-Tabs (Energie, Leistung, Solar/Batterie/Netz, Typischer Tagesverlauf, Regelgüte, Stellbefehle, Störungen, Zyklusdauer)
-- **Bericht** mit Kalender (von–bis), Tages-Tabelle, **Log** mit Download
+- **Bericht** mit Kalender (von–bis), Tages-Tabelle, **Log** mit Download; **Erweiterte Verläufe**: Sollwert + Netzsaldo im Zeitverlauf und **Ladestand je Akku** (eigene Linie + Legende); **Download (CSV/PDF)** enthält die All-Inkl-Werte (SOC je Gerät, Stellbefehle je Gerät, Störungen einzeln)
 
 ### Konfigurator — `/setup.html`
 
 - **Netzmessung**: Shelly 3EM (IP, EM-ID) oder HTTP-JSON-Zähler (URL, Feld, invertiert)
-- **Geräte**: HTTP/MQTT, IP bzw. Prodkey/DeviceId, Label, minSoc/maxSoc, maxOutput/maxInputPower, Kapazität, Off-Grid-Modus, „Laden erlauben“ / „Entladen erlauben“, Test-Buttons, Netzwerkscan
+- **Geräte**: HTTP/MQTT, IP bzw. Prodkey/DeviceId, Label, minSoc/maxSoc, maxOutput/maxInputPower, Kapazität, Off-Grid-Modus, „Laden erlauben“ / „Entladen erlauben“, Test-Buttons; **Netzwerkscan** liest minSoc/maxSoc, echte Leistung und Kapazität direkt vom Gerät
 - **MQTT**: Broker (Host, Port, Benutzer, Passwort, User-ID), optional lokaler Broker auf dem ESP
-- **Benachrichtigungen**: Signal/WhatsApp (CallMeBot) oder Webhook
-- **Regelung**: Intervall, Sollwert, Hysterese, Dämpfung, Sprungfaktor, **Schnellpfad auch bei steigender Last** (`jumpBothWays`), Verteilungs-Schwellen (Entladen/Laden), Haltezeit, SOC-Ausgleich, Start/Stop-Leistungen, Richtungs-Cooldown, gridReverse-Modus, Lade-/Entlade-Reset-Marge, Fix-Entladung
+- **Benachrichtigungen**: Signal/WhatsApp (CallMeBot) oder Webhook; **Watchdog & Tagesübersicht** als eigener Block darin (Hauptschalter „Watchdog aktiv“ + je Ereignis wählbar: offline / voll / Pack / Temperatur (zu heiß & zu kalt) / Heizung / Kalibrierung / Morgen-/Abendbericht)
+- **Regelung**: gruppiert (Grundparameter / Entladen / Laden / Balance & Richtung) mit Erklär-Tooltip je Wert; Intervall, Sollwert, Hysterese, Dämpfung, Sprungfaktor, **Schnellpfad auch bei steigender Last** (`jumpBothWays`), Verteilungs-Schwellen, Haltezeit, SOC-Ausgleich, Start/Stop-Leistungen, Richtungs-Cooldown, gridReverse-Modus, Lade-/Entlade-Reset-Marge, Fix-Entladung
+- **Netz-Sollwert-Schieberegler** im Netz-Popup (−500…+500 W, 10er bis ±100, 50er bis ±500, Übernahme nach 5 s)
 - **Standort** (lat/lon für Sonnenzeiten, Prognose, Kälte-Weckruf)
 - **Zeitplan**: Fenster (Tage, von–bis inkl. Sonnenauf-/-untergang + Versatz), Modi zero/fixed/charge/locked, Außen-Modus, Ausschluss, minSoc-Reserve
-- **Watchdog & Tagesübersicht**: Intervall, Offline-Alarm, voll/entladeReset, Pack-Spannungen, Temperaturen, Tagesübersicht (Uhrzeit), Abendbericht
+- **Watchdog & Tagesübersicht**: Intervall, Offline-Alarm, voll/entladeReset, Pack-Spannungen, Temperaturen (auch **Kälte-Warnung**), Tagesübersicht (Uhrzeit), Abendbericht
 - **Kalibrierung** (tägliche Vollladung) und **Kälte-Weckruf**
 - **PV-Prognose**: Forecast.Solar / Solcast / aus, Neigung, Azimut, kWp, Intervall
 - **Speichern** übernimmt nur Änderungen (Laufzeit-Zustand bleibt erhalten), dazu Export/Import/Neustart

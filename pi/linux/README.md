@@ -21,6 +21,8 @@ node src/main.ts
 
 Die Oberfläche ist im eigenen Netzwerk auch von **anderen Geräten** (Handy, Tablet, PC, Echo Show) per Browser erreichbar – einfach die IP des Rechners verwenden, z. B. `http://192.168.0.233:8080/` (kein Login nötig).
 
+**Als App installieren (PWA):** ZEN ONE ist eine installierbare Progressive Web App. Auf **Android** im Chrome-Menü **„Zum Startbildschirm hinzufügen“ / „App installieren“** → öffnet **kiosk-artig im Vollbild** (`display: fullscreen`, ohne Browser-Leiste). Auf **Windows** in Edge: **„… → Apps → Diese Website als App installieren“**. Die Installation setzt **HTTPS** voraus – z. B. über Tailscale (`tailscale serve --https=<port> http://127.0.0.1:8080`); alternativ gilt für den Android-Vollbildmodus `https://<tailscale-hostname>:<port>/`. Im Konfigurator gibt's den Button **„📱 Als App installieren“**.
+
 Beim ersten Start entsteht `data/config.json` mit Defaults (dryRun ist **an**). Geräte eintragen:
 `config.example.json` als Vorlage nach `data/config.json` kopieren und IPs/Labels setzen.
 
