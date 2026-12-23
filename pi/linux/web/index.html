@@ -62,6 +62,10 @@
   #belowFlow.hidden { display:none; }
   /* Fokus-Modus (unterer Teil ausgeblendet): Flow füllt den ganzen Bildschirm (Echo Show & Co.) */
   body.focus { overflow:hidden; height:100vh; }
+  /* Scrollleisten ausblenden (Kiosk/PWA-Vollbild) – Scrollen bleibt möglich */
+  ::-webkit-scrollbar { width:0; height:0; }
+  html { scrollbar-width:none; -ms-overflow-style:none; }
+  ::-webkit-scrollbar-thumb { background:transparent; }
   body.focus .wrap { max-width:none; height:100vh; padding:8px 12px; display:flex; flex-direction:column; }
   body.focus header { flex:none; margin-bottom:4px; }
   body.focus .badges { flex:none; margin:4px 0 8px; }
