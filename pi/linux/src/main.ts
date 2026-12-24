@@ -87,14 +87,20 @@ server.on("listening", () => {
     process.execPath.toLowerCase().endsWith(".exe") &&
     process.env.ZENDURE_NO_BROWSER !== "1"
   ) {
+    // `explorer.exe` ist auf Windows der robusteste Weg, den Standardbrowser zu öffnen:
+    // kein cmd-Fenster, kein `start`-Shell-Verhalten, das flaky sein kann.
+    const url = `http://localhost:${port}/`;
     try {
-      spawn(process.env.ComSpec || "cmd.exe", ["/c", `start "" "http://localhost:${port}/"`], {
+      const child = spawn(process.env.SystemRoot + "\\explorer.exe", [url], {
         detached: true,
         stdio: "ignore",
         windowsHide: true,
-      }).unref();
+      });
+      child.unref();
+      console.log(`Browser-Start angestoßen: ${url}`);
     } catch {
       /* Browser-Start fehlgeschlagen – URL steht im Log */
+      console.log(`Browser-Start fehlgeschlagen, öffne manuell: ${url}`);
     }
   }
 });
