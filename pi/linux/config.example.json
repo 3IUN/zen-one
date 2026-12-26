@@ -41,6 +41,6 @@
     "dischargeFixed": 0,
     "directionChangeHoldCycles": 4,
     "standbySmartModeZero": false,
-    "idleSkip": { "enabled": true, "cyclesUnchanged": 4, "maxSkipSeconds": 44 }
+    "idleSkip": { "enabled": true, "cyclesUnchanged": 3, "maxSkipSeconds": 44 }
   }
 }

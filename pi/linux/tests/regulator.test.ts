@@ -248,3 +248,35 @@ test("Off-Grid-Einspeisung (negativer gridOffPower) zählt als Solar", async () 
   assert.equal(reg.getSnapshot().totals.pv, 614);
   assert.equal(reg.getSnapshot().devices[0].gridOffPower, -213);
 });
+
+test("Richtungswechsel-Cooldown: genau directionChangeHoldCycles Standby-Zyklen, dann Entladen (wie Surfer v5.4.0)", async () => {
+  // Regressionstest: markWriteSuccess setzte den Cooldown-Zaehler nach dem Standby-Write zurueck und
+  // verlaengerte jeden Richtungswechsel um einen Zyklus. Im Original zaehlt nur enforceDirectionCooldown.
+  const cfg = makeCfg(false);
+  cfg.regulation.idleSkip.enabled = false;
+  let load = -600;
+  let out = 0, inp = 0, mode = 1;
+  const io: RegulatorIo = {
+    gridCalls: 0,
+    writes: [],
+    async readGrid() { return load - out + inp; },
+    async readDevice() {
+      return report({ acMode: mode, outputHomePower: out, gridInputPower: inp, zenPower: mode === 2 ? out : -inp,
+        packInputPower: out, outputPackPower: inp });
+    },
+    async writeDevice(_ip, _sn, props) {
+      mode = props.acMode; out = props.outputLimit; inp = props.inputLimit;
+      if (mode === 2) inp = 0; else out = 0;
+    },
+  } as MockIo;
+  const reg = new Regulator(prepare(cfg), io);
+  for (let i = 0; i < 15; i++) await reg.cycle();      // laedt stabil
+  assert.ok(inp > 0 && out === 0, "laedt vor dem Wechsel (inp=" + inp + ")");
+  load = 900;                                           // Richtungswechsel: jetzt Netzbezug
+  let firstDischarge = 0;
+  for (let c = 1; c <= 12 && !firstDischarge; c++) {
+    await reg.cycle();
+    if (out > 0) firstDischarge = c;
+  }
+  assert.equal(firstDischarge, 5, "4 Zyklen Standby (Cooldown), Entladen im 5. Zyklus - war: " + firstDischarge);
+});

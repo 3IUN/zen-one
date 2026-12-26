@@ -40,7 +40,7 @@ export const DEFAULT_REGULATION: RegulationConfig = {
   dischargeFixed: 0,
   directionChangeHoldCycles: 4,
   standbySmartModeZero: false,
-  idleSkip: { enabled: true, cyclesUnchanged: 4, maxSkipSeconds: 44 },
+  idleSkip: { enabled: true, cyclesUnchanged: 3, maxSkipSeconds: 44 },
 };
 
 export const DEFAULT_UI: UiConfig = { user: "admin", password: "", auth: true };

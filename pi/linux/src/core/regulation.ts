@@ -654,7 +654,9 @@ export function markWriteSuccess(st: RegulatorState, index: number, plan: Plan):
   ds.acMode = plan.acMode;
   ds.outputLimit = signed;
   ds.smartMode = plan.smartMode;
-  ds.reversalHoldCount = 0;
+  // Der Richtungs-Cooldown-Zaehler wird bewusst NICHT hier zurueckgesetzt: im Original (Surfer v5.4.0)
+  // setzt ihn nur enforceDirectionCooldown zurueck (Standby-Plan oder gleiche Richtung). Ein Reset nach dem
+  // Standby-Write verlaengerte jeden Richtungswechsel um einen Zyklus.
 }
 
 // --------------------------------------------------------------------------
