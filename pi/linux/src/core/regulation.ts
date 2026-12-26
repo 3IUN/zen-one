@@ -98,12 +98,13 @@ function computeDischargeWeights(
   for (let n = 0; n < t; n++) {
     const ds = st.devices[n];
     const dc = cfg.devices[n];
-    if (ds.available) {
+    if (ds.available && ds.soc !== null) {
       if (ds.socLimit === 2 || ds.soc <= dc.minSoc) ds.dischargeLocked = true;
       else if (ds.soc >= dc.minSoc + dischargeResetMarginFor(dc, cfg)) ds.dischargeLocked = false;
     }
     if (
       !ds.available ||
+      ds.soc === null ||   // SoC unbekannt (z. B. Akku-Erkennung läuft noch): weder entladen noch laden
       dc.participates === false ||
       dc.dischargeAllowed === false ||
       ds.socLimit === 2 ||
@@ -139,7 +140,7 @@ function evaluateChargeCapacity(
       active[i] = false;
       continue;
     }
-    if (!ds.available || dc.participates === false || !dc.reverse) {
+    if (!ds.available || ds.soc === null || dc.participates === false || !dc.reverse) {
       weight[i] = 0;
       active[i] = false;
       continue;

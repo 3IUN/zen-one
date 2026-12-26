@@ -280,3 +280,72 @@ test("Richtungswechsel-Cooldown: genau directionChangeHoldCycles Standby-Zyklen,
   }
   assert.equal(firstDischarge, 5, "4 Zyklen Standby (Cooldown), Entladen im 5. Zyklus - war: " + firstDischarge);
 });
+
+test("Gerät ohne Akku (kein electricLevel): bleibt erreichbar, gilt als voll (100 %, socLimit 1) und kann einspeisen", async () => {
+  const cfg = makeCfg(false);
+  cfg.devices[0].battery = false;                       // explizit: reiner Wechselrichter
+  cfg.regulation.idleSkip.enabled = false;
+  let load = 600, out = 0;
+  const io = {
+    gridCalls: 0, writes: [] as any[],
+    async readGrid() { return load - out; },
+    async readDevice() { return report({ soc: null, socLimit: null, acMode: 2, outputHomePower: out, zenPower: out, packNum: null }); },
+    async writeDevice(_ip: string, _sn: string, props: Record<string, number>) { out = props.acMode === 2 ? props.outputLimit : 0; (io.writes as any[]).push(props); },
+  } as MockIo;
+  const reg = new Regulator(prepare(cfg), io);
+  for (let i = 0; i < 8; i++) await reg.cycle();
+  const d = reg.getSnapshot().devices[0];
+  assert.equal(d.available, true, "nicht offline");
+  assert.equal(d.soc, 100);
+  assert.equal(d.socLimit, 1, "voll -> wird nie geladen");
+  assert.ok(out > 300, "speist ein (out=" + out + ")");
+  assert.ok(!(io.writes as any[]).some((w) => "socSet" in w || "minSoc" in w), "keine SoC-Grenzen an ein Gerät ohne Akku schreiben");
+  load = -800;                                          // Überschuss: ein Gerät ohne Akku darf nicht laden
+  for (let i = 0; i < 8; i++) await reg.cycle();
+  assert.equal(out, 0, "kein Laden/Einspeisen bei Überschuss");
+});
+
+test("Automatische Erkennung: ohne je ein electricLevel -> erst nach 150 s als Gerät ohne Akku; vorher weder entladen noch laden", async () => {
+  const cfg = makeCfg(false);
+  cfg.regulation.idleSkip.enabled = false;
+  let out = 0;
+  const io = {
+    gridCalls: 0, writes: [] as any[],
+    async readGrid() { return 500 - out; },
+    async readDevice() { return report({ soc: null, socLimit: null, acMode: 2, outputHomePower: out, zenPower: out, packNum: null }); },
+    async writeDevice(_ip: string, _sn: string, props: Record<string, number>) { out = props.acMode === 2 ? props.outputLimit : 0; },
+  } as MockIo;
+  const realNow = Date.now;
+  let t = realNow();
+  Date.now = () => t;
+  try {
+    const reg = new Regulator(prepare(cfg), io);
+    for (let i = 0; i < 5; i++) { await reg.cycle(); t += 4000; }
+    let d = reg.getSnapshot().devices[0];
+    assert.equal(d.available, true, "während der Erkennung nicht offline");
+    assert.equal(out, 0, "SoC unbekannt -> nicht regeln (kein Entladen, kein Laden)");
+    t += 150000;
+    for (let i = 0; i < 6; i++) { await reg.cycle(); t += 4000; }
+    d = reg.getSnapshot().devices[0];
+    assert.equal(d.soc, 100);
+    assert.ok(out > 300, "nach der Erkennung speist das Gerät ein (out=" + out + ")");
+  } finally { Date.now = realNow; }
+});
+
+test("Akku-Gerät mit kurzem Teil-Report (ohne electricLevel) behält den letzten SoC", async () => {
+  const cfg = makeCfg(false);
+  let partial = false;
+  const io = {
+    gridCalls: 0, writes: [] as any[],
+    async readGrid() { return 0; },
+    async readDevice() { return report({ soc: partial ? null : 55 }); },
+    async writeDevice() {},
+  } as MockIo;
+  const reg = new Regulator(prepare(cfg), io);
+  await reg.cycle();
+  partial = true;
+  for (let i = 0; i < 3; i++) await reg.cycle();
+  const d = reg.getSnapshot().devices[0];
+  assert.equal(d.soc, 55, "SoC bleibt erhalten");
+  assert.equal(d.available, true);
+});

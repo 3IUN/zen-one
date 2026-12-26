@@ -163,6 +163,7 @@ function normalizeDevice(raw: unknown, index: number): DeviceConfig {
     dischargeAllowed: d.dischargeAllowed !== false,
     reverse: d.reverse !== false,
     participates: d.participates !== false,
+    ...(typeof d.battery === "boolean" ? { battery: d.battery } : {}),
     maxInputPower: num(d.maxInputPower, 2400),
     maxOutput: num(d.maxOutput, 2400),
     inputLimit: num(d.inputLimit, 0),

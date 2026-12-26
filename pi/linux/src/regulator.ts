@@ -1437,7 +1437,7 @@ export class Regulator {
     for (let i = 0; i < cfg.devices.length; i++) {
       const dc = cfg.devices[i];
       const ds = st.devices[i];
-      if (!ds.available) continue;
+      if (!ds.available || ds.batteryless) continue;   // ohne Akku gibt es keine SoC-Grenzen zu setzen
       const key = `${Math.round(dc.minSoc)}:${Math.round(dc.maxSoc)}`;
       if (this.socSync.get(i) === key) continue;
       const props = { minSoc: Math.round(dc.minSoc * 10), socSet: Math.round(dc.maxSoc * 10) };
@@ -1807,15 +1807,31 @@ export class Regulator {
         dc.transport === "mqtt" && this.io.readMqtt ? await this.io.readMqtt(dc) : await this.io.readDevice(dc.ip);
       if (cycleId !== this.st.cycleId) return;
       if (r.serial) ds.serial = r.serial;
-      ds.soc = r.soc;
-      if (ds.socLimit !== null && r.socLimit !== ds.socLimit) {
-        const hint = r.socLimit === 1 ? " (Ladesperre)" : r.socLimit === 2 ? " (Entladesperre)" : " (normal)";
-        this.log(`${dc.label}: socLimit ${ds.socLimit}->${r.socLimit}${hint}`);
+      // Geräte ohne Akku (reine Wechselrichter) melden kein electricLevel: nicht als „leer“ werten und nicht offline
+      // schalten. Erkennung: Config battery:false, packNum 0 oder >150 s nie ein electricLevel -> SoC 100 % + „voll“
+      // (socLimit 1: kein Laden, Einspeisen/Durchleitung bleibt möglich). Akku-Geräte behalten bei Teil-Reports den letzten SoC.
+      if (r.soc !== null && r.soc !== undefined) {
+        ds.soc = r.soc; ds.levelSeen = true; ds.noLevelSince = null;
+        if (ds.batteryless) { ds.batteryless = false; this.log(`${dc.label}: electricLevel wieder da - als Akku-Gerät behandelt`); }
+      } else if (!ds.levelSeen && dc.battery !== true) {
+        const nowMs = Date.now();
+        if (!ds.noLevelSince) ds.noLevelSince = nowMs;
+        if (dc.battery === false || r.packNum === 0 || nowMs - ds.noLevelSince >= 150000) {
+          if (!ds.batteryless) { ds.batteryless = true; this.log(`${dc.label}: kein electricLevel - als Gerät ohne Akku (Wechselrichter) behandelt`); }
+          ds.soc = 100;
+        } else {
+          ds.soc = null;   // Erkennung läuft
+        }
+      }
+      const socLimitEff = ds.batteryless && (r.socLimit === null || r.socLimit === undefined) ? 1 : r.socLimit;
+      if (ds.socLimit !== null && socLimitEff !== ds.socLimit) {
+        const hint = socLimitEff === 1 ? " (Ladesperre)" : socLimitEff === 2 ? " (Entladesperre)" : " (normal)";
+        this.log(`${dc.label}: socLimit ${ds.socLimit}->${socLimitEff}${hint}`);
       }
       if (ds.socStatus !== null && r.socStatus !== ds.socStatus) {
         this.log(`${dc.label}: socStatus ${r.socStatus}${r.socStatus === 1 ? " (Kalibrierung, aus Verteilung)" : " (Kalibrierung beendet)"}`);
       }
-      ds.socLimit = r.socLimit;
+      ds.socLimit = socLimitEff;
       ds.socStatus = r.socStatus;
       ds.gridReverse = r.gridReverse;
       ds.zenPower = r.zenPower;

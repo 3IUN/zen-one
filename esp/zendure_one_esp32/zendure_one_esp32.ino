@@ -177,7 +177,10 @@ struct PackLite {
 };
 struct DevLive {
   bool available = false;
-  int soc = 0;
+  int soc = 0;                    // -1 = unbekannt (Akku-Erkennung laeuft)
+  bool levelSeen = false;         // electricLevel wurde mindestens einmal gemeldet (Akku-Geraet)
+  bool batteryless = false;       // dauerhaft ohne electricLevel: reiner Wechselrichter
+  unsigned long noLevelSince = 0;
   int socLimit = -1;
   int rssi = 0;
   int socStatus = -1;
@@ -291,7 +294,7 @@ static bool g_standbySmartModeZero = false;
 static int g_dischargeFixed = 0;
 static int g_intervalCfg = 4500;
 static bool g_idleSkipEnabled = false;
-static int g_idleUnchangedNeed = 4, g_idleSkipSeconds = 44;
+static int g_idleUnchangedNeed = 3, g_idleSkipSeconds = 44;
 static bool g_gridRevDynamic = true;
 static int JUMP_THRESHOLD = 36, CONCENTRATE_HOLD_CYCLES = 27, IDLE_SKIP_CYCLES = 10;
 static const int STANDBY_HOLD_CYCLES = 15;
@@ -341,7 +344,7 @@ static void loadRegConfig() {
   JsonObject is = r["idleSkip"].as<JsonObject>();
   if (is) {
     g_idleSkipEnabled = is["enabled"] | false;
-    g_idleUnchangedNeed = cfgInt(is["cyclesUnchanged"], 4);
+    g_idleUnchangedNeed = cfgInt(is["cyclesUnchanged"], 3);
     g_idleSkipSeconds = cfgInt(is["maxSkipSeconds"], 44);
   }
   const char* grm = r["gridReverseMode"] | "dynamic";
@@ -629,6 +632,27 @@ static int jnum(JsonVariant v, int def = 0) {
   return def;
 }
 
+// Geraete ohne Akku (reine Wechselrichter) melden kein electricLevel: nicht als "leer" werten und nicht offline schalten.
+// Nach 150 s ohne je ein electricLevel (oder packNum 0) gilt das Geraet als "voll" (SoC 100 %, socLimit 1: kein Laden,
+// Einspeisen/Durchleitung bleibt moeglich). Akku-Geraete behalten bei einem Teil-Report ihren letzten SoC.
+static void applyLevelRules(int idx, JsonObject& p) {
+  DevLive& s = g_live[idx];
+  const String label = g_eff[idx].label;
+  if (p["electricLevel"].is<int>() || p["electricLevel"].is<float>()) {
+    s.soc = jnum(p["electricLevel"], 0); s.levelSeen = true; s.noLevelSince = 0; s.batteryless = false;
+    return;
+  }
+  if (s.levelSeen) return;
+  if (!s.noLevelSince) s.noLevelSince = millis();
+  if (jnum(p["packNum"], -1) == 0 || millis() - s.noLevelSince >= 150000UL) {
+    if (!s.batteryless) { s.batteryless = true; logLine(label + ": kein electricLevel - als Geraet ohne Akku (Wechselrichter) behandelt"); }
+    s.soc = 100;
+  } else {
+    s.soc = -1;
+  }
+}
+
+
 static bool jsonPathFloat(JsonVariant root, const String& path, float& out) {
   JsonObject obj = root.as<JsonObject>();
   int start = 0;
@@ -736,8 +760,9 @@ static void readDevices() {
     }
     JsonObject p = doc["properties"].is<JsonObject>() ? doc["properties"].as<JsonObject>() : doc.as<JsonObject>();
     s.serial = doc["sn"] | (p["sn"] | "");
-    s.soc = jnum(p["electricLevel"], 0);
+    applyLevelRules(idx, p);
     s.socLimit = jnum(p["socLimit"], -1);
+    if (s.batteryless && s.socLimit < 0) s.socLimit = 1;
     s.rssi = jnum(p["rssi"], 0);
     s.socStatus = jnum(p["socStatus"], -1);
     s.gridReverse = jnum(p["gridReverse"], -1);
@@ -1642,11 +1667,11 @@ static void computeDischargeWeights(int weight[], bool active[], const bool bypa
   for (int i = 0; i < nDev(); i++) {
     DevLive& st = g_live[i];
     RegDev& c = g_eff[i];
-    if (st.available) {
+    if (st.available && st.soc >= 0) {
       if (st.socLimit == 2 || st.soc <= c.minSoc) st.dischargeLocked = true;
       else if (st.soc >= c.minSoc + dischargeResetMarginFor(i)) st.dischargeLocked = false;
     }
-    if (!st.available || !c.dischargeAllowed || st.socLimit == 2 || st.dischargeLocked ||
+    if (!st.available || st.soc < 0 || !c.dischargeAllowed || st.socLimit == 2 || st.dischargeLocked ||
         st.socStatus == 1 || (bypass && bypass[i])) {
       weight[i] = 0;
       active[i] = false;
@@ -1664,7 +1689,7 @@ static void evaluateChargeCapacity(int weight[], bool active[]) {
     DevLive& st = g_live[i];
     RegDev& c = g_eff[i];
     if (st.socLimit == 1 || st.socStatus == 1) { weight[i] = 0; active[i] = false; continue; }
-    if (!st.available || !c.reverse) { weight[i] = 0; active[i] = false; continue; }
+    if (!st.available || st.soc < 0 || !c.reverse) { weight[i] = 0; active[i] = false; continue; }
     int s = c.maxSoc - st.soc;
     if (s < 0) s = 0;
     weight[i] = s;
@@ -2658,8 +2683,9 @@ static void mqttApplyReport(int idx, JsonDocument& doc) {
   DevLive& s = g_live[idx];
   JsonObject p = doc["properties"].is<JsonObject>() ? doc["properties"].as<JsonObject>() : doc.as<JsonObject>();
   if (!p) return;
-  if (p["electricLevel"].is<int>() || p["electricLevel"].is<float>()) s.soc = jnum(p["electricLevel"], s.soc);
+  applyLevelRules(idx, p);
   if (p["socLimit"].is<int>()) s.socLimit = jnum(p["socLimit"], s.socLimit);
+  if (s.batteryless && s.socLimit < 0) s.socLimit = 1;
   if (p["socStatus"].is<int>()) s.socStatus = jnum(p["socStatus"], s.socStatus);
   if (p["gridReverse"].is<int>()) s.gridReverse = jnum(p["gridReverse"], s.gridReverse);
   if (p["acMode"].is<int>()) s.acMode = jnum(p["acMode"], s.acMode);

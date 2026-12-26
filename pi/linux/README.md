@@ -33,6 +33,9 @@ Beim ersten Start entsteht `data/config.json` mit Defaults (dryRun ist **an**). 
   oder `{ "type": "http_json", "url": "...", "field": "total_power", "invert": false }`
 - `devices[]` — `id`, `label`, `ip`, `minSoc`, `maxSoc`, `maxInputPower`, `maxOutput`,
   `dischargeAllowed`, `reverse`, `inputLimit`, `gridOffMode`
+  Geräte **ohne Akku** (reine Wechselrichter, Report ohne `electricLevel`) bleiben erreichbar: Sie gelten nach ca. 150 s
+  (oder bei `packNum: 0`, bzw. mit `"battery": false`) als „voll“ (SoC 100 %, kein Laden, Einspeisen möglich);
+  `"battery": true` erzwingt ein Akku-Gerät. Akku-Geräte behalten bei einem kurzen Teil-Report ihren letzten SoC.
 - `regulation` — `intervalMs` (Default 4000), `setpoint`, `hysteresis`, `dampingFactor`,
   `discharge`/`charge` (`concentrateBelow`, `spreadAbove`), `dischargeStartupPower`,
   `dischargeStopPower`, `reverseStartupPower`, `reverseStopPower`, `gridReverseMode`,

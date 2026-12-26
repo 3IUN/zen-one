@@ -13,6 +13,8 @@ export interface DeviceConfig {
   /** Gerät nimmt aktiv an der Steuerung teil (Default true). false = nur Anzeige/
    *  Auslesen, weder Laden noch Entladen durch den Regler (Insel-Anlage in der Cloud). */
   participates?: boolean;
+  /** false = Gerät ohne Akku (reiner Wechselrichter), true = Akku erzwingen; fehlt = automatisch erkennen */
+  battery?: boolean;
   maxInputPower: number;
   maxOutput: number;
   inputLimit: number;
@@ -267,6 +269,10 @@ export interface PackInfo {
 export interface DeviceState {
   available: boolean;
   soc: number | null;
+  /** Gerät ohne Akku (kein electricLevel): als „voll“ behandelt, nie geladen */
+  batteryless?: boolean;
+  levelSeen?: boolean;
+  noLevelSince?: number | null;
   socLimit: number | null;
   socStatus: number | null;
   serial: string | null;
@@ -352,6 +358,9 @@ export function emptyDeviceState(): DeviceState {
   return {
     available: false,
     soc: null,
+    batteryless: false,
+    levelSeen: false,
+    noLevelSince: null,
     socLimit: null,
     socStatus: null,
     serial: null,
