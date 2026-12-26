@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // End-to-End-Test der Dashboard-Bedienung: eigene zen-one-Instanz + 2 Fake-Geraete (reagieren auf Writes) + echtes
 // Chromium (headless, per DevTools-Protokoll). Prueft, ob Kacheln UND Popup nach jeder Aktion den neuen Zustand zeigen.
-//   node tools/ui-e2e.mjs            (braucht chromium; Ports 8191, 9201-9204, 9333)
+//   node tools/ui-e2e.mjs            Dashboard (Kacheln, Popup, manuelles Laden/Entladen, Schalter, Regler)
+//   node tools/ui-e2e.mjs setup      Konfigurator (Rundlauf Laden->Formular->Speichern, Felder, Geraete, Zeitplan, Tests)
+//   (braucht chromium; Ports 8191, 9201-9204, 9333)
 import { spawn } from "node:child_process";
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+const SETUP = process.argv[2] === "setup";
 const ROOT = new URL("..", import.meta.url).pathname;
 const APP = 8191, CDP = 9333, CTL = 9204, GRID = 9203;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -50,6 +53,7 @@ base.grid = { type: "http_json", url: `http://127.0.0.1:${GRID}/properties/repor
 base.devices = env.devs.map((d, i) => ({ id: d.id, label: "Geraet " + d.id.toUpperCase(), ip: `127.0.0.1:${d.port}`, minSoc: 10, maxSoc: 100, dischargeAllowed: true, reverse: true,
   participates: true, maxInputPower: d.maxIn, maxOutput: d.maxOut, inputLimit: 0, gridOffMode: 0, capacityKwh: 2 }));
 base.regulation = { ...(base.regulation || {}), intervalMs: 2000 };
+if (SETUP) base.devices[1].battery = false;
 if (base.forecast) base.forecast.enabled = false;
 if (base.schedule) base.schedule.enabled = false;
 fs.writeFileSync(path.join(dataDir, "config.json"), JSON.stringify(base, null, 2));
@@ -199,8 +203,127 @@ async function main() {
   await step("Keine JavaScript-Fehler im Dashboard", async () => { if (pageErrors.length) throw new Error(pageErrors.slice(0, 3).join(" | ")); });
 }
 
+
+// ---------------- Konfigurator ----------------
+const diff = (a, b, p = "", out = []) => {
+  if (a && b && typeof a === "object" && typeof b === "object" && !Array.isArray(a)) { for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) diff(a[k], b[k], p ? p + "." + k : k, out); }
+  else if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) a.forEach((x, i) => diff(x, b[i], p + "[" + i + "]", out));
+  else if (JSON.stringify(a) !== JSON.stringify(b)) out.push(`${p}: gespeichert=${JSON.stringify(a)} -> Formular=${JSON.stringify(b)}`);
+  return out;
+};
+const cfgApi = async () => (await api("/api/config")).config;
+const setv = (id, v) => ev(`(()=>{const e=document.getElementById(${JSON.stringify(id)});if(!e)return false;if(e.type==='checkbox')e.checked=${JSON.stringify(v)};else e.value=${JSON.stringify(String(v))};e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+const saveCfg = async () => { await ev(`save()`); await sleep(600); await waitFor(`!document.getElementById('btnSave').disabled`, 8000, "Speichern fertig"); };
+async function mainSetup() {
+  for (let i = 0; i < 40; i++) { try { if ((await fetch(`http://127.0.0.1:${APP}/api/state`)).ok) break; } catch {} await sleep(250); }
+  await cdpConnect();
+  await send("Page.navigate", { url: `http://127.0.0.1:${APP}/setup.html` });
+  await waitFor(`typeof collectForm==='function' && typeof CFG!=='undefined' && CFG && document.querySelectorAll('#devList .dev').length===2`, 20000, "Konfigurator geladen (2 Geraete)");
+  if (await ev(`MODE==='wizard'`)) { await ev(`MODE='settings';applyMode()`); }
+
+  await step("Rundlauf: Config laden -> Formular -> zusammenbauen ergibt dieselbe Config (kein stiller Datenverlust)", async () => {
+    const orig = await cfgApi();
+    const form = await ev(`JSON.parse(JSON.stringify(collectForm()))`);
+    const d = diff(orig, form).filter((l) => !/^(ui\.|broker\.password|localBroker|calib\.devices)/.test(l));
+    if (d.length) throw new Error(d.length + " Abweichung(en): " + d.slice(0, 6).join(" | "));
+  });
+  await step("Speichern ohne Aenderung laesst die Config unveraendert", async () => {
+    const before = await cfgApi(); await saveCfg(); const after = await cfgApi();
+    const d = diff(before, after).filter((l) => !/^calib\.devices/.test(l)); if (d.length) throw new Error(d.slice(0, 5).join(" | "));
+  });
+  await step("Geraetefelder: Name, minSoc, maxSoc, Leistung, Kapazitaet werden gespeichert", async () => {
+    await ev(`(()=>{const r=document.querySelectorAll('#devList .dev')[0];const set=(n,v)=>{const e=r.querySelector('[data-f="'+n+'"]');e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));};set('label','Neu A');set('minSoc','25');set('maxSoc','90');set('maxOutput','700');set('maxInputPower','900');set('capacityKwh','3.5')})()`);
+    await saveCfg(); const c = (await cfgApi()).devices[0];
+    eq(c.label, "Neu A", "label"); eq(c.minSoc, 25, "minSoc"); eq(c.maxSoc, 90, "maxSoc"); eq(c.maxOutput, 700, "maxOutput"); eq(c.maxInputPower, 900, "maxInputPower"); eq(c.capacityKwh, 3.5, "capacityKwh");
+    await waitFor(`document.querySelectorAll('#devList .dev')[0].querySelector('[data-f="label"]').value==='Neu A'`, 5000, "Formular zeigt gespeicherten Namen");
+  });
+  await step("Akku-Auswahl je Geraet (Automatisch / vorhanden / kein Akku) wird gespeichert", async () => {
+    const pick = (i, v) => ev(`(()=>{const e=document.querySelectorAll('#devList .dev')[${i}].querySelector('[data-f="battery"]');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await pick(0, "no"); await pick(1, ""); await saveCfg(); let c = await cfgApi();
+    eq(c.devices[0].battery, false, "Geraet 0: kein Akku"); eq("battery" in c.devices[1], false, "Geraet 1: automatisch (Feld entfernt)");
+    await pick(0, "yes"); await pick(1, "no"); await saveCfg(); c = await cfgApi();
+    eq(c.devices[0].battery, true, "Geraet 0: Akku"); eq(c.devices[1].battery, false, "Geraet 1: kein Akku");
+    await pick(0, ""); await saveCfg();
+  });
+  await step("Regelung: Hysterese, Daempfung, Sollwert, Intervall, Modus-Schalter werden gespeichert", async () => {
+    await setv("reg-hysteresis", 15); await setv("reg-damping", 0.7); await setv("reg-setpoint", 20); await setv("reg-interval", 3000); await setv("reg-jumpboth", true); await setv("reg-idle", false);
+    await saveCfg(); const r = (await cfgApi()).regulation;
+    eq(r.hysteresis, 15, "hysteresis"); eq(r.dampingFactor, 0.7, "dampingFactor"); eq(r.setpoint, 20, "setpoint"); eq(r.intervalMs, 3000, "intervalMs"); eq(r.jumpBothWays, true, "jumpBothWays"); eq(r.idleSkip.enabled, false, "idleSkip.enabled");
+    await setv("reg-hysteresis", 12); await setv("reg-damping", 0.65); await setv("reg-setpoint", 0); await setv("reg-interval", 2000); await setv("reg-jumpboth", false); await setv("reg-idle", true); await saveCfg();
+  });
+  await step("Gerätesicherheit: Schwellen + Schalter werden gespeichert", async () => {
+    await setv("sf-enabled", false); await setv("sf-block", 2.8); await setv("sf-release", 3.2);
+    await saveCfg(); const f = (await cfgApi()).safety; eq(f.enabled, false, "enabled"); eq(f.blockBelow, 2.8, "blockBelow"); eq(f.releaseAbove, 3.2, "releaseAbove");
+    await setv("sf-enabled", true); await setv("sf-block", 2.9); await setv("sf-release", 3.1); await saveCfg();
+  });
+  await step("Benachrichtigungen/Watchdog: Schalter + Werte werden gespeichert", async () => {
+    await setv("wd-daily", false); await setv("wd-n-offline", false); await setv("wd-offlinemin", 17); await setv("wd-time", "07:30"); await setv("wd-evening", true);
+    await saveCfg(); const w = (await cfgApi()).watchdog;
+    eq(w.dailySummary, false, "dailySummary"); eq(w.notify.offline, false, "notify.offline"); eq(w.offlineAlarmMin, 17, "offlineAlarmMin"); eq(w.dailySummaryTime, "07:30", "Zeit"); eq(w.eveningReport, true, "eveningReport");
+    await setv("wd-daily", true); await setv("wd-n-offline", true); await setv("wd-offlinemin", 10); await setv("wd-time", "08:00"); await setv("wd-evening", false); await saveCfg();
+  });
+  await step("Auto-Kalibrierung: Schalter, Startzeit und je Geraet (an, Tage) werden gespeichert", async () => {
+    await setv("cal-enabled", true); await setv("cal-start", "02:30"); await setv("cal-sun", true); await setv("cal-serial", true);
+    await ev(`(()=>{const r=document.querySelector('#calList .calrow[data-cid="a"]');const c=r.querySelector('[data-cl="on"]');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));const d=r.querySelector('[data-cl="days"]');d.value='7';d.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    await saveCfg(); const k = (await cfgApi()).calib;
+    eq(k.enabled, true, "enabled"); eq(k.start, "02:30", "start"); eq(k.sun, true, "sun"); eq(k.serial, true, "serial");
+    const a = k.devices.find((x) => x.id === "a"); eq(a && a.on, true, "Geraet a an"); eq(a && a.days, 7, "Geraet a Tage");
+    await waitFor(`document.querySelector('#calList .calrow[data-cid="a"] [data-cl="on"]').checked===true`, 5000, "Formular zeigt Kalibrierung an");
+    await setv("cal-enabled", false); await ev(`document.querySelector('#calList .calrow[data-cid="a"] [data-cl="on"]').checked=false`); await saveCfg();
+  });
+  await step("Kaelte-Weckruf: Schalter, Leistung, Stunden, Geraeteauswahl werden gespeichert", async () => {
+    await setv("ck-enabled", true); await setv("ck-power", 80); await setv("ck-hours", 3);
+    await ev(`(()=>{const c=document.querySelector('#ckList input[data-ck]');if(c){c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}))}})()`);
+    await saveCfg(); const k = (await cfgApi()).coldKick;
+    eq(k.enabled, true, "enabled"); eq(k.inputLimit, 80, "inputLimit"); eq(k.maxHours, 3, "maxHours"); eq(k.devices.length, 1, "1 Geraet ausgewaehlt");
+    await setv("ck-enabled", false); await ev(`document.querySelectorAll('#ckList input[data-ck]').forEach((c)=>{c.checked=false})`); await saveCfg();
+  });
+  await step("Prognose + monatliche minSoc-Werte werden gespeichert", async () => {
+    await setv("fc-kwp", 9.1); await setv("fc-tilt", 10); await setv("fc-azimuth", 5); await setv("fc-interval", 90);
+    await setv("ms-enabled", true);
+    await ev(`(()=>{const e=document.querySelector('#msGrid input[data-ms="0"]');e.value='40';e.dispatchEvent(new Event('input',{bubbles:true}));const f=document.querySelector('#msGrid input[data-ms="6"]');f.value='15';})()`);
+    await saveCfg(); const c = await cfgApi();
+    eq(c.forecast.kwp, 9.1, "kwp"); eq(c.forecast.tilt, 10, "tilt"); eq(c.forecast.azimuth, 5, "azimuth"); eq(c.forecast.intervalMin, 90, "intervalMin");
+    eq(c.schedule.minSoc.enabled, true, "minSoc enabled"); eq(c.schedule.minSoc.values[0], 40, "Januar-minSoc");
+    await setv("ms-enabled", false); await ev(`document.querySelector('#msGrid input[data-ms="0"]').value='15'`); await saveCfg();
+  });
+  await step("Geraet hinzufuegen und entfernen", async () => {
+    await ev(`addDevice()`); await waitFor(`document.querySelectorAll('#devList .dev').length===3`, 4000, "3 Geraete im Formular");
+    await saveCfg(); eq((await cfgApi()).devices.length, 3, "gespeichert: 3 Geraete");
+    await ev(`removeDevice(2)`); await waitFor(`document.querySelectorAll('#devList .dev').length===2`, 4000, "wieder 2 im Formular");
+    await saveCfg(); eq((await cfgApi()).devices.length, 2, "gespeichert: 2 Geraete");
+  });
+  await step("Zeitplan: Fenster anlegen, speichern, entfernen", async () => {
+    await setv("sched-enabled", true); await ev(`addWindow()`);
+    await waitFor(`document.querySelectorAll('#schedList .dev').length===1`, 4000, "Fensterzeile");
+    await saveCfg(); let sc = (await cfgApi()).schedule; eq(sc.enabled, true, "enabled"); eq(sc.windows.length, 1, "Fenster gespeichert");
+    await ev(`removeWindow(0)`); await setv("sched-enabled", false); await saveCfg(); sc = (await cfgApi()).schedule; eq(sc.windows.length, 0, "Fenster entfernt");
+  });
+  await step("Netzmessung 'Testen' und Geraet 'Testen' melden Erfolg", async () => {
+    await ev(`testGrid()`); await waitFor(`/W|ok|Netz/i.test(document.getElementById('gridTest').textContent) && !/Fehler/.test(document.getElementById('gridTest').textContent)`, 8000, "Netz-Test ok");
+    await ev(`testDevice(0)`); await waitFor(`(()=>{const m=[...document.querySelectorAll('#devList .dev')[0].querySelectorAll('.msg')];return m.length&&m.some(x=>x.textContent.trim().length>2&&!/Fehler/.test(x.textContent))})()`, 8000, "Geraete-Test ok");
+  });
+  await step("Geraet offline: 'Testen' meldet einen Fehler (keine stille Erfolgsmeldung)", async () => {
+    env.devs[1].online = false;
+    await ev(`testDevice(1)`); await waitFor(`(()=>{const m=[...document.querySelectorAll('#devList .dev')[1].querySelectorAll('.msg')];return m.some(x=>/Fehler/.test(x.textContent))})()`, 15000, "Fehlermeldung");
+    env.devs[1].online = true;
+  });
+  await step("DryRun-Schalter: API + Anzeige folgen", async () => {
+    await ev(`toggleDryRun()`); await waitFor(`document.getElementById('modeBadge').textContent==='DRYRUN'`, 6000, "Badge DRYRUN"); eq((await state()).dryRun, true, "API dryRun");
+    await ev(`toggleDryRun()`); await waitFor(`document.getElementById('modeBadge').textContent==='ON'`, 6000, "Badge ON"); eq((await state()).dryRun, false, "API dryRun");
+  });
+  await step("Ungueltige Werte werden begrenzt, nicht blind uebernommen", async () => {
+    await ev(`(()=>{const r=document.querySelectorAll('#devList .dev')[0];const set=(n,v)=>{const e=r.querySelector('[data-f="'+n+'"]');e.value=v;};set('minSoc','90');set('maxSoc','20')})()`);
+    await setv("reg-hysteresis", 999); await setv("reg-damping", 5);
+    await saveCfg(); const c = await cfgApi();
+    if (!(c.devices[0].maxSoc >= c.devices[0].minSoc + 5)) throw new Error("maxSoc " + c.devices[0].maxSoc + " < minSoc+5 (" + c.devices[0].minSoc + ")");
+    if (!(c.regulation.hysteresis <= 40 && c.regulation.dampingFactor <= 0.8)) throw new Error("Regelwerte nicht begrenzt: hysteresis=" + c.regulation.hysteresis + " damping=" + c.regulation.dampingFactor);
+  });
+  await step("Keine JavaScript-Fehler im Konfigurator", async () => { if (pageErrors.length) throw new Error(pageErrors.slice(0, 3).join(" | ")); });
+}
+
 let code = 0;
-try { await main(); } catch (e) { console.log("ABBRUCH: " + (e.message || e)); code = 2; }
+try { await (SETUP ? mainSetup() : main()); } catch (e) { console.log("ABBRUCH: " + (e.message || e)); code = 2; }
 finally {
   console.log(`\nErgebnis: ${PASSES} OK, ${FAILS} FAIL`);
   clearInterval(soctimer); try { ws?.close(); } catch {}

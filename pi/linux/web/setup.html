@@ -702,6 +702,12 @@ function renderDevices(){
             <option value="1" ${d.gridOffMode === 1 ? 'selected' : ''}>Öko — bei Leerlauf aus</option>
             <option value="2" ${d.gridOffMode === 2 ? 'selected' : ''}>Aus — stromlos</option>
           </select></label>
+        <label>Akku
+          <select data-f="battery">
+            <option value="" ${typeof d.battery !== 'boolean' ? 'selected' : ''}>Automatisch erkennen</option>
+            <option value="yes" ${d.battery === true ? 'selected' : ''}>Akku vorhanden</option>
+            <option value="no" ${d.battery === false ? 'selected' : ''}>Kein Akku (reiner Wechselrichter)</option>
+          </select></label>
         <label class="chk"><input type="checkbox" data-f="participates" ${d.participates !== false ? 'checked' : ''}> Regelung an / aus<br><span class="sub" style="font-weight:400">Haken = nimmt an der Steuerung teil (laden/entladen); abwählen = nur Anzeige</span></label>
       </div>
       ${mq ? '' : `<div class="row"><button class="sec" onclick="testDevice(${i})">Testen</button><span class="msg"></span></div>`}
@@ -776,6 +782,7 @@ function collectForm(){
       reverse: prevDev.reverse !== false,
       dischargeAllowed: prevDev.dischargeAllowed !== false,
       participates: f('participates') ? f('participates').checked : prevDev.participates !== false,
+      ...(fv('battery') === 'yes' ? { battery: true } : fv('battery') === 'no' ? { battery: false } : (f('battery') ? {} : (typeof prevDev.battery === 'boolean' ? { battery: prevDev.battery } : {}))),
       inputLimit: Number(prevDev.inputLimit) || 0,
     };
   });
