@@ -208,6 +208,7 @@ function escHtml(s) {
 // Reiner WR ohne Akku (z. B. Hyper über Cloud-MQTT): kein SOC, keine Kapazität.
 // Sein Solar-Eingang läuft über das Gerät ins Haus (Solar→WR→Haus), nicht direkt Solar→Haus.
 function flowIsInv(d) {
+  if (d.batteryless === true) return true;   // Gerät ohne Akku (erkannt)
   return (d.soc === null || d.soc === undefined) && !(Number(d.capacityKwh) > 0);
 }
 function flowInvSolar(d) {
@@ -229,8 +230,10 @@ class ZoFlow extends HTMLElement {
     if (!st) return;
     this._st = st;
     const n = (st.devices || []).length;
-    if (!this._built || this._devs !== n) this._build();
+    const invSig = (st.devices || []).map((d) => (flowIsInv(d) ? 1 : 0)).join('');
+    if (!this._built || this._devs !== n || this._invSig !== invSig) this._build();
     this._update();
+    this._syncDetail();
   }
 
   _$(s) { return this.shadowRoot.querySelector(s); }
@@ -245,6 +248,7 @@ class ZoFlow extends HTMLElement {
     const st = this._st;
     const devices = st.devices || [];
     this._devs = devices.length;
+    this._invSig = devices.map((d) => (flowIsInv(d) ? 1 : 0)).join('');
 
     const bats = devices.map((d, i) => {
       const inv = flowIsInv(d);
@@ -501,10 +505,24 @@ class ZoFlow extends HTMLElement {
       const p = disP - chgP;
       const charging = p < -20;
       const discharging = p > 20;
-      node.classList.toggle('on', d.available && (charging || discharging));
+      // Manueller Betrieb gilt sofort (auch bevor die Leistung messbar fließt, z. B. im DryRun)
+      const manC = d.available === true && d.manualActive === true;
+      const manD = d.available === true && !manC && (Number(d.manualDischargeW) || 0) > 0;
+      const chgV = charging || manC;
+      const disV = discharging || manD;
+      node.classList.toggle('on', d.available && (chgV || disV));
+      node.classList.toggle('manual', manC || manD);
       const calib = d.calibActive === true;
-      node.classList.toggle('charging', charging || calib);
-      node.style.setProperty('--c', calib ? 'var(--imp)' : charging ? 'var(--chg)' : discharging ? 'var(--dis)' : 'var(--bat)');
+      node.classList.toggle('charging', chgV || calib);
+      node.style.setProperty('--c', calib ? 'var(--imp)' : chgV ? 'var(--chg)' : disV ? 'var(--dis)' : 'var(--bat)');
+      // Abzeichen "nimmt nicht an der Steuerung teil" live setzen/entfernen (Kachel wird nicht neu aufgebaut)
+      {
+        const top = node.querySelector('.n-top');
+        let badge = node.querySelector('.no-part');
+        if (d.participates === false) {
+          if (!badge && top) { badge = document.createElement('span'); badge.className = 'no-part'; badge.title = 'Nimmt nicht an der Steuerung teil – nur Anzeige'; badge.textContent = '↺'; top.appendChild(badge); }
+        } else if (badge) badge.remove();
+      }
       if (d.available) this._setNum(`.node.bat[data-k="bat${i}"]`, Math.abs(p));
       else {
         const selB = `.node.bat[data-k="bat${i}"]`;
@@ -512,7 +530,7 @@ class ZoFlow extends HTMLElement {
         const n = node.querySelector('.num'); if (n) n.textContent = '–';
         const u = node.querySelector('.unit'); if (u) u.textContent = '';
       }
-      node.querySelector('.tag').textContent = !d.available ? 'Offline' : calib ? 'Kalibrierung' : charging ? 'Ladung' : discharging ? 'Entladung' : 'Inaktiv';
+      node.querySelector('.tag').textContent = !d.available ? 'Offline' : manC ? 'Manuell laden' : manD ? 'Manuell entladen' : calib ? 'Kalibrierung' : charging ? 'Ladung' : discharging ? 'Entladung' : d.participates === false ? 'Nur Anzeige' : 'Inaktiv';
       const fill = node.querySelector('.soc-fill');
       if (fill) fill.style.width = Math.max(0, Math.min(100, d.soc || 0)) + '%';
       const lowEl = node.querySelector('.soc-low');
@@ -1354,8 +1372,29 @@ class ZoFlow extends HTMLElement {
     this._detailK = k;
     body.innerHTML = html;
     if (!dlg.open) dlg.showModal();
+    this._detailSigV = this._detailSig(k);
     void this._loadDetailChart(k);
     this._startDetailRefresh();
+  }
+
+  // Steuerungsrelevante Werte des geöffneten Geräts: ändern sie sich (auch von außen), wird das Popup sofort aufgefrischt
+  _detailSig(k) {
+    if (!k || !k.startsWith('bat')) return '';
+    const d = (this._st?.devices || [])[Number(k.slice(3))];
+    if (!d) return '';
+    return JSON.stringify([d.available, d.participates, d.dischargeAllowed, d.reverse, d.inputLimit, d.manualActive, d.manualDischargeW, d.minSoc, d.maxSoc, d.calibActive, d.cellProtected, d.batteryless]);
+  }
+
+  _syncDetail() {
+    const dlg = this._$('dialog.det');
+    const k = this._detailK;
+    if (!dlg || !dlg.open || !k) return;
+    if (this._detailSig(k) === this._detailSigV) return;
+    if (this._socTimer || this._spTimer) return;                       // Schieberegler wartet auf Übernahme
+    const active = this.shadowRoot && this.shadowRoot.activeElement;
+    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;   // gerade wird getippt
+    if (this._$('dialog.det [data-confirm]')) return;                 // Bestätigungsabfrage offen
+    this._openDetail(k);
   }
 
   // Detailfenster offen halten und alle 30 s auffrischen (Charts + Werte)

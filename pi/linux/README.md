@@ -155,3 +155,9 @@ docs/                Verträge, Skizzen
 ## Lizenz
 
 MIT — siehe [LICENSE](LICENSE).
+
+## Tests
+
+- `node --test` — Unit-/Integrationstests (Regelkern, Regler, Server, Statistik)
+- `SURFER_DIR=<zendure-controller>/pi node tools/surfer-parity.ts` — Paritätstest gegen Surfers Original-Controller (Erwartung: 0 W Abweichung)
+- `node tools/ui-e2e.mjs` — Dashboard-Bedienung im echten Chromium gegen Fake-Geräte (Kacheln, Popup, manuelles Laden/Entladen, Schalter, Regler)
