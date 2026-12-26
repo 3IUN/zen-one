@@ -200,6 +200,39 @@
 
     <div id="devList" style="margin-top:10px"></div>
     <div class="row"><button class="sec" onclick="addDevice()">+ Gerät hinzufügen</button></div>
+
+    <!-- Gerätesicherheit: Zellspannungs-Schutz, Kälte-Weckruf, Auto-Kalibrierung -->
+    <div class="card fsec" id="sec-safety" style="margin-top:14px">
+      <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z"/><path d="M8.5 12l2.3 2.3 4.7-4.7"/></svg></span> Gerätesicherheit</h2>
+
+      <div class="det-sub">Zellspannungs-Schutz (Entladesperre)</div>
+      <label class="chk"><input type="checkbox" id="sf-enabled"> Automatisch: Entladen sperren bei zu niedriger Pack-Spannung</label>
+      <div class="grid2">
+        <label>Entladen sperren unter (V) <input type="number" id="sf-block" step="0.01" min="2.0" max="3.5"></label>
+        <label>Entladen freigeben über (V) <input type="number" id="sf-release" step="0.01" min="2.0" max="3.5"></label>
+      </div>
+      <p class="sub">Sperrt nur das Entladen (Laden und Anzeige bleiben), wenn die niedrigste Pack-Spannung unter den Sperr-Wert fällt; Freigabe erst wieder über dem Freigabe-Wert. Getrennt von der Benachrichtigungs-Warnung.</p>
+
+      <div class="det-sub" style="margin-top:12px">Kälte-Weckruf</div>
+      <label class="chk"><input type="checkbox" id="ck-enabled"> Kälte-Weckruf aktiv</label>
+      <div class="grid2">
+        <label>Ladeleistung (W) <input type="number" id="ck-power" min="50" max="2400" step="10"></label>
+        <label>Höchstens (Stunden) <input type="number" id="ck-hours" min="1" max="8"></label>
+        <label>Versatz nach Sonnenaufgang (min) <input type="number" id="ck-offset" min="0" max="120" step="5"></label>
+      </div>
+      <div id="ckList" style="margin-top:6px"></div>
+      <p class="sub">Im Kälteschutz (Gerät meldet Fehler und kühlstes Pack unter 10 °C) wird das Gerät kurz aus dem Netz geladen, damit Heizung und PV wieder anlaufen — höchstens 2×/Tag, 30 min Pause, Start zwischen Sonnenaufgang+Versatz und Sonnenuntergang. Braucht Standort (lat/lon) für die Sonnenzeiten.</p>
+
+      <div class="det-sub" style="margin-top:12px">Auto-Kalibrierung</div>
+      <label class="chk"><input type="checkbox" id="cal-enabled"> Auto-Kalibrierung aktiv</label>
+      <div class="grid2">
+        <label>Startzeit (HH:MM) <input type="text" id="cal-start" placeholder="01:00"></label>
+        <label class="chk"><input type="checkbox" id="cal-sun"> Start bei Sonnenuntergang (braucht Standort)</label>
+        <label class="chk"><input type="checkbox" id="cal-serial"> nacheinander (ein Gerät nach dem anderen)</label>
+      </div>
+      <div id="calList" style="margin-top:6px"></div>
+      <p class="sub">Lädt ein Gerät mit maxInputPower bis 100 % — fällig alle X Tage seit der letzten Vollladung (lastFull). Zeitplan/Entladen pausieren für dieses Gerät, solange es kalibriert. Abbruch nach 12 h ohne 100 %.</p>
+    </div>
   </section>
 
   <!-- 3 MQTT -->
@@ -262,7 +295,6 @@
       <label class="chk"><input type="checkbox" id="wd-n-pack"> Pack-Spannung niedrig</label>
       <label class="chk"><input type="checkbox" id="wd-n-temp"> Temperatur (zu heiß / zu kalt)</label>
       <label class="chk"><input type="checkbox" id="wd-n-calib"> Kalibrierung gestartet</label>
-      <label class="chk"><input type="checkbox" id="wd-n-berichte"> Morgen-/Abendbericht</label>
     </div>
     <p class="sub">Prüft alle &bdquo;Intervall&ldquo; Sekunden: Gerät offline (Meldung nach Minuten), Pack-Spannung, Temperatur (zu heiß ab &bdquo;Temp-Warnung heiß&ldquo;, zu kalt unter &bdquo;Temp-Warnung kalt&ldquo;), &bdquo;voll&ldquo; (einmal ab Voll-Schwelle, neu bewaffnet unter Voll-Reset), Heizung an und Kalibrierung. Hauptschalter aus = gar keine Meldungen.</p>
   </section>
@@ -360,32 +392,6 @@
     <label class="chk"><input type="checkbox" id="ms-enabled"> monatliche Reserve aktiv (minSoc je Monat)</label>
     <div id="msGrid" class="grid2" style="margin-top:4px"></div>
 
-  </section>
-
-  <!-- 8 Auto-Kalibrierung (nur Einstellungen) -->
-  <section class="card fsec settings-only" id="sec8">
-    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="2"/></svg></span> Auto-Kalibrierung</h2>
-    <label class="chk"><input type="checkbox" id="cal-enabled"> Auto-Kalibrierung aktiv</label>
-    <div class="grid2">
-      <label>Startzeit (HH:MM) <input type="text" id="cal-start" placeholder="01:00"></label>
-      <label class="chk"><input type="checkbox" id="cal-sun"> Start bei Sonnenuntergang (braucht Standort)</label>
-      <label class="chk"><input type="checkbox" id="cal-serial"> nacheinander (ein Gerät nach dem anderen)</label>
-    </div>
-    <div id="calList" style="margin-top:6px"></div>
-    <div class="msg" style="margin-top:6px">Lädt ein Gerät mit maxInputPower bis 100 % — fällig alle X Tage seit der letzten Vollladung (lastFull). Zeitplan/Entladen pausieren für dieses Gerät, solange es kalibriert. Abbruch nach 12 h ohne 100 %.</div>
-  </section>
-
-  <!-- Kälte-Weckruf -->
-  <section class="card fsec settings-only" id="sec-cold">
-    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2 3.8 16.8"/><path d="M9.5 4.2 12 6l2.5-1.8M9.5 19.8 12 18l2.5 1.8"/></svg></span> Kälte-Weckruf</h2>
-    <label class="chk"><input type="checkbox" id="ck-enabled"> Kälte-Weckruf aktiv</label>
-    <div class="grid2">
-      <label>Ladeleistung (W) <input type="number" id="ck-power" min="50" max="2400" step="10"></label>
-      <label>Höchstens (Stunden) <input type="number" id="ck-hours" min="1" max="8"></label>
-      <label>Versatz nach Sonnenaufgang (min) <input type="number" id="ck-offset" min="0" max="120" step="5"></label>
-    </div>
-    <div id="ckList" style="margin-top:6px"></div>
-    <div class="msg" style="margin-top:6px">Im Kälteschutz (Gerät meldet Fehler und kühlstes Pack unter 10 °C) wird das Gerät kurz aus dem Netz geladen, damit Heizung und PV wieder anlaufen — höchstens 2×/Tag, 30 min Pause, Start zwischen Sonnenaufgang+Versatz und Sonnenuntergang. Braucht Standort (lat/lon) für die Sonnenzeiten.</div>
   </section>
 
   <!-- 9 PV-Prognose (nur Einstellungen) -->
@@ -640,6 +646,10 @@ function renderAll(){
   $('wd-minvolt').value = wd.packMinVolt ?? 2.9;
   $('wd-resetvolt').value = wd.packResetVolt ?? 3.1;
   $('wd-daily').checked = wd.dailySummary !== false;
+  const sf = CFG.safety || {};
+  $('sf-enabled').checked = sf.enabled !== false;
+  $('sf-block').value = sf.blockBelow ?? 2.9;
+  $('sf-release').value = sf.releaseAbove ?? 3.1;
   $('wd-time').value = wd.dailySummaryTime || '08:00';
   $('wd-evening').checked = wd.eveningReport !== false;
   $('wd-eveningmin').value = wd.eveningPvZeroMin ?? 30;
@@ -650,7 +660,6 @@ function renderAll(){
   $('wd-n-temp').checked = nt.temp !== false;
   $('wd-n-heizung').checked = nt.heizung !== false;
   $('wd-n-calib').checked = nt.calib !== false;
-  $('wd-n-berichte').checked = nt.berichte !== false;
 
   applyMode();
 }
@@ -693,8 +702,7 @@ function renderDevices(){
             <option value="1" ${d.gridOffMode === 1 ? 'selected' : ''}>Öko — bei Leerlauf aus</option>
             <option value="2" ${d.gridOffMode === 2 ? 'selected' : ''}>Aus — stromlos</option>
           </select></label>
-        <label class="chk"><input type="checkbox" data-f="reverse" ${d.reverse ? 'checked' : ''}> Laden erlauben</label>
-        <label class="chk"><input type="checkbox" data-f="dischargeAllowed" ${d.dischargeAllowed ? 'checked' : ''}> Entladen erlauben</label>
+        <label class="chk"><input type="checkbox" data-f="participates" ${d.participates !== false ? 'checked' : ''}> Regelung an / aus<br><span class="sub" style="font-weight:400">Haken = nimmt an der Steuerung teil (laden/entladen); abwählen = nur Anzeige</span></label>
       </div>
       ${mq ? '' : `<div class="row"><button class="sec" onclick="testDevice(${i})">Testen</button><span class="msg"></span></div>`}
     </div>`;
@@ -763,8 +771,11 @@ function collectForm(){
       maxInputPower: num(f('maxInputPower').value, 2400),
       capacityKwh: num(f('capacityKwh').value, 0),
       gridOffMode: num(f('gridOffMode').value, 0),
-      reverse: f('reverse').checked,
-      dischargeAllowed: f('dischargeAllowed').checked,
+      // Laden/Entladen erlauben werden nicht mehr in der Geräte-Konfig gepflegt
+      // (Schalter „Regelung an/aus“ ersetzt sie); Werte bleiben erhalten fürs Popup.
+      reverse: prevDev.reverse !== false,
+      dischargeAllowed: prevDev.dischargeAllowed !== false,
+      participates: f('participates') ? f('participates').checked : prevDev.participates !== false,
       inputLimit: Number(prevDev.inputLimit) || 0,
     };
   });
@@ -867,6 +878,11 @@ function collectForm(){
     sunOffset: num($('ck-offset').value, 60),
     devices: [...document.querySelectorAll('#ckList input[data-ck]')].filter((x) => x.checked).map((x) => x.dataset.ck),
   };
+  c.safety = {
+    enabled: $('sf-enabled').checked,
+    blockBelow: num($('sf-block').value, 2.9),
+    releaseAbove: num($('sf-release').value, 3.1),
+  };
   c.forecast = {
     source: $('fc-source').value,
     intervalMin: num($('fc-interval').value, 60),
@@ -900,7 +916,7 @@ function collectForm(){
       temp: $('wd-n-temp').checked,
       heizung: $('wd-n-heizung').checked,
       calib: $('wd-n-calib').checked,
-      berichte: $('wd-n-berichte').checked,
+      berichte: true,
     },
   };
 

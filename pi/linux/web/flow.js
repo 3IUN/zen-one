@@ -47,6 +47,7 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .ico{width:32px;height:32px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:rgba(var(--c),.16);color:rgb(var(--c));flex:none;margin-right:9px}
 .ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.no-part{flex:0 0 auto;margin-left:5px;color:rgb(var(--exp));font-weight:800}
 .val{margin-top:12px;display:flex;align-items:baseline}
 .num{font-size:1.95em;font-weight:750;letter-spacing:-.025em;font-variant-numeric:tabular-nums;line-height:1;color:var(--txt);transition:color .5s}
 .node.on .num{color:rgb(var(--c))}
@@ -247,9 +248,10 @@ class ZoFlow extends HTMLElement {
 
     const bats = devices.map((d, i) => {
       const inv = flowIsInv(d);
+      const out = d.participates === false;
       return `
       <div class="node bat" data-k="bat${i}" data-i="${i}" style="--c:var(--bat)">
-        <div class="n-top"><span class="ico">${ICON_BAT}</span><span class="lbl">${escHtml(d.label)}</span></div>
+        <div class="n-top"><span class="ico">${ICON_BAT}</span><span class="lbl">${escHtml(d.label)}</span>${out ? '<span class="no-part" title="Nimmt nicht an der Steuerung teil – nur Anzeige">↺</span>' : ''}</div>
         ${inv ? '' : `<div class="full-line" data-full="${i}" title="Letzte Vollladung (100 %) – antippen für Datum">—</div>`}
         <div class="val"><span class="num">—</span><span class="unit">W</span></div>
         <div class="tag"></div>
@@ -1010,7 +1012,23 @@ class ZoFlow extends HTMLElement {
     };
     btn.disabled = true;
     try {
-      if (act === 'ctl-discharge' || act === 'ctl-reverse') {
+      if (act === 'ctl-participate') {
+        // data-v = neuer gewünschter Zustand (konsistent zu ctl-discharge/ctl-reverse):
+        // '0' = nicht teilnehmen (rausnehmen), '1' = teilnehmen.
+        const off = btn.dataset.v === '0'; // Rausnehmen?
+        if (off && !btn.dataset.confirm) {
+          // Zwei-Klick-Bestätigung (kein Browser-Dialog – confirm() ist im Shadow-DOM unzuverlässig):
+          btn.dataset.confirm = '1';
+          btn.textContent = '⚠ Sicher? Nochmal klicken zum Rausnehmen';
+          btn.classList.remove('on'); btn.classList.add('off');
+          btn.disabled = false;
+          clearTimeout(btn._confirmT);
+          btn._confirmT = setTimeout(() => { delete btn.dataset.confirm; btn.textContent = '● Nimmt an der Steuerung teil'; btn.classList.add('on'); btn.classList.remove('off'); }, 4000);
+          return;
+        }
+        clearTimeout(btn._confirmT); delete btn.dataset.confirm;
+        await post('/api/device/control', { index: i, participates: btn.dataset.v === '1' });
+      } else if (act === 'ctl-discharge' || act === 'ctl-reverse') {
         const field = act === 'ctl-discharge' ? 'dischargeAllowed' : 'reverse';
         await post('/api/device/control', { index: i, [field]: btn.dataset.v === '1' });
       } else if (act === 'ctl-manual-start') {
@@ -1022,6 +1040,15 @@ class ZoFlow extends HTMLElement {
         await post('/api/device/manual', { index: i, action: 'start', inputLimit: w });
       } else if (act === 'ctl-manual-stop') {
         await post('/api/device/manual', { index: i, action: 'stop' });
+      } else if (act === 'ctl-manual-dstart') {
+        const inp = this._$('dialog.det .ctl-wd'); // Entlade-Watt-Feld
+        const w = Math.round(Number(inp && inp.value));
+        if (!(w >= 50)) { showErr('Bitte Entladeleistung ab 50 W eingeben.'); btn.disabled = false; return; }
+        if (w > Math.round(d.maxOutput)) { showErr('Höchstens ' + Math.round(d.maxOutput) + ' W.'); btn.disabled = false; return; }
+        try { localStorage.setItem('zoManualDrop_' + d.id, String(w)); } catch (e) { /* egal */ }
+        await post('/api/device/manual', { index: i, action: 'discharge', dischargeW: w });
+      } else if (act === 'ctl-manual-dstop') {
+        await post('/api/device/manual', { index: i, action: 'discharge-stop' });
       } else {
         btn.disabled = false;
         return;
@@ -1267,7 +1294,12 @@ class ZoFlow extends HTMLElement {
       const rv = d.reverse !== false;
       const lim = Number(d.inputLimit) || 0;
       const manual = d.manualActive === true || (!da && !rv && lim > 0);
+      const part = d.participates !== false;
       html += '<div class="det-sub">Steuerung</div>';
+      html += `<div class="ctl">
+        <button class="ctl-b ${part ? 'on' : 'off'}" data-act="ctl-participate" data-i="${i}" data-v="${part ? '0' : '1'}">${part ? '● Nimmt an der Steuerung teil' : '○ Aus der Steuerung genommen (nur Anzeige)'}</button>
+      </div>`;
+      if (!part) html += '<div class="ctl-hint">Gerät nimmt nicht an der Steuerung teil: wird weiter ausgelesen und angezeigt, aber weder geladen noch entladen (Insel-Anlage in der Cloud).</div>';
       html += `<div class="ctl-soc">
         <span class="ctl-soc-l">minSoc</span>
         <input class="ctl-soc-r" type="range" min="5" max="80" step="5" value="${d.minSoc}" data-i="${i}" aria-label="minSoc in Prozent">
@@ -1278,14 +1310,27 @@ class ZoFlow extends HTMLElement {
         <button class="ctl-b ${da ? 'on' : 'off'}" data-act="ctl-discharge" data-i="${i}" data-v="${da ? '0' : '1'}">${da ? '● Entladen erlaubt' : '○ Entladen gesperrt'}</button>
         <button class="ctl-b ${rv ? 'on' : 'off'}" data-act="ctl-reverse" data-i="${i}" data-v="${rv ? '0' : '1'}">${rv ? '● Netzladen erlaubt' : '○ Netzladen gesperrt'}</button>
       </div>`;
-      if (manual) {
+      // Manuelles Laden und Entladen sind gegenseitig exklusiv: ist eines aktiv,
+      // wird nur dessen „beenden“ angeboten, das andere nicht.
+      const mdw = Number(d.manualDischargeW) || 0;
+      if (manual && !mdw) {
         html += `<div class="ctl-row"><button class="ctl-b act" data-act="ctl-manual-stop" data-i="${i}">■ Manuelles Laden beenden</button></div>`;
         html += `<div class="ctl-hint">Manuelles Laden aktiv mit ${lim} W – das Gerät ist aus der Regelung genommen.</div>`;
-      } else {
+      } else if (!mdw) {
         let defW = Math.min(800, Math.round(d.maxInputPower));
         try { const sv = Number(localStorage.getItem('zoManualW_' + d.id)); if (sv >= 50) defW = Math.min(Math.round(d.maxInputPower), sv); } catch (e) { /* egal */ }
         html += `<div class="ctl-row"><input class="ctl-w" type="number" min="50" max="${Math.round(d.maxInputPower)}" step="50" value="${defW}" inputmode="numeric" aria-label="Ladeleistung in Watt"><button class="ctl-b act" data-act="ctl-manual-start" data-i="${i}">▶ Manuelles Laden starten</button></div>`;
         html += `<div class="ctl-hint">Schaltet Entladen und Netzladen aus und lädt mit der gewählten Leistung aus dem Netz; die Regelung pausiert für dieses Gerät. Zeitplan-Fenster (gesperrt/Laden) überstimmen die Schalter.</div>`;
+      }
+      // ---- Manuelles Entladen (feste Abgabe, exklusiv zum manuellen Laden) ----
+      if (mdw > 0) {
+        html += `<div class="ctl-row"><button class="ctl-b act" data-act="ctl-manual-dstop" data-i="${i}">■ Manuelles Entladen beenden</button></div>`;
+        html += `<div class="ctl-hint">Manuelles Entladen aktiv mit ${mdw} W – das Gerät ist aus der Regelung genommen.</div>`;
+      } else if (!manual) {
+        let defD = Math.min(800, Math.round(d.maxOutput));
+        try { const sv = Number(localStorage.getItem('zoManualDrop_' + d.id)); if (sv >= 50) defD = Math.min(Math.round(d.maxOutput), sv); } catch (e) { /* egal */ }
+        html += `<div class="ctl-row"><input class="ctl-w ctl-wd" type="number" min="50" max="${Math.round(d.maxOutput)}" step="50" value="${defD}" inputmode="numeric" aria-label="Entladeleistung in Watt"><button class="ctl-b act" data-act="ctl-manual-dstart" data-i="${i}">▶ Manuelles Entladen starten</button></div>`;
+        html += `<div class="ctl-hint">Entlädt mit der gewählten Leistung aus dem Akku; die Regelung pausiert für dieses Gerät.</div>`;
       }
       }
       html += '<div class="ctl-msg" hidden></div>';

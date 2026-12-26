@@ -402,11 +402,12 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       if (!Number.isInteger(index) || index < 0 || index >= regulator.cfg.devices.length) {
         return sendJson(res, 400, { ok: false, error: "Gerät nicht gefunden" });
       }
-      const patch: { dischargeAllowed?: boolean; reverse?: boolean; inputLimit?: number; minSoc?: number } = {};
+      const patch: { dischargeAllowed?: boolean; reverse?: boolean; inputLimit?: number; minSoc?: number; participates?: boolean } = {};
       if (typeof body?.dischargeAllowed === "boolean") patch.dischargeAllowed = body.dischargeAllowed;
       if (typeof body?.reverse === "boolean") patch.reverse = body.reverse;
       if (body?.inputLimit !== undefined) patch.inputLimit = Number(body.inputLimit);
       if (body?.minSoc !== undefined) patch.minSoc = Number(body.minSoc);
+      if (typeof body?.participates === "boolean") patch.participates = body.participates;
       try {
         const control = await regulator.setDeviceControl(index, patch);
         saveConfig(regulator.cfg);
@@ -430,7 +431,9 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
         let control;
         if (action === "start") control = await regulator.startManual(index, Number(body?.inputLimit ?? body?.limit));
         else if (action === "stop") control = await regulator.stopManual(index);
-        else return sendJson(res, 400, { ok: false, error: "action start|stop erwartet" });
+        else if (action === "discharge") control = await regulator.startManualDischarge(index, Number(body?.dischargeW ?? body?.limit));
+        else if (action === "discharge-stop") control = await regulator.stopManualDischarge(index);
+        else return sendJson(res, 400, { ok: false, error: "action start|stop|discharge|discharge-stop erwartet" });
         saveConfig(regulator.cfg);
         return sendJson(res, 200, { ok: true, control });
       } catch (e) {

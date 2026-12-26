@@ -10,6 +10,9 @@ export interface DeviceConfig {
   maxSoc: number;
   dischargeAllowed: boolean;
   reverse: boolean;
+  /** Gerät nimmt aktiv an der Steuerung teil (Default true). false = nur Anzeige/
+   *  Auslesen, weder Laden noch Entladen durch den Regler (Insel-Anlage in der Cloud). */
+  participates?: boolean;
   maxInputPower: number;
   maxOutput: number;
   inputLimit: number;
@@ -207,6 +210,16 @@ export interface WatchdogConfig {
   };
 }
 
+export interface SafetyConfig {
+  /** Automatischer Zellschutz aktiv: sperrt Entladen, wenn die Pack-Spannung unter
+   *  `blockBelow` fällt (nur Warnung ist dann nicht genug). */
+  enabled: boolean;
+  /** Entladen sperren, wenn die niedrigste Pack-Spannung unter diesen Wert fällt (V) */
+  blockBelow: number;
+  /** Entladen wieder freigeben, wenn die Pack-Spannung wieder über diesen Wert liegt (V) */
+  releaseAbove: number;
+}
+
 export interface AppConfig {
   port: number;
   dryRun: boolean;
@@ -222,6 +235,7 @@ export interface AppConfig {
   coldKick: ColdKickConfig;
   forecast: ForecastConfig;
   location: LocationConfig | null;
+  safety?: SafetyConfig;
 }
 
 /** Abgeleitete Laufzeit-Parameter (nicht in der Config-Datei). */
@@ -267,6 +281,8 @@ export interface DeviceState {
   reversalHoldCount: number;
   standbyHoldCount: number;
   dischargeLocked: boolean;
+  /** Automatischer Zellschutz aktiv (Pack-Spannung unter Schutz-Schwelle): Entladen gesperrt. */
+  cellProtected: boolean;
   maxSocLogged: boolean;
   // Live-Messwerte für Anzeige
   solarPower: number | null;
@@ -287,6 +303,8 @@ export interface DeviceState {
   /** WLAN-Signalstärke des Geräts in dBm (properties.rssi) */
   rssi: number | null;
   errors: Record<string, number>;
+  /** Anzahl aufeinanderfolgender fehlgeschlagener Polls; Gerät wird erst nach mehreren Fehlversuchen als unavailable markiert (wartet kurze Aussetzer aus). */
+  pollFailStreak: number;
 }
 
 export interface ModeState {
@@ -309,6 +327,8 @@ export interface RegulatorState {
   idleSkipRemaining: number;
   idleSkipActiveThisCycle: boolean;
   devices: DeviceState[];
+  /** Manuelles Entladen je Gerät (W, 0 = aus) – Regelung pausiert für betroffene Geräte. */
+  manualDischargeW: number[];
   /** Ergebnis des letzten Zyklus (Sollwerte je Gerät, W; + Entladen, − Laden) */
   targets: number[];
   /** Zeitstempel des letzten Zyklus (ms) */
@@ -344,6 +364,7 @@ export function emptyDeviceState(): DeviceState {
     reversalHoldCount: 0,
     standbyHoldCount: 0,
     dischargeLocked: false,
+    cellProtected: false,
     maxSocLogged: false,
     solarPower: null,
     gridInputPower: null,
@@ -360,6 +381,7 @@ export function emptyDeviceState(): DeviceState {
     heatState: null,
     rssi: null,
     errors: {},
+    pollFailStreak: 0,
   };
 }
 
@@ -377,6 +399,7 @@ export function emptyRegulatorState(deviceCount: number): RegulatorState {
     idleSkipRemaining: 0,
     idleSkipActiveThisCycle: false,
     devices: Array.from({ length: deviceCount }, emptyDeviceState),
+    manualDischargeW: Array.from({ length: deviceCount }, () => 0),
     targets: Array.from({ length: deviceCount }, () => 0),
     lastCycleAt: 0,
   };

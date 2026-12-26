@@ -137,7 +137,8 @@ test("Netzmessung defekt: Zyklus bricht ab, grid.online=false", async () => {
   assert.ok(reg.getLogs(0).lines.some((l) => l.includes("Netzmessung Fehler")));
 });
 
-test("Gerät offline: kein Sollwert, kein Write", async () => {
+test("Gerät offline: kurzzeitige Aussetzer werden abgefedert, nach Grace-Cycles gilt es als offline", async () => {
+  let fail = false;
   const io: MockIo = {
     writes: [],
     gridCalls: 0,
@@ -145,17 +146,53 @@ test("Gerät offline: kein Sollwert, kein Write", async () => {
       return 500;
     },
     async readDevice() {
-      throw new Error("HTTP 500");
+      if (fail) throw new Error("HTTP 500");
+      return {
+        serial: "SN1",
+        soc: 50,
+        socLimit: 0,
+        socStatus: 0,
+        gridReverse: 1,
+        zenPower: 300,
+        solarPower: 0,
+        outputHomePower: 300,
+        gridInputPower: 0,
+        outputPackPower: 0,
+        packInputPower: 0,
+        socSet: 0,
+        packNum: 1,
+      };
     },
     async writeDevice(ip, sn, props) {
       io.writes.push({ ip, sn, props });
     },
   };
   const reg = new Regulator(prepare(makeCfg(false)), io);
+
+  // Erst erfolgreich gepollt -> Gerät verfügbar mit gültigen Werten
   await reg.cycle();
-  const snap = reg.getSnapshot();
+  let snap = reg.getSnapshot();
+  assert.equal(snap.devices[0].available, true);
+  assert.equal(snap.devices[0].zenPower, 300);
+
+  // Kurzzeitiger Aussetzer wird abgefedert: verfügbar bleibt, letzter Wert wird gehalten, kein 0-Einbruch
+  fail = true;
+  await reg.cycle();
+  snap = reg.getSnapshot();
+  assert.equal(snap.devices[0].available, true);
+  assert.equal(snap.devices[0].zenPower, 300);
+  assert.ok(reg.getLogs(0).lines.some((l) => l.includes("Poll-Aussetzer")));
+
+  // Während der Grace-Periode gilt das Gerät weiter als verfügbar (letzter Wert), Regler schreibt normal.
+  const writesAfterAussetzer = io.writes.length;
+  assert.ok(writesAfterAussetzer > 0);
+
+  // Nach mehreren aufeinanderfolgenden Fehlversuchen gilt das Gerät als offline -> keine weiteren Writes
+  await reg.cycle();
+  await reg.cycle();
+  snap = reg.getSnapshot();
   assert.equal(snap.devices[0].available, false);
-  assert.equal(io.writes.length, 0);
+  assert.equal(io.writes.length, writesAfterAussetzer);
   assert.ok(reg.getLogs(0).lines.some((l) => l.includes("Geraet nicht erreichbar")));
 });
 

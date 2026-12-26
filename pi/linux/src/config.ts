@@ -79,6 +79,12 @@ export const DEFAULT_WATCHDOG: WatchdogConfig = {
   notify: { offline: true, voll: true, pack: true, temp: true, heizung: true, calib: true, berichte: true },
 };
 
+export const DEFAULT_SAFETY: SafetyConfig = {
+  enabled: true,
+  blockBelow: 2.9,
+  releaseAbove: 3.1,
+};
+
 export const DEFAULT_CALIB: CalibConfig = { enabled: false, start: "01:00", sun: false, serial: false, devices: [] };
 export const DEFAULT_COLDKICK: ColdKickConfig = { enabled: false, inputLimit: 50, maxHours: 4, sunOffset: 60, devices: [] };
 
@@ -156,6 +162,7 @@ function normalizeDevice(raw: unknown, index: number): DeviceConfig {
     maxSoc: num(d.maxSoc, 100),
     dischargeAllowed: d.dischargeAllowed !== false,
     reverse: d.reverse !== false,
+    participates: d.participates !== false,
     maxInputPower: num(d.maxInputPower, 2400),
     maxOutput: num(d.maxOutput, 2400),
     inputLimit: num(d.inputLimit, 0),
@@ -343,6 +350,19 @@ function normalizeRegulation(raw: unknown): RegulationConfig {
   };
 }
 
+function normalizeSafety(raw: unknown): SafetyConfig {
+  const s = (raw ?? {}) as Record<string, any>;
+  const d = DEFAULT_SAFETY;
+  const blockBelow = num(s.blockBelow, d.blockBelow);
+  const releaseAbove = num(s.releaseAbove, d.releaseAbove);
+  // Freigabe muss über der Sperre liegen
+  return {
+    enabled: s.enabled !== false,
+    blockBelow,
+    releaseAbove: Math.max(blockBelow + 0.05, releaseAbove),
+  };
+}
+
 /** Roh-JSON → vollständige AppConfig (fehlende Felder = Defaults; tolerant gegenüber Altformaten). */
 export function normalizeConfig(raw: unknown): AppConfig {
   const r = (raw ?? {}) as Record<string, any>;
@@ -380,6 +400,7 @@ export function normalizeConfig(raw: unknown): AppConfig {
     coldKick: normalizeColdKick(r.coldKick),
     forecast: normalizeForecast(r.forecast),
     location: normalizeLocation(r.location),
+    safety: normalizeSafety(r.safety),
   };
 }
 

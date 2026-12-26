@@ -424,3 +424,62 @@ test("Auto-Kalibrierung: fällig ohne lastFull → Start im dryRun (Log), stoppe
   await reg.cycle();
   assert.ok(reg.getLogs(0).lines.some((l) => l.includes("Kalibrierung beendet")));
 });
+
+test("Zellschutz: packMinVolt unterschritten -> Entladen gesperrt, Recovery gibt frei, participates=false ausgenommen", () => {
+  const fake = new FakeNotifier();
+  const io: RegulatorIo = {
+    async readGrid() { return 0; },
+    async readDevice() { return baseReport(); },
+    async writeDevice() {},
+  };
+  const reg = new Regulator(
+    prepare(
+      devCfg({
+        watchdog: { offlineAlarmMin: 1, intervalSec: 60, packMinVolt: 2.9, packResetVolt: 3.1, dailySummary: false, dailySummaryTime: "08:00" },
+      }),
+    ),
+    io,
+    { notifier: fake as unknown as Notifier },
+  );
+  const wd = (reg as unknown as { watchDevices(d: Date): void }).watchDevices.bind(reg);
+  const t0 = new Date(2026, 11, 20, 12, 0, 0).getTime();
+  const ds = reg.st.devices[0];
+  ds.available = true;
+  ds.soc = 60;
+
+  // Pack zu schwach -> Zellschutz aktiv, Entladen gesperrt
+  ds.packs = [{ sn: "P1", soc: 40, minVolt: 2.8, maxVolt: 3.3, temp: 22 }];
+  wd(new Date(t0));
+  assert.equal(ds.cellProtected, true);
+  assert.equal(ds.dischargeLocked, true);
+
+  // Recovery über packResetVolt -> Freigabe
+  ds.packs = [{ sn: "P1", soc: 40, minVolt: 3.2, maxVolt: 3.3, temp: 22 }];
+  wd(new Date(t0 + 61_000));
+  assert.equal(ds.cellProtected, false);
+  assert.equal(ds.dischargeLocked, false);
+
+  // participates=false -> Gerät ist vom Zellschutz ausgenommen (nur Anzeige)
+  const regNoPart = new Regulator(
+    prepare(
+      devCfg({
+        devices: [{
+          id: "a", label: "Gerät A", ip: "10.0.0.2", minSoc: 10, maxSoc: 100,
+          maxOutput: 2400, maxInputPower: 2400, dischargeAllowed: true, reverse: true,
+          gridOffMode: 0, participates: false,
+        }],
+        watchdog: { offlineAlarmMin: 1, intervalSec: 60, packMinVolt: 2.9, packResetVolt: 3.1, dailySummary: false, dailySummaryTime: "08:00" },
+      }),
+    ),
+    io,
+    { notifier: fake as unknown as Notifier },
+  );
+  const wdN = (regNoPart as unknown as { watchDevices(d: Date): void }).watchDevices.bind(regNoPart);
+  const dsN = regNoPart.st.devices[0];
+  dsN.available = true;
+  dsN.soc = 60;
+  dsN.packs = [{ sn: "P1", soc: 40, minVolt: 2.7, maxVolt: 3.3, temp: 22 }];
+  wdN(new Date(t0));
+  assert.equal(dsN.cellProtected, false);
+  assert.equal(dsN.dischargeLocked, false);
+});

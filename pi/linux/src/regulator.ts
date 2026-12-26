@@ -10,6 +10,9 @@ import type {
   ScheduleWindow,
 } from "./core/types.ts";
 import { emptyRegulatorState } from "./core/types.ts";
+
+/** Wieviele aufeinanderfolgende fehlgeschlagene Polls ein Gerät überstehen darf, bevor es als unavailable gilt (kurze Aussetzer glätten). */
+const PollFailGraceCycles = 3;
 import { minSocForMonth, parseHm, resolveMode, sunTimes } from "./core/schedule.ts";
 import {
   applyOutputs,
@@ -149,13 +152,16 @@ export interface Snapshot {
     maxInputPower: number;
     dischargeAllowed: boolean;
     reverse: boolean;
+    participates: boolean;
     inputLimit: number;
     manualActive: boolean;
+    manualDischargeW: number;
     capacityKwh: number;
     gridOffModeConfig: number;
     gridOffMode: number | null;
     gridOffPower: number | null;
     coldKick: boolean;
+    cellProtected: boolean;
     packs: Array<{ sn: string; soc: number | null; minVolt: number | null; maxVolt: number | null; temp: number | null }>;
   }>;
 }
@@ -228,6 +234,12 @@ export class Regulator {
   private coldDaysLocal = new Map<string, { d: string; n: number; end: number; block: boolean }>();
   /** Manuelles Laden: zuletzt ans Gerät geschriebene Ladeleistung (W) je Gerät */
   private manualApplied = new Map<number, number>();
+  /** Manuelles Entladen: feste Entladeleistung (W) je Gerät (0/nicht gesetzt = aus) */
+  private manualDischarge = new Map<number, number>();
+  /** Manuelles Entladen: zuletzt ans Gerät geschriebene Leistung (W) je Gerät */
+  private manualDischargeApplied = new Map<number, number>();
+  /** Schalter-Stand vor Beginn des manuellen Entladens (für Wiederherstellung) */
+  private manualDischargePrev = new Map<number, { dischargeAllowed: boolean; reverse: boolean }>();
   /** Schalter-Stand vor Beginn des manuellen Ladens (für Wiederherstellung) */
   private manualPrev = new Map<number, { dischargeAllowed: boolean; reverse: boolean }>();
   /** Von Hand geänderte Schalter: gelten bis zum nächsten Planwechsel */
@@ -356,21 +368,23 @@ export class Regulator {
     return dc.dischargeAllowed === false && dc.reverse === false && (Number(dc.inputLimit) || 0) > 0;
   }
 
-  deviceControlInfo(index: number): { dischargeAllowed: boolean; reverse: boolean; inputLimit: number; manualActive: boolean } {
+  deviceControlInfo(index: number): { dischargeAllowed: boolean; reverse: boolean; inputLimit: number; manualActive: boolean; manualDischargeW: number; participates: boolean } {
     const dc = this.cfg.devices[index];
     return {
       dischargeAllowed: dc.dischargeAllowed !== false,
       reverse: dc.reverse !== false,
       inputLimit: Number(dc.inputLimit) || 0,
       manualActive: this.isManualCharge(dc),
+      manualDischargeW: Number(this.manualDischarge.get(index)) || 0,
+      participates: dc.participates !== false,
     };
   }
 
   /** Schalter bzw. Ladegrenze eines Geräts ändern. */
   async setDeviceControl(
     index: number,
-    patch: { dischargeAllowed?: boolean; reverse?: boolean; inputLimit?: number; minSoc?: number },
-  ): Promise<{ dischargeAllowed: boolean; reverse: boolean; inputLimit: number; manualActive: boolean }> {
+    patch: { dischargeAllowed?: boolean; reverse?: boolean; inputLimit?: number; minSoc?: number; participates?: boolean },
+  ): Promise<{ dischargeAllowed: boolean; reverse: boolean; inputLimit: number; manualActive: boolean; participates: boolean }> {
     const dc = this.cfg.devices[index];
     if (!dc) throw new Error("Gerät nicht gefunden");
     if (this.coldRun.has(index)) await this.stopCold(index, "von Hand beendet", true);
@@ -383,6 +397,18 @@ export class Regulator {
     const prev = { dischargeAllowed: dc.dischargeAllowed !== false, reverse: dc.reverse !== false };
     if (typeof patch.dischargeAllowed === "boolean") dc.dischargeAllowed = patch.dischargeAllowed;
     if (typeof patch.reverse === "boolean") dc.reverse = patch.reverse;
+    if (typeof patch.participates === "boolean" && patch.participates !== (dc.participates !== false)) {
+      dc.participates = patch.participates;
+      if (!patch.participates) {
+        // Aus der Steuerung genommen: manuelles Laden beenden, Gerät wird nicht
+        // mehr geregelt (weder Laden noch Entladen), bleibt aber anzeigbar.
+        this.charging.delete(index);
+        this.chargeBlocked.add(index);
+        this.log(`${dc.label}: aus der Steuerung genommen (nur noch Anzeige)`);
+      } else {
+        this.log(`${dc.label}: wieder in der Steuerung`);
+      }
+    }
     if (patch.inputLimit !== undefined) {
       const n = Math.round(Number(patch.inputLimit));
       if (!Number.isFinite(n) || n < 0) throw new Error("inputLimit ungültig");
@@ -437,6 +463,8 @@ export class Regulator {
     const w = Math.round(Number(limit));
     if (!Number.isFinite(w) || w < 50) throw new Error("Ladeleistung muss mindestens 50 W sein");
     if (w > Math.round(dc.maxInputPower || 2400)) throw new Error(`Ladeleistung höchstens ${Math.round(dc.maxInputPower || 2400)} W`);
+    // Gegenseitige Exklusion: manuelles Laden und Entladen dürfen nicht gleichzeitig aktiv sein.
+    if (this.manualDischarge.has(index)) await this.stopManualDischarge(index);
     return this.setDeviceControl(index, { dischargeAllowed: false, reverse: false, inputLimit: w });
   }
 
@@ -468,6 +496,88 @@ export class Regulator {
     }
     this.emit();
     return this.deviceControlInfo(index);
+  }
+
+  /** Manuelles Entladen starten: feste Entladeleistung (W), Regelung pausiert für dieses Gerät. */
+  async startManualDischarge(
+    index: number,
+    watts: number,
+  ): Promise<{ dischargeAllowed: boolean; reverse: boolean; inputLimit: number; manualActive: boolean; manualDischargeW: number; participates: boolean }> {
+    const dc = this.cfg.devices[index];
+    if (!dc) throw new Error("Gerät nicht gefunden");
+    const w = Math.round(Number(watts));
+    if (!Number.isFinite(w) || w < 50) throw new Error("Entladeleistung muss mindestens 50 W sein");
+    if (w > Math.round(dc.maxOutput || 2400)) throw new Error(`Entladeleistung höchstens ${Math.round(dc.maxOutput || 2400)} W`);
+    // Gegenseitige Exklusion: manuelles Entladen und Laden dürfen nicht gleichzeitig aktiv sein.
+    if (this.isManualCharge(dc) || dc.inputLimit > 0) await this.stopManual(index);
+    // Wie beim manuellen Laden: Schalter sperren, damit Entladen/Netzladen im Popup
+    // als gesperrt erscheinen und die Regelung das Gerät nicht übersteuert.
+    this.manualDischarge.set(index, w);
+    if (!this.manualDischargePrev.has(index)) {
+      this.manualDischargePrev.set(index, {
+        dischargeAllowed: dc.dischargeAllowed !== false,
+        reverse: dc.reverse !== false,
+      });
+      dc.dischargeAllowed = false;
+      dc.reverse = false;
+    }
+    this.log(`${dc.label}: manuelles Entladen aktiv (${w} W) – Regelung pausiert, Laden/Entladen gesperrt`);
+    await this.startManualDischargeWrite(index);
+    this.emit();
+    return this.deviceControlInfo(index);
+  }
+
+  /** Manuelles Entladen beenden. */
+  async stopManualDischarge(
+    index: number,
+  ): Promise<{ dischargeAllowed: boolean; reverse: boolean; inputLimit: number; manualActive: boolean; manualDischargeW: number; participates: boolean }> {
+    const dc = this.cfg.devices[index];
+    if (this.manualDischarge.has(index)) {
+      this.log(`${dc?.label ?? index}: manuelles Entladen beendet`);
+    }
+    // Vorherigen Schalter-Stand wiederherstellen (wie beim manuellen Laden)
+    const prev = this.manualDischargePrev.get(index);
+    if (prev) {
+      dc.dischargeAllowed = prev.dischargeAllowed;
+      dc.reverse = prev.reverse;
+      this.manualDischargePrev.delete(index);
+    }
+    this.manualDischarge.delete(index);
+    this.manualDischargeApplied.delete(index);
+    await this.stopManualWrite(index);
+    this.emit();
+    return this.deviceControlInfo(index);
+  }
+
+  private async startManualDischargeWrite(index: number): Promise<void> {
+    const dc = this.cfg.devices[index];
+    const ds = this.st.devices[index];
+    const w = Math.round(Number(this.manualDischarge.get(index)) || 0);
+    if (w <= 0 || this.calibRun.has(index)) return;
+    if (this.cfg.dryRun) {
+      this.manualDischargeApplied.set(index, w);
+      ds.acMode = 2;
+      ds.outputLimit = w;
+      ds.smartMode = 1;
+      ds.realDirection = 2;
+      this.log(`  ${dc.label}: [DRYRUN] wuerde manuelles Entladen starten (${w} W) - Regelung pausiert`);
+      return;
+    }
+    if (!ds.available || (!ds.serial && dc.transport !== "mqtt")) {
+      this.log(`  ${dc.label}: manuelles Entladen vorgemerkt (${w} W) - Gerät noch nicht erreichbar`);
+      return;
+    }
+    try {
+      await this.writeDeviceProps(dc, ds, { acMode: 2, outputLimit: w, inputLimit: 0, smartMode: 1 });
+      this.manualDischargeApplied.set(index, w);
+      ds.acMode = 2;
+      ds.outputLimit = w;
+      ds.smartMode = 1;
+      ds.realDirection = 2;
+      this.log(`${dc.label}: manuelles Entladen aktiv (${w} W) - Regelung pausiert`);
+    } catch (e) {
+      this.log(`${dc.label}: manuelles Entladen starten fehlgeschlagen (${msg(e)})`);
+    }
   }
 
   private async startManualWrite(index: number): Promise<void> {
@@ -529,6 +639,21 @@ export class Regulator {
     const { cfg, st } = this;
     for (let i = 0; i < cfg.devices.length; i++) {
       const dc = cfg.devices[i];
+      // ---- Manuelles Entladen: nachziehen + Auto-Stopp bei minSoc/leer/Cellschutz ----
+      const mw = Number(this.manualDischarge.get(i)) || 0;
+      if (mw > 0 && !this.calibRun.has(i) && !this.coldRun.has(i)) {
+        const ds = st.devices[i];
+        if (ds.available && (ds.socLimit === 2 || ds.cellProtected || (ds.soc !== null && ds.soc <= dc.minSoc))) {
+          await this.stopManualDischarge(i);
+          this.log(`${dc.label}: manuelles Entladen beendet (minSoc/leer erreicht)`);
+          continue;
+        }
+        if (ds.available && this.manualDischargeApplied.get(i) !== mw) {
+          await this.startManualDischargeWrite(i);
+        }
+        continue;
+      }
+      // ---- Manuelles Laden ----
       if (!this.isManualCharge(dc)) continue;
       if (this.calibRun.has(i)) continue;
       if (this.coldRun.has(i)) continue;
@@ -636,7 +761,8 @@ export class Regulator {
     } else {
       st.idleSkipActiveThisCycle = false;
       const order = this.buildPollOrder();
-      for (const idx of order) st.devices[idx].available = false;
+      // available wird NICHT mehr hart auf false gesetzt: pollDevice entscheidet einzeln,
+      // ob ein Gerät nach PollFailGraceCycles Fehlversuchen als unavailable gilt (kurze Aussetzer abfedern).
       for (const idx of order) {
         if (cycleId !== st.cycleId) return;
         await this.pollDevice(idx, cycleId);
@@ -675,8 +801,12 @@ export class Regulator {
     // Zeitplan (Modi zero/fixed/charge/locked, Außen-Modus, Ausschluss)
     const effCfg = await this.applySchedule(now);
 
-    // Manuelles Laden: Start nachziehen (falls Gerät vorher offline war), Auto-Stopp bei 100 %
+    // Manuelles Laden/Entladen: Start nachziehen (falls Gerät vorher offline war),
+    // Auto-Stopp Laden bei 100 %, Entladen bei minSoc/leer; Sync in den State
     await this.tickManual();
+    for (let i = 0; i < st.devices.length; i++) {
+      st.manualDischargeW[i] = Number(this.manualDischarge.get(i)) || 0;
+    }
 
     // gridReverse-Lock (dynamic): alle am Ladelimit → 2, sonst wieder 1
     const grTarget = gridReverseUpdateTarget(effCfg, st, this.log);
@@ -1376,10 +1506,12 @@ export class Regulator {
 
       // Packs: Zellspannung und Temperatur
       let tmax: number | null = null;
+      let anyPackLow = false;
       for (const pk of ds.packs) {
         if (pk.minVolt !== null) {
           const key = `${dc.id}:${pk.sn}`;
           if (pk.minVolt < w.packMinVolt) {
+            anyPackLow = true;
             if (!this.packLow.has(key)) {
               this.packLow.add(key);
               if (this.stateStore) {
@@ -1397,6 +1529,35 @@ export class Regulator {
           }
         }
         if (pk.temp !== null && (tmax === null || pk.temp > tmax)) tmax = pk.temp;
+      }
+      // Automatischer Zellschutz (Entladesperre) aus der Gerätesicherheit (cfg.safety),
+      // unabhängig von der Benachrichtigungs-Warnung. Nur wenn das Gerät an der
+      // Steuerung teilnimmt; Geräte mit participates=false (nur Anzeige) sind ausgenommen.
+      const sf = cfg.safety ?? { enabled: true, blockBelow: 2.9, releaseAbove: 3.1 };
+      if (dc.participates !== false && sf.enabled !== false) {
+        const was = ds.cellProtected;
+        const blockBelow = sf.blockBelow;
+        const releaseAbove = sf.releaseAbove;
+        let below = false;
+        for (const pk of ds.packs) {
+          if (pk.minVolt !== null && pk.minVolt < blockBelow) { below = true; break; }
+        }
+        if (below) {
+          ds.dischargeLocked = true;
+          ds.cellProtected = true;
+          if (!was) this.log(`${dc.label}: Gerätesicherheit – Entladen gesperrt (Pack < ${blockBelow} V)`);
+        } else if (was) {
+          // nur freigeben, wenn über der Release-Schwelle
+          let above = true;
+          for (const pk of ds.packs) {
+            if (pk.minVolt !== null && pk.minVolt < releaseAbove) { above = false; break; }
+          }
+          if (above) {
+            ds.dischargeLocked = ds.socLimit === 2 || (ds.soc !== null && ds.soc <= dc.minSoc);
+            ds.cellProtected = false;
+            this.log(`${dc.label}: Gerätesicherheit – Entladen wieder freigegeben`);
+          }
+        }
       }
       if (tmax !== null && tmax > tempWarn) {
         if (!this.tempHigh.has(dc.id)) {
@@ -1672,10 +1833,18 @@ export class Regulator {
       ds.isError = r.isError ?? null;
       ds.heatState = r.heatState ?? null;
       ds.rssi = r.rssi ?? null;
+      ds.pollFailStreak = 0;
       ds.available = true;
     } catch (e) {
-      ds.available = false;
-      this.log(`${dc.label}: Geraet nicht erreichbar (${msg(e)})`);
+      ds.pollFailStreak = (ds.pollFailStreak ?? 0) + 1;
+      // Kurze Aussetzer (1-2 fehlgeschlagene Polls) mit den letzten gültigen Werten auswarten statt
+      // sofort available=false zu setzen -> kein Einbruch auf 0 im Dashboard.
+      if (ds.pollFailStreak >= PollFailGraceCycles) {
+        ds.available = false;
+        this.log(`${dc.label}: Geraet nicht erreichbar (${ds.pollFailStreak}×, ${msg(e)})`);
+      } else {
+        this.log(`${dc.label}: Poll-Aussetzer (${ds.pollFailStreak}/${PollFailGraceCycles}, ${msg(e)}) - letzter Wert gehalten`);
+      }
       this.stats?.addEvent(Math.floor(Date.now() / 1000), "nicht_erreichbar", dc.id);
     }
   }
@@ -1836,8 +2005,10 @@ export class Regulator {
         maxInputPower: dc.maxInputPower,
         dischargeAllowed: dc.dischargeAllowed !== false,
         reverse: dc.reverse !== false,
+        participates: dc.participates !== false,
         inputLimit: Number(dc.inputLimit) || 0,
         manualActive: this.isManualCharge(dc),
+        manualDischargeW: Number(this.manualDischarge.get(i)) || 0,
         capacityKwh: Number(dc.capacityKwh) > 0 ? dc.capacityKwh : (ds.repCapacity ?? 0),
         gridOffModeConfig: dc.gridOffMode,
         gridOffMode: ds.gridOffMode,
@@ -1845,6 +2016,7 @@ export class Regulator {
         coldKick: this.coldRun.has(i),
         calibActive: this.calibRun.has(i),
         rssi: ds.rssi ?? null,
+        cellProtected: !!ds.cellProtected,
         packs: (ds.packs ?? []).map((p) => ({ sn: p.sn, soc: p.soc, minVolt: p.minVolt, maxVolt: p.maxVolt, temp: p.temp })),
       };
     };

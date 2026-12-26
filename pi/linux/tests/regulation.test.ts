@@ -229,3 +229,29 @@ test("markWriteSuccess übernimmt Plan in den Zustand", () => {
   assert.equal(st.devices[0].outputLimit, 420);
   assert.equal(st.devices[0].realDirection, 2);
 });
+
+test("participates=false: Gerät nimmt weder am Laden noch am Entladen teil", () => {
+  // zwei Geräte, beide voll verfügbar; nur b nimmt nicht an der Steuerung teil
+  const { config, params } = prepare(makeCfg([dev("a"), dev("b", { participates: false })]));
+  const st = emptyRegulatorState(2);
+  onlineDevices(st, [60, 60]);
+  st.gridPower = 1200; // Entladen nötig
+  let writes = [] as { index: number }[];
+  const t = calculateTargets(config, params, st, () => {});
+  writes = applyOutputs(config, params, st, t!, () => {});
+  // nur a darf beschrieben werden, b nie
+  assert.ok(writes.every((w) => w.index === 0), `nur a darf schreiben, war: ${JSON.stringify(writes)}`);
+
+  // Ladeseite: reverse wäre möglich, aber participates=false schließt b ebenfalls aus
+  const st2 = emptyRegulatorState(2);
+  onlineDevices(st2, [10, 10]);
+  st2.gridPower = -800;
+  const t2 = calculateTargets(config, params, st2, () => {});
+  const writes2 = applyOutputs(config, params, st2, t2!, () => {});
+  assert.ok(writes2.every((w) => w.index === 0), `nur a darf laden, war: ${JSON.stringify(writes2)}`);
+});
+
+test("prepare setzt participates-Default true", () => {
+  const { config } = prepare(makeCfg([dev("a")]));
+  assert.equal(config.devices[0].participates, true);
+});

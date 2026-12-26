@@ -34,7 +34,9 @@ export function prepare(raw: AppConfig): PreparedConfig {
 
   r.intervalMs = Math.max(2000, r.intervalMs || 4000);
 
+  if (!cfg.safety) cfg.safety = { enabled: true, blockBelow: 2.9, releaseAbove: 3.1 };
   for (const d of cfg.devices) {
+    if (typeof d.participates !== "boolean") d.participates = true;
     if (typeof d.minSoc !== "number") d.minSoc = 10;
     if (typeof d.maxSoc !== "number") d.maxSoc = 100;
     d.minSoc = Math.max(5, Math.min(100 - SOC_GAP, d.minSoc));
@@ -102,6 +104,7 @@ function computeDischargeWeights(
     }
     if (
       !ds.available ||
+      dc.participates === false ||
       dc.dischargeAllowed === false ||
       ds.socLimit === 2 ||
       ds.dischargeLocked ||
@@ -136,7 +139,7 @@ function evaluateChargeCapacity(
       active[i] = false;
       continue;
     }
-    if (!ds.available || !dc.reverse) {
+    if (!ds.available || dc.participates === false || !dc.reverse) {
       weight[i] = 0;
       active[i] = false;
       continue;
@@ -601,6 +604,15 @@ export function applyOutputs(
   for (let e = 0; e < t; e++) {
     const ds = st.devices[e];
     const dc = cfg.devices[e];
+    if (dc.participates === false) {
+      // Gerät nimmt nicht an der Steuerung teil: rein anzeigen, nichts schreiben
+      // (auch keinen Standby) – Insel-Anlage in der Cloud bleibt unbehelligt.
+      continue;
+    }
+    if (st.manualDischargeW?.[e]) {
+      // Manuelles Entladen aktiv: Regelung pausiert für dieses Gerät.
+      continue;
+    }
     if (dc.dischargeAllowed === false && dc.reverse === false && dc.inputLimit > 0) {
       log(`  ${dc.label}: manuelles Laden aktiv (${dc.inputLimit} W) - Regelung fuer dieses Geraet pausiert`);
       continue;
