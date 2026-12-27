@@ -57,6 +57,8 @@ Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** a
 
 **Kachelstatus (Batterie)**: Offline · Nur Anzeige (lila, Gerät nimmt nicht an der Steuerung teil) · Manuell laden · Manuell entladen · Kalibrierung · Ladung · Entladung · Inaktiv. Das Popup folgt Änderungen sofort, auch wenn sie von außen kommen (z. B. API).
 
+**Anbindung (Batterie-Kachel)**: Ein kleines Symbol hinter dem Namen zeigt den Kanal – Haus = HTTP lokal (zenSDK), Funk = MQTT über den lokalen Broker, Wolke = Zendure-Cloud. Im Popup steht die Zeile „Anbindung“; bei Cloud-Geräten mit Hinweis (braucht Internet, langsamer als lokal) und einer Warnung, wenn die Cloud das Gerät als offline führt (nicht mit der Cloud verbunden bzw. Internetzugang des Geräts gesperrt).
+
 **Bereiche unter dem Fluss**
 - **Statistik 24 h**, **Energie je Tag** (5 Tage sichtbar, aufklappbar), Chart-Tabs (Energie, Leistung, Solar/Batterie/Netz, Typischer Tagesverlauf, Regelgüte, Stellbefehle, Störungen, Zyklusdauer)
 - **Bericht** mit Kalender (von–bis), Tages-Tabelle, **Log** mit Download; **Erweiterte Verläufe**: Sollwert + Netzsaldo im Zeitverlauf und **Ladestand je Akku** (eigene Linie + Legende); **Download (CSV/PDF)** enthält die All-Inkl-Werte (SOC je Gerät, Stellbefehle je Gerät, Störungen einzeln)
@@ -65,7 +67,7 @@ Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** a
 
 - **Netzmessung**: Shelly 3EM (IP, EM-ID) oder HTTP-JSON-Zähler (URL, Feld, invertiert)
 - **Geräte**: HTTP/MQTT, IP bzw. Prodkey/DeviceId, Label, minSoc/maxSoc, maxOutput/maxInputPower, Kapazität, Off-Grid-Modus, **Regelung an/aus** je Gerät (nimmt an der Steuerung teil), **Akku** (automatisch erkennen / vorhanden / kein Akku), Test-Buttons; **Netzwerkscan** liest minSoc/maxSoc, echte Leistung und Kapazität direkt vom Gerät
-- **MQTT**: Broker (Host, Port, Benutzer, Passwort, User-ID), optional lokaler Broker auf dem ESP; **Zendure-Cloud** (Schalter + apptoken, Verbindungsstatus); je MQTT-Gerät **Verbindung** „Lokaler Broker“ oder „Zendure-Cloud“; beim Cloud-Import kann „MQTT über die Zendure-Cloud“ gewählt werden
+- **MQTT**: Broker (Host, Port, Benutzer, Passwort, User-ID), optional lokaler Broker auf dem ESP; **Zendure-Cloud** (Schalter + apptoken, Verbindungsstatus); **Verbindung je Gerät** (HTTP lokal / MQTT – lokaler Broker / MQTT – Zendure-Cloud); beim Umstellen eines HTTP-Geräts auf MQTT oder Cloud werden die IDs automatisch über die IP aus der Zendure-Cloud ergänzt; beim Cloud-Import kann „MQTT über die Zendure-Cloud“ gewählt werden
 - **Benachrichtigungen**: Signal/WhatsApp (CallMeBot) oder Webhook; **Watchdog & Tagesübersicht** als eigener Block darin (Hauptschalter „Watchdog aktiv“ + je Ereignis wählbar: offline / voll / Pack / Temperatur (zu heiß & zu kalt) / Heizung / Kalibrierung / Morgen-/Abendbericht)
 - **Gerätesicherheit** (unter „Geräte“): **Zellspannungs-Schutz** (Entladen sperren unter … V, freigeben über … V; getrennt von der Benachrichtigungs-Warnung), **Kälte-Weckruf** und **Auto-Kalibrierung**. Diese Schutzmaßnahmen haben Vorrang vor manuellem Laden/Entladen
 - **Regelung**: gruppiert (Grundparameter / Entladen / Laden / Balance & Richtung) mit Erklär-Tooltip je Wert; „Regelung auf Standardwerte zurücksetzen“ steht am Ende des Abschnitts und fragt nach; Intervall, Sollwert, Hysterese, Dämpfung, Sprungfaktor, **Schnellpfad auch bei steigender Last** (`jumpBothWays`), Verteilungs-Schwellen, Haltezeit, SOC-Ausgleich, Start/Stop-Leistungen, Richtungs-Cooldown, gridReverse-Modus, Lade-/Entlade-Reset-Marge, Fix-Entladung

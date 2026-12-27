@@ -66,7 +66,7 @@ dryRun-Schalter). Die Gerätesicherheit (Zellspannungs-Schutz, Kälte-Weckruf, A
 | `GET/PUT /api/config` | Config lesen (Geheimnisse maskiert mit `***`) / schreiben |
 | `POST /api/actions/dryrun` | `{ "value": true\|false }` |
 | `POST /api/test/grid` · `POST /api/test/device` | Verbindungstest Netzmessung / Gerät |
-| `POST /api/cloud/devices` | Geräteliste aus der Zendure-Cloud (apptoken) |
+| `POST /api/cloud/devices` | Geräteliste aus der Zendure-Cloud: `{apptoken?}` – ohne Angabe (oder `***`) wird der gespeicherte apptoken benutzt |
 | `POST /api/app/restart` | Prozess-Neustart (systemd startet neu) |
 | `GET /api/stats?from&to&bucket` | Historie (Buckets, Energie) |
 | `GET /api/report?days=N` | Bericht: Tageswerte, Regelgüte, Stellbefehle, Störungen, Zyklusdauer |
@@ -115,11 +115,11 @@ Geräte mit `transport: "mqtt"`, `prodkey`, `deviceId`, `kind`. Themen: `…/pro
 
 Geräte, die nur über die Zendure-Cloud erreichbar sind (z. B. eine Insel-Anlage mit Hub/Ace), können über den Cloud-MQTT-Broker mitgeregelt werden – dieselbe Befehlsübersetzung wie lokal:
 
-- Config: `"cloud": { "enabled": true, "apptoken": "<base64>" }` und beim MQTT-Gerät `"via": "cloud"` (Standard: lokaler Broker). Im Konfigurator: MQTT → „Zendure-Cloud“ bzw. je Gerät „Verbindung“.
+- Config: `"cloud": { "enabled": true, "apptoken": "<base64>" }` und beim MQTT-Gerät `"via": "cloud"` (Standard: lokaler Broker). Im Konfigurator: MQTT → „Zendure-Cloud“ und je Gerät „Verbindung“ (HTTP lokal / MQTT – lokaler Broker / MQTT – Zendure-Cloud; beim Umstellen eines HTTP-Geräts werden `prodkey`/`deviceId`/`sn` über die IP aus der Cloud-Geräteliste ergänzt).
 - Die Zugangsdaten des Cloud-Brokers liefert die Zendure-API zusammen mit der Geräteliste (wie bei zendure_ha); Z-One verbindet sich als zweiter MQTT-Client (MQTT 3.1, persistente Session) nur, wenn die Cloud eingeschaltet ist **und** ein Gerät über die Cloud läuft.
 - Der Cloud-Broker nimmt Abonnements **nur mit der Client-ID aus der Zendure-API** an (wie bei zendure_ha, per Messung belegt). Dieselbe ID nutzt auch die Home-Assistant-Integration: die Cloud deshalb nur in einem von beiden nutzen, sonst trennen sie sich gegenseitig. Verweigert der Broker ein Abo (SUBACK 0x80), wird das gemeldet und die Variante mit Suffix probiert; nicht abrufbare Zugangsdaten werden mit Wartezeit (30 s … 10 min) neu versucht.
 - `register`/`time-sync` werden in der Cloud nie beantwortet; ein Gerät wird nur über seine eigene Verbindung ausgewertet. Cloud-Geräte gelten nach 150 s ohne Meldung als offline.
-- Verbindungsstatus: `GET /api/state` → `cloud` (`enabled`, `devices`, `connected`, `error`). Der apptoken wird in der API maskiert (`***`).
+- Verbindungsstatus: `GET /api/state` → `cloud` (`enabled`, `devices`, `connected`, `error`, `notInCloud`). `notInCloud` nennt Cloud-Geräte, die nichts melden und die die Cloud als offline führt (nicht mit der Cloud verbunden bzw. Internetzugang des Geräts gesperrt – ein Zendure-Gerät meldet sich immer nur bei einem Broker). Je Gerät liefert `/api/state` `connection` (`http`|`mqtt`|`cloud`); das Dashboard zeigt sie als Symbol an der Kachel und als Zeile „Anbindung“ im Popup. Der apptoken wird in der API maskiert (`***`).
 - Nur in der Pi/Linux/Windows-Edition (nicht ESP32). Braucht Internet; die Reaktion ist langsamer als lokal – nur dort einsetzen, wo lokal nichts geht.
 
 ## PV-Prognose
