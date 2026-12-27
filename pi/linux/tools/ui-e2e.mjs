@@ -106,6 +106,10 @@ async function main() {
   await step("Kachel: Entladung bei Last 600 W", async () => { await setLoad(600); await waitFor(`${tag(0)}==='Entladung'||${tag(1)}==='Entladung'`, 25000, "Entladung"); await setLoad(0); await waitFor(`${tag(0)}==='Inaktiv'&&${tag(1)}==='Inaktiv'`, 25000, "wieder Inaktiv"); });
   await step("Popup: Klick auf Kachel oeffnet Detail mit Steuerung", async () => { await click('.node.bat[data-k="bat0"]'); await waitFor(`${dlg()}.open===true && !!${R}.querySelector('dialog.det [data-act="ctl-participate"]')`, 8000, "Popup offen"); });
 
+  await step("Anbindung: Kachel zeigt ein Symbol (HTTP lokal), das Popup nennt den Kanal", async () => {
+    await waitFor(`/HTTP lokal/.test(((${R}.querySelector('.node.bat[data-k="bat0"] .conn')||{}).title)||'') && !!${R}.querySelector('.node.bat[data-k="bat0"] .conn svg')`, 6000, "Symbol mit Tooltip an der Kachel");
+    await waitFor(`/Anbindung/.test((${R}.querySelector('dialog.det .det-b')||{}).textContent||'') && /HTTP lokal \\(zenSDK\\)/.test((${R}.querySelector('dialog.det .det-b')||{}).textContent||'')`, 6000, "Popup-Zeile 'Anbindung: HTTP lokal'");
+  });
   await step("Manuelles Laden: API + Popup-Button + Kachel zeigen den Zustand", async () => {
     await ev(`${R}.querySelector('dialog.det .ctl-w').value='300'`);
     await click('dialog.det [data-act="ctl-manual-start"]');

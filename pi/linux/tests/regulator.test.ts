@@ -383,3 +383,14 @@ test("Manuelles Entladen/Laden: wird bei erreichter Grenze abgelehnt, Auto-Stopp
   await reg.startManualDischarge(0, 300);
   assert.equal(reg.getSnapshot().devices[0].manualNote, null);
 });
+
+test("Snapshot: Anbindung je Gerät (HTTP lokal / MQTT lokaler Broker / Zendure-Cloud)", async () => {
+  const cfg = makeCfg(false);
+  cfg.devices = [
+    { ...cfg.devices[0], id: "h", label: "H" },
+    { ...cfg.devices[0], id: "m", label: "M", transport: "mqtt", prodkey: "p1", deviceId: "d1" },
+    { ...cfg.devices[0], id: "c", label: "C", transport: "mqtt", via: "cloud", prodkey: "p2", deviceId: "d2" },
+  ];
+  const reg = new Regulator(prepare(cfg), { gridCalls: 0, writes: [], async readGrid() { return 0; }, async readDevice() { return report(); }, async writeDevice() {} } as MockIo);
+  assert.deepEqual(reg.getSnapshot().devices.map((d) => d.connection), ["http", "mqtt", "cloud"]);
+});

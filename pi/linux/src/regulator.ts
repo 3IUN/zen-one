@@ -155,6 +155,8 @@ export interface Snapshot {
     dischargeAllowed: boolean;
     reverse: boolean;
     participates: boolean;
+    /** Anbindung: HTTP lokal (zenSDK), MQTT über den lokalen Broker oder MQTT über die Zendure-Cloud */
+    connection: "http" | "mqtt" | "cloud";
     inputLimit: number;
     manualActive: boolean;
     manualDischargeW: number;
@@ -2135,6 +2137,7 @@ export class Regulator {
         batteryless: !!ds.batteryless,
         rssi: ds.rssi ?? null,
         cellProtected: !!ds.cellProtected,
+        connection: dc.transport === "mqtt" ? (dc.via === "cloud" ? "cloud" : "mqtt") : "http",
         packs: (ds.packs ?? []).map((p) => ({ sn: p.sn, soc: p.soc, minVolt: p.minVolt, maxVolt: p.maxVolt, temp: p.temp })),
       };
     };

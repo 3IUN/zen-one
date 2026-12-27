@@ -47,6 +47,9 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .ico{width:32px;height:32px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:rgba(var(--c),.16);color:rgb(var(--c));flex:none;margin-right:9px}
 .ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conn{flex:0 0 auto;margin-left:6px;display:inline-flex;align-items:center;opacity:.7;color:rgb(var(--mut))}
+.conn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.conn.cloud{color:rgb(var(--home));opacity:.95}
 .no-part{flex:0 0 auto;margin-left:5px;color:rgb(var(--np));font-weight:800}
 .node.nopart{border-color:rgba(var(--np),.55);box-shadow:0 0 20px -8px rgba(var(--np),.45)}
 .node.nopart .tag{color:rgb(var(--np));font-weight:700}
@@ -185,6 +188,13 @@ table.packs td{padding:3px 4px;border-top:1px solid rgba(var(--ov),.06);font-var
 
 const ICON_PV = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>';
 const ICON_GRID = '<svg viewBox="0 0 24 24"><path d="M8 3l4 5 4-5M9 9h6M8.5 9v12M15.5 9v12M6 21h12M9.5 13h5M9.5 17h5"/></svg>';
+// Anbindung eines Geraets: Haus = HTTP lokal, Funk = MQTT (lokaler Broker), Wolke = Zendure-Cloud
+const ICON_CONN = {
+  cloud: '<svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.1 8.6 4.7 4.7 0 0 0 7 18z"/></svg>',
+  mqtt: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.8"/><path d="M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6M5.4 5.4a9.4 9.4 0 0 0 0 13.2M18.6 5.4a9.4 9.4 0 0 1 0 13.2"/></svg>',
+  http: '<svg viewBox="0 0 24 24"><path d="M4 11.5 12 4.5l8 7"/><path d="M6.5 10.5V19h11v-8.5"/></svg>',
+};
+const CONN_TXT = { cloud: 'Zendure-Cloud (MQTT)', mqtt: 'MQTT – lokaler Broker', http: 'HTTP lokal (zenSDK)' };
 const ICON_BAT = '<svg viewBox="0 0 24 24"><rect x="3" y="8" width="16" height="9" rx="2"/><path d="M21 11v3"/><path d="M6.5 11v3M9.5 11v3"/></svg>';
 const ICON_HOME = '<svg viewBox="0 0 24 24"><path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 10.5V20h13v-9.5"/><path d="M12.8 12.2l-2.6 3.6h2.2l-.6 2.7 2.9-3.9h-2.2z"/></svg>';
 
@@ -258,7 +268,7 @@ class ZoFlow extends HTMLElement {
       const out = d.participates === false;
       return `
       <div class="node bat" data-k="bat${i}" data-i="${i}" style="--c:var(--bat)">
-        <div class="n-top"><span class="ico">${ICON_BAT}</span><span class="lbl">${escHtml(d.label)}</span>${out ? '<span class="no-part" title="Nimmt nicht an der Steuerung teil – nur Anzeige">↺</span>' : ''}</div>
+        <div class="n-top"><span class="ico">${ICON_BAT}</span><span class="lbl">${escHtml(d.label)}</span><span class="conn" data-conn=""></span>${out ? '<span class="no-part" title="Nimmt nicht an der Steuerung teil – nur Anzeige">↺</span>' : ''}</div>
         ${inv ? '' : `<div class="full-line" data-full="${i}" title="Letzte Vollladung (100 %) – antippen für Datum">—</div>`}
         <div class="val"><span class="num">—</span><span class="unit">W</span></div>
         <div class="tag"></div>
@@ -522,6 +532,19 @@ class ZoFlow extends HTMLElement {
       const calib = d.calibActive === true;
       node.classList.toggle('charging', chgV || calib);
       node.style.setProperty('--c', np ? 'var(--np)' : calib ? 'var(--imp)' : chgV ? 'var(--chg)' : disV ? 'var(--dis)' : 'var(--bat)');
+      // Anbindungs-Symbol (HTTP lokal / MQTT lokal / Zendure-Cloud) live aktualisieren
+      {
+        const cn = ICON_CONN[d.connection] ? d.connection : '';   // unbekannt (z. B. ESP-Edition ohne Feld): kein Symbol
+        const el = node.querySelector('.conn');
+        if (el && !cn) { el.style.display = 'none'; el.dataset.conn = ''; }
+        else if (el && el.dataset.conn !== cn) {
+          el.style.display = '';
+          el.dataset.conn = cn;
+          el.innerHTML = ICON_CONN[cn];
+          el.title = 'Anbindung: ' + CONN_TXT[cn];
+          el.classList.toggle('cloud', cn === 'cloud');
+        }
+      }
       // Abzeichen "nimmt nicht an der Steuerung teil" live setzen/entfernen (Kachel wird nicht neu aufgebaut)
       {
         const top = node.querySelector('.n-top');
@@ -1279,6 +1302,12 @@ class ZoFlow extends HTMLElement {
       title.textContent = d.label;
       const p = Number(d.acPower ?? d.zenPower) || 0;
       const powerTxt = !d.available ? 'offline' : p > 20 ? Math.round(p) + ' W — entlädt' : p < -20 ? Math.abs(Math.round(p)) + ' W — lädt' : 'keine Leistung';
+      if (ICON_CONN[d.connection]) {
+        const cn = d.connection;
+        html += this._row('Anbindung', CONN_TXT[cn]);
+        if (cn === 'cloud') html += '<div class="ctl-hint">Läuft über die Zendure-Cloud: braucht Internet, die Reaktion ist langsamer als lokal.</div>';
+        if (cn === 'cloud' && st.cloud && (st.cloud.notInCloud || []).includes(d.label)) html += '<div class="ctl-hint ctl-note">⚠ Die Zendure-Cloud führt dieses Gerät als offline – es ist nicht mit der Cloud verbunden (nur lokal oder Internetzugang des Geräts gesperrt).</div>';
+      }
       if (!inv) html += this._row('Ladestand', !d.available ? 'offline' : (d.soc === null || d.soc === undefined) ? '–' : d.soc + ' %');
       {
         const rs = (d.rssi === null || d.rssi === undefined) ? null : Number(d.rssi);
@@ -1390,7 +1419,7 @@ class ZoFlow extends HTMLElement {
     if (!k || !k.startsWith('bat')) return '';
     const d = (this._st?.devices || [])[Number(k.slice(3))];
     if (!d) return '';
-    return JSON.stringify([d.available, d.participates, d.dischargeAllowed, d.reverse, d.inputLimit, d.manualActive, d.manualDischargeW, d.minSoc, d.maxSoc, d.calibActive, d.cellProtected, d.batteryless, d.manualNote]);
+    return JSON.stringify([d.available, d.participates, d.dischargeAllowed, d.reverse, d.inputLimit, d.manualActive, d.manualDischargeW, d.minSoc, d.maxSoc, d.calibActive, d.cellProtected, d.batteryless, d.manualNote, d.connection, ((this._st && this._st.cloud && this._st.cloud.notInCloud) || []).includes(d.label)]);
   }
 
   _syncDetail() {
