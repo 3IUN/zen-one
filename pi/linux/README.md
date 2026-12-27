@@ -81,7 +81,7 @@ Optionale UI-Auth: `ui.password` setzen (Basic Auth, `ui.user` Default `admin`);
 ## Dashboard (Energiefluss)
 
 - `flow.js` — eigene `<zo-flow>`-Web-Component (SVG-Energiefluss, Live per SSE, Detailfenster je Kachel mit Tages-Chart; manuelle Steuerung „Entladen/Netzladen erlauben“, „Nimmt an der Steuerung teil“, manuelles Laden/Entladen)
-- Hintergrund-Animation nach Wetter (Open-Meteo, ohne Key) und Tageszeit; Sonne (Korona, höhenabhängige Farbe) und Mond (Oberfläche, Erdlicht, echte Phase) aus Sonnenzeiten; Wolken in einem Canvas gezeichnet
+- Hintergrund-Animation nach Wetter (Open-Meteo, ohne Key) und Tageszeit; Sonne (Korona, höhenabhängige Farbe) und Mond (NASA-Foto, Erdlicht, echte Phase), Sterne nach Standort und Uhrzeit aus Sonnenzeiten; Wolken in einem Canvas gezeichnet
 - Statistik-Chart 24 h, Bericht (Energie/Tag, Tagesverlauf, Regalgüte, Stellbefehle, Störungen, Zyklusdauer), Log-Download
 
 ### Bedienung im Dashboard (Tipp/Klick)
