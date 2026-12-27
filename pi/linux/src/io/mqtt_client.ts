@@ -280,7 +280,11 @@ export class MqttClient extends EventEmitter {
           this.emit("error", e);
         }
       }
-      // SUBACK (9), PINGRESP (13) etc. — keine Aktion nötig
+      else if (p.type === 9 && p.body.length >= 3) {
+        // SUBACK: Rueckgabecodes je Topic (0x80 = abgelehnt)
+        this.emit("suback", (p.body[0] << 8) | p.body[1], [...p.body.subarray(2)]);
+      }
+      // PINGRESP (13) etc. — keine Aktion nötig
     }
   }
 

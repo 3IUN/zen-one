@@ -103,8 +103,10 @@ export class MqttHub {
   private cloudRetryAt = 0;
   private cloudErr = "";
   private cloudErrCount = 0;
-  /** true: Client-ID mit Suffix "-zo" (kickt eine parallele zendure_ha-Sitzung nicht); nach Fehlschlag wird die Original-ID probiert */
-  private cloudOwnId = true;
+  /** false: exakt die Client-ID aus der Zendure-API (so verlangt es der Cloud-Broker: nur damit werden Abos angenommen).
+   *  true: Suffix "-zo" (Notausweg, falls der Broker die Original-ID ablehnt). Wird bei abgelehnten Abos umgeschaltet. */
+  private cloudOwnId = false;
+  private cloudRejects = 0;
   /** deviceKey -> online laut Cloud-API (Stand des letzten Abrufs) */
   private cloudOnline: Record<string, boolean> = {};
   private cloudOnlineAt = 0;
@@ -283,6 +285,17 @@ export class MqttHub {
           const off = this.cloudStatus().notInCloud;
           if (off.length) this.opts.log(`Zendure-Cloud: ${off.join(", ")} ${off.length === 1 ? "wird" : "werden"} von der Cloud als offline geführt – nicht mit der Cloud verbunden (nur lokal oder Internetzugang des Geräts gesperrt)? Dann kommen darüber keine Daten.`);
         });
+        // Der Broker verbindet auch, wenn er das Abonnieren verweigert (SUBACK 0x80) - dann kommt nie etwas an. Erkennen, melden, ID-Variante wechseln.
+        cl.on("suback", (_id: number, codes: number[]) => {
+          if (this.cloudClient !== cl || !codes.includes(0x80)) return;
+          this.cloudRejects += 1;
+          const was = this.cloudOwnId ? "eigene Client-ID (-zo)" : "Original-Client-ID";
+          this.cloudErr = "Cloud hat das Abonnieren abgelehnt (Client-ID/Berechtigung)";
+          this.cloudOwnId = !this.cloudOwnId;
+          this.stopCloud(`Abo abgelehnt mit ${was}`);
+          this.cloudRetryAt = Date.now() + (this.cloudRejects >= 2 ? 300000 : 3000);
+          this.opts.log(`Zendure-Cloud: Abo abgelehnt (${was}) – ${this.cloudRejects >= 2 ? "beide Varianten abgelehnt, nächster Versuch in 5 min" : "versuche die andere Client-ID"}`);
+        });
         cl.on("close", () => this.opts.log("Zendure-Cloud getrennt — Reconnect läuft"));
         cl.on("error", (e: unknown) => {
           const m = e instanceof Error ? e.message : String(e);
@@ -297,6 +310,7 @@ export class MqttHub {
           }
         });
         cl.on("message", (topic: string, payload: string) => {
+          this.cloudRejects = 0;
           try { this.handleMessage(topic, payload, "cloud"); }
           catch (e) { this.opts.log(`Zendure-Cloud Nachricht Fehler (${topic}): ${e instanceof Error ? e.message : String(e)}`); }
         });

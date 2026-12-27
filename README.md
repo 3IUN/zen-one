@@ -26,7 +26,7 @@ Im Repo liegen zwei Editionen:
 - **Bericht** — Kalender (von–bis), 24-h-Ring, Tagesarchiv (ESP 10 Jahre, Pi dauerhaft)
 - **Steuerung unverändert** — die bewährte Regelung bleibt unverändert; Erweiterungen (Teilnahme an der Steuerung, Geräte ohne Akku, Zellspannungs-Schutz u. a.) sind davon getrennt
 - **Schutz geht vor** — Kälte-Weckruf, Kalibrierung und Zellspannungs-Schutz haben Vorrang vor manuellem Laden/Entladen (nur wenn der jeweilige Schutz eingeschaltet ist)
-- **Zendure-Cloud (optional)** — Geräte, die nur über die Zendure-Cloud erreichbar sind, werden über den Cloud-MQTT-Broker mitgeregelt; je Gerät wählbar (lokal oder Cloud). Pi/Linux/Windows-Edition
+- **Zendure-Cloud (optional)** — Geräte, die nur über die Zendure-Cloud erreichbar sind, werden über den Cloud-MQTT-Broker mitgeregelt; je Gerät wählbar (lokal oder Cloud); nicht gleichzeitig mit der zendure_ha-Cloud desselben Kontos. Pi/Linux/Windows-Edition
 - **Geräte ohne Akku** (reine Wechselrichter) bleiben erreichbar und werden als „voll“ behandelt (kein Laden, Einspeisen möglich)
 - **Dry-Run als Standard**, Update-Check + OTA
 

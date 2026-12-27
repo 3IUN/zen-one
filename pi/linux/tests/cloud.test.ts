@@ -78,7 +78,7 @@ test("Cloud: nur aktiv, wenn eingeschaltet UND ein Geraet ueber die Cloud laeuft
   assert.equal(fetched, 1);
   assert.equal(s.clients.length, 1);
   const o = s.clients[0].opts;
-  assert.deepEqual([o.host, o.port, o.username, o.password, o.clientId, o.protocolLevel, o.cleanSession], ["cloud.example", 1884, "u", "p", "cid-9-zo", 3, false]);
+  assert.deepEqual([o.host, o.port, o.username, o.password, o.clientId, o.protocolLevel, o.cleanSession], ["cloud.example", 1884, "u", "p", "cid-9", 3, false]);
   assert.equal(s.clients[0].started, true);
   assert.equal(s.hub.cloudStatus().connected, false);
   s.clients[0].up();
@@ -140,12 +140,12 @@ test("Cloud: mehrere Verbindungsfehler ohne Erfolg -> Client wird verworfen, Zug
   const s = setup([dev({ id: "c", via: "cloud" })], { enabled: true, apptoken: "TOK" });
   s.hub.start(); await sleep(20);
   const cl = s.clients[0];
-  assert.equal(cl.opts.clientId, "cid-1-zo", "zuerst eigene Client-ID (stoert keine parallele HA-Sitzung)");
+  assert.equal(cl.opts.clientId, "cid-1", "zuerst die Original-Client-ID (nur damit nimmt der Broker Abos an)");
   for (let i = 0; i < 4; i++) cl.emit("error", new Error("CONNACK abgelehnt"));
   assert.equal(cl.stopped, true);
   (s.hub as any).cloudRetryAt = 0;
   (s.hub as any).applyCloud(); await sleep(20);
-  assert.equal(s.clients[1].opts.clientId, "cid-1", "nach Fehlschlag: Original-Client-ID");
+  assert.equal(s.clients[1].opts.clientId, "cid-1-zo", "nach Fehlschlag: die andere Variante (Suffix)");
   assert.equal(s.hub.cloudStatus().connected, false);
   assert.match(s.hub.cloudStatus().error, /CONNACK/);
   s.hub.stop();
@@ -276,4 +276,26 @@ test("Cloud: Geraete, die die Cloud als offline fuehrt und die nichts melden, we
   s.clients[0].emit("message", "iot/prodc/dk-off/properties/report", JSON.stringify({ properties: { electricLevel: 50, acMode: 1, socLimit: 0 } }));
   assert.deepEqual(s.hub.cloudStatus().notInCloud, []);
   s.hub.stop();
+});
+
+test("Cloud: abgelehnte Subscriptions (SUBACK 0x80) werden gemeldet und loesen den Wechsel der Client-ID-Variante aus", async () => {
+  const s = setup([dev({ id: "c", via: "cloud" })], { enabled: true, apptoken: "TOK" });
+  s.hub.start(); await sleep(20);
+  const first = s.clients[0];
+  first.up();
+  assert.equal(first.opts.clientId, "cid-1");
+  first.emit("suback", 1, [0x80]);                    // Broker verbindet, verweigert aber das Abonnieren
+  assert.equal(first.stopped, true, "Client verworfen");
+  assert.match(s.hub.cloudStatus().error, /abgelehnt/);
+  assert.ok(s.logs.some((l) => /Abo abgelehnt \(Original-Client-ID\)/.test(l)));
+  (s.hub as any).cloudRetryAt = 0; (s.hub as any).applyCloud(); await sleep(20);
+  assert.equal(s.clients[1].opts.clientId, "cid-1-zo", "zweiter Versuch mit der anderen ID");
+  s.clients[1].up();
+  s.clients[1].emit("suback", 2, [0x80]);             // auch das abgelehnt -> lange Pause, kein Dauerfeuer
+  assert.ok(Date.now() < (s.hub as any).cloudRetryAt - 200000, "nach zwei abgelehnten Varianten ~5 min Pause");
+  // angenommene Abos aendern nichts
+  const t = setup([dev({ id: "c", via: "cloud" })], { enabled: true, apptoken: "TOK" });
+  t.hub.start(); await sleep(20); t.clients[0].up(); t.clients[0].emit("suback", 1, [0, 0, 0, 0]);
+  assert.equal(t.clients[0].stopped, false);
+  s.hub.stop(); t.hub.stop();
 });

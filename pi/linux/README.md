@@ -117,7 +117,7 @@ Geräte, die nur über die Zendure-Cloud erreichbar sind (z. B. eine Insel-Anlag
 
 - Config: `"cloud": { "enabled": true, "apptoken": "<base64>" }` und beim MQTT-Gerät `"via": "cloud"` (Standard: lokaler Broker). Im Konfigurator: MQTT → „Zendure-Cloud“ bzw. je Gerät „Verbindung“.
 - Die Zugangsdaten des Cloud-Brokers liefert die Zendure-API zusammen mit der Geräteliste (wie bei zendure_ha); Z-One verbindet sich als zweiter MQTT-Client (MQTT 3.1, persistente Session) nur, wenn die Cloud eingeschaltet ist **und** ein Gerät über die Cloud läuft.
-- Mit eigener Client-ID, damit eine parallel laufende Home-Assistant-Integration nicht getrennt wird; schlägt das fehl, wird die Original-ID probiert. Nicht abrufbare Zugangsdaten werden mit Wartezeit (30 s … 10 min) neu versucht.
+- Der Cloud-Broker nimmt Abonnements **nur mit der Client-ID aus der Zendure-API** an (wie bei zendure_ha, per Messung belegt). Dieselbe ID nutzt auch die Home-Assistant-Integration: die Cloud deshalb nur in einem von beiden nutzen, sonst trennen sie sich gegenseitig. Verweigert der Broker ein Abo (SUBACK 0x80), wird das gemeldet und die Variante mit Suffix probiert; nicht abrufbare Zugangsdaten werden mit Wartezeit (30 s … 10 min) neu versucht.
 - `register`/`time-sync` werden in der Cloud nie beantwortet; ein Gerät wird nur über seine eigene Verbindung ausgewertet. Cloud-Geräte gelten nach 150 s ohne Meldung als offline.
 - Verbindungsstatus: `GET /api/state` → `cloud` (`enabled`, `devices`, `connected`, `error`). Der apptoken wird in der API maskiert (`***`).
 - Nur in der Pi/Linux/Windows-Edition (nicht ESP32). Braucht Internet; die Reaktion ist langsamer als lokal – nur dort einsetzen, wo lokal nichts geht.

@@ -252,7 +252,7 @@
     </div>
     <div id="cloudBlock" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
       <h2 style="font-size:14px">Zendure-Cloud <span class="sub">(optional)</span></h2>
-      <p class="sub">Für Geräte, die nur über die Zendure-Cloud erreichbar sind (z.&nbsp;B. eine Insel-Anlage): Z-One verbindet sich mit dem Cloud-Broker, liest die Werte und steuert das Gerät dort mit. Je Gerät unter „Geräte“ bei <b>Verbindung</b> auf „Zendure-Cloud“ stellen (nur MQTT-Geräte). Braucht Internet, die Reaktion ist langsamer als lokal – nur dort nutzen, wo lokal nichts geht. Läuft parallel die Home-Assistant-Integration mit demselben Konto, nutzt Z-One eine eigene Client-ID, damit sich beide nicht gegenseitig trennen.</p>
+      <p class="sub">Für Geräte, die nur über die Zendure-Cloud erreichbar sind (z.&nbsp;B. eine Insel-Anlage): Z-One verbindet sich mit dem Cloud-Broker, liest die Werte und steuert das Gerät dort mit. Je Gerät unter „Geräte“ bei <b>Verbindung</b> auf „Zendure-Cloud“ stellen (nur MQTT-Geräte). Braucht Internet, die Reaktion ist langsamer als lokal – nur dort nutzen, wo lokal nichts geht. Wichtig: Der Cloud-Broker nimmt Abos nur mit der Client-ID aus der Zendure-API an – dieselbe, die auch die Home-Assistant-Integration (zendure_ha) benutzt. Die Cloud deshalb nur in <b>einem</b> von beiden nutzen, sonst trennen sie sich gegenseitig.</p>
       <label class="chk"><input type="checkbox" id="cloud-enabled"> Zendure-Cloud nutzen</label>
       <label>apptoken (base64 — aus der Zendure-App bzw. der Zendure-HA-Integration) <input type="password" id="cloud-apptoken" autocomplete="off"></label>
       <div class="msg" id="cloudConnState"></div>
