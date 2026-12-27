@@ -349,3 +349,37 @@ test("Akku-Gerät mit kurzem Teil-Report (ohne electricLevel) behält den letzte
   assert.equal(d.soc, 55, "SoC bleibt erhalten");
   assert.equal(d.available, true);
 });
+
+test("Manuelles Entladen/Laden: wird bei erreichter Grenze abgelehnt, Auto-Stopp merkt den Grund (kein stilles Zurueckspringen)", async () => {
+  const cfg = makeCfg(false);
+  cfg.regulation.idleSkip.enabled = false;
+  let soc = 8;
+  const io = {
+    gridCalls: 0, writes: [] as any[],
+    async readGrid() { return 0; },
+    async readDevice() { return report({ soc, socLimit: soc >= 100 ? 1 : soc <= 10 ? 2 : 0, acMode: 1 }); },
+    async writeDevice() {},
+  } as MockIo;
+  const reg = new Regulator(prepare(cfg), io);
+  await reg.cycle();
+  // leer (soc <= minSoc): Entladen wird abgelehnt, nichts wird gestartet
+  await assert.rejects(reg.startManualDischarge(0, 300), /nicht über minSoc 10/);
+  assert.equal(reg.getSnapshot().devices[0].manualDischargeW, 0);
+  // voll: Laden wird abgelehnt
+  soc = 100; await reg.cycle();
+  await assert.rejects(reg.startManual(0, 300), /Akku ist voll/);
+  assert.equal(reg.getSnapshot().devices[0].manualActive, false);
+  // normal: Start klappt; faellt der Akku waehrend des Betriebs auf minSoc, endet es MIT Begruendung
+  soc = 60; await reg.cycle();
+  await reg.startManualDischarge(0, 300);
+  assert.equal(reg.getSnapshot().devices[0].manualDischargeW, 300);
+  soc = 9;
+  for (let i = 0; i < 3; i++) await reg.cycle();
+  const d = reg.getSnapshot().devices[0];
+  assert.equal(d.manualDischargeW, 0, "automatisch beendet");
+  assert.match(String(d.manualNote), /automatisch beendet.*minSoc 10 %|Entladesperre/, "Grund im Snapshot: " + d.manualNote);
+  // neuer Start loescht den Hinweis
+  soc = 60; await reg.cycle();
+  await reg.startManualDischarge(0, 300);
+  assert.equal(reg.getSnapshot().devices[0].manualNote, null);
+});

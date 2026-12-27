@@ -156,6 +156,8 @@ export interface Snapshot {
     inputLimit: number;
     manualActive: boolean;
     manualDischargeW: number;
+    /** Grund, warum ein manuelles Laden/Entladen zuletzt automatisch beendet wurde (10 min sichtbar) */
+    manualNote?: string | null;
     capacityKwh: number;
     gridOffModeConfig: number;
     gridOffMode: number | null;
@@ -236,6 +238,8 @@ export class Regulator {
   private manualApplied = new Map<number, number>();
   /** Manuelles Entladen: feste Entladeleistung (W) je Gerät (0/nicht gesetzt = aus) */
   private manualDischarge = new Map<number, number>();
+  /** Auto-Stopp-Grund je Geraet, damit das Popup nicht kommentarlos zurueckspringt */
+  private manualNote = new Map<number, { text: string; at: number }>();
   /** Manuelles Entladen: zuletzt ans Gerät geschriebene Leistung (W) je Gerät */
   private manualDischargeApplied = new Map<number, number>();
   /** Schalter-Stand vor Beginn des manuellen Entladens (für Wiederherstellung) */
@@ -463,6 +467,11 @@ export class Regulator {
     const w = Math.round(Number(limit));
     if (!Number.isFinite(w) || w < 50) throw new Error("Ladeleistung muss mindestens 50 W sein");
     if (w > Math.round(dc.maxInputPower || 2400)) throw new Error(`Ladeleistung höchstens ${Math.round(dc.maxInputPower || 2400)} W`);
+    const dsC = this.st.devices[index];
+    if (dsC && dsC.available && (dsC.socLimit === 1 || (dsC.soc !== null && dsC.soc >= 100))) {
+      throw new Error(`Laden nicht möglich: Akku ist voll (${dsC.soc ?? 100} %)`);
+    }
+    this.manualNote.delete(index);
     // Gegenseitige Exklusion: manuelles Laden und Entladen dürfen nicht gleichzeitig aktiv sein.
     if (this.manualDischarge.has(index)) await this.stopManualDischarge(index);
     return this.setDeviceControl(index, { dischargeAllowed: false, reverse: false, inputLimit: w });
@@ -508,6 +517,21 @@ export class Regulator {
     const w = Math.round(Number(watts));
     if (!Number.isFinite(w) || w < 50) throw new Error("Entladeleistung muss mindestens 50 W sein");
     if (w > Math.round(dc.maxOutput || 2400)) throw new Error(`Entladeleistung höchstens ${Math.round(dc.maxOutput || 2400)} W`);
+    // Schon an der Entladegrenze? Dann ablehnen statt es zu starten und im naechsten Zyklus kommentarlos wieder zu beenden.
+    const dsD = this.st.devices[index];
+    if (dsD && dsD.available) {
+      if (dsD.cellProtected) throw new Error("Entladen nicht möglich: Zellspannungs-Schutz ist aktiv");
+      if (dsD.socLimit === 2 || (dsD.soc !== null && dsD.soc <= dc.minSoc)) {
+        throw new Error(`Entladen nicht möglich: Ladestand ${dsD.soc ?? 0} % ist nicht über minSoc ${dc.minSoc} % – minSoc senken oder erst laden`);
+      }
+    }
+    this.manualNote.delete(index);
+    // Wie beim manuellen Laden: ein laufendes Ladefenster / ein Kälte-Weckruf wird von Hand beendet
+    if (this.coldRun.has(index)) await this.stopCold(index, "von Hand beendet", true);
+    if (this.charging.has(index)) {
+      this.charging.delete(index);
+      this.chargeBlocked.add(index);
+    }
     // Gegenseitige Exklusion: manuelles Entladen und Laden dürfen nicht gleichzeitig aktiv sein.
     if (this.isManualCharge(dc) || dc.inputLimit > 0) await this.stopManual(index);
     // Wie beim manuellen Laden: Schalter sperren, damit Entladen/Netzladen im Popup
@@ -645,6 +669,8 @@ export class Regulator {
         const ds = st.devices[i];
         if (ds.available && (ds.socLimit === 2 || ds.cellProtected || (ds.soc !== null && ds.soc <= dc.minSoc))) {
           await this.stopManualDischarge(i);
+          const why = ds.cellProtected ? "Zellspannungs-Schutz aktiv" : ds.socLimit === 2 ? "Entladesperre des Geräts (Akku leer)" : `minSoc ${dc.minSoc} % erreicht`;
+          this.manualNote.set(i, { text: `Manuelles Entladen automatisch beendet: ${why}`, at: Date.now() });
           this.log(`${dc.label}: manuelles Entladen beendet (minSoc/leer erreicht)`);
           continue;
         }
@@ -660,6 +686,7 @@ export class Regulator {
       const ds = st.devices[i];
       if (ds.available && (ds.socLimit === 1 || ds.soc >= 100)) {
         await this.stopManual(i, true);
+        this.manualNote.set(i, { text: "Manuelles Laden automatisch beendet: Akku voll", at: Date.now() });
         continue;
       }
       const limit = Math.round(Number(dc.inputLimit) || 0);
@@ -1037,7 +1064,7 @@ export class Regulator {
       if (this.chargeBlocked.has(i)) continue; // von Hand beendet -> im Fenster nicht neu starten
       if (this.calibRun.has(i)) continue;
       if (this.coldRun.has(i)) continue;
-      if (this.isManualCharge(dc)) continue;
+      if (this.isManualCharge(dc) || this.manualDischarge.has(i)) continue;   // manuelles Laden/Entladen hat Vorrang
       if (w.devices !== undefined && !w.devices.includes(dc.id)) continue;
       if (!ds.available) continue;
       if (ds.socLimit === 1) continue; // voll
@@ -1159,7 +1186,7 @@ export class Regulator {
       const dc = cfg.devices[i];
       const ds = st.devices[i];
       if (!on.has(dc.id) || this.coldRun.has(i)) continue;
-      if (this.calibRun.has(i) || this.isManualCharge(dc) || this.charging.has(i)) continue;
+      if (this.calibRun.has(i) || this.isManualCharge(dc) || this.manualDischarge.has(i) || this.charging.has(i)) continue;
       if (!ds.available || !this.isCold(ds)) continue;
       if (ds.socLimit === 1 || ds.soc >= 100) continue;
       const day = this.coldDay(dc.id, today);
@@ -1301,7 +1328,7 @@ export class Regulator {
         continue;
       }
       if (this.charging.has(i)) continue; // Ladefenster läuft gerade
-      if (this.isManualCharge(dc)) continue; // manuelles Laden hat Vorrang
+      if (this.isManualCharge(dc) || this.manualDischarge.has(i)) continue; // manuelles Laden/Entladen hat Vorrang
       if (this.coldRun.has(i)) continue; // Kälte-Weckruf hat Vorrang
 
       const limit = dc.maxInputPower;
@@ -2025,6 +2052,7 @@ export class Regulator {
         inputLimit: Number(dc.inputLimit) || 0,
         manualActive: this.isManualCharge(dc),
         manualDischargeW: Number(this.manualDischarge.get(i)) || 0,
+        manualNote: (() => { const n = this.manualNote.get(i); return n && Date.now() - n.at < 600000 ? n.text : null; })(),
         capacityKwh: Number(dc.capacityKwh) > 0 ? dc.capacityKwh : (ds.repCapacity ?? 0),
         gridOffModeConfig: dc.gridOffMode,
         gridOffMode: ds.gridOffMode,

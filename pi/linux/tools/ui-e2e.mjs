@@ -129,6 +129,25 @@ async function main() {
     await waitFor(`${btnText("ctl-manual-dstart")}.includes('starten')`, 8000, "Popup zeigt 'Entladen starten'");
     await waitFor(`${tag(0)}==='Inaktiv'`, 20000, "Kachel wieder Inaktiv");
   });
+  await step("Manuelles Entladen bei erreichter minSoc: Popup meldet den Grund statt still zurueckzuspringen", async () => {
+    await api("/api/device/control", { index: 0, minSoc: 75 });                 // Geraet a steht bei ~60 % -> unter minSoc
+    await waitFor(`${btnText("ctl-manual-dstart")}.includes('starten')`, 8000, "Popup aktuell");
+    await ev(`${R}.querySelector('dialog.det .ctl-wd').value='300'`);
+    await click('dialog.det [data-act="ctl-manual-dstart"]');
+    await waitFor(`/nicht möglich|nicht moeglich/i.test((${R}.querySelector('dialog.det .ctl-msg')||{}).textContent||'')`, 6000, "Fehlermeldung im Popup");
+    eq((await state()).devices[0].manualDischargeW, 0, "nichts gestartet");
+    await api("/api/device/control", { index: 0, minSoc: 10 });
+  });
+  await step("Manuelles Entladen wird waehrend des Betriebs beendet (minSoc steigt): Hinweis im Popup", async () => {
+    await waitFor(`${btnText("ctl-manual-dstart")}.includes('starten')`, 8000, "Popup aktuell");
+    await ev(`${R}.querySelector('dialog.det .ctl-wd').value='300'`);
+    await click('dialog.det [data-act="ctl-manual-dstart"]');
+    await waitFor(`${btnText("ctl-manual-dstop")}.includes('beenden')`, 8000, "Entladen laeuft");
+    await api("/api/device/control", { index: 0, minSoc: 75 });
+    await waitFor(`/automatisch beendet/.test((${R}.querySelector('dialog.det .ctl-note')||{}).textContent||'')`, 15000, "Hinweis 'automatisch beendet' im Popup");
+    await waitFor(`${btnText("ctl-manual-dstart")}.includes('starten')`, 8000, "Button wieder 'starten'");
+    await api("/api/device/control", { index: 0, minSoc: 10 });
+  });
   await step("Nimmt an Steuerung teil: Zwei-Klick-Bestaetigung, API, Popup, Kachel-Abzeichen live", async () => {
     await click('dialog.det [data-act="ctl-participate"]');
     await waitFor(`${btnText("ctl-participate")}.includes('Sicher')`, 3000, "Bestaetigungsabfrage");

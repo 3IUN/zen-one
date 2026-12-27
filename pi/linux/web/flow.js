@@ -1358,6 +1358,7 @@ class ZoFlow extends HTMLElement {
         html += `<div class="ctl-hint">Entlädt mit der gewählten Leistung aus dem Akku; die Regelung pausiert für dieses Gerät.</div>`;
       }
       }
+      if (d.manualNote && !(d.manualActive === true || (Number(d.manualDischargeW) || 0) > 0)) html += `<div class="ctl-hint ctl-note">ℹ ${escHtml(d.manualNote)}</div>`;
       html += '<div class="ctl-msg" hidden></div>';
 
       if (d.packs && d.packs.length) {
@@ -1389,7 +1390,7 @@ class ZoFlow extends HTMLElement {
     if (!k || !k.startsWith('bat')) return '';
     const d = (this._st?.devices || [])[Number(k.slice(3))];
     if (!d) return '';
-    return JSON.stringify([d.available, d.participates, d.dischargeAllowed, d.reverse, d.inputLimit, d.manualActive, d.manualDischargeW, d.minSoc, d.maxSoc, d.calibActive, d.cellProtected, d.batteryless]);
+    return JSON.stringify([d.available, d.participates, d.dischargeAllowed, d.reverse, d.inputLimit, d.manualActive, d.manualDischargeW, d.minSoc, d.maxSoc, d.calibActive, d.cellProtected, d.batteryless, d.manualNote]);
   }
 
   _syncDetail() {
