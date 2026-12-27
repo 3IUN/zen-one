@@ -49,7 +49,7 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .conn{flex:0 0 auto;margin-left:6px;display:inline-flex;align-items:center;opacity:.7;color:rgb(var(--mut))}
 .conn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.conn.cloud{color:rgb(var(--home));opacity:.95}
+.conn.via-cloud{color:rgb(var(--home));opacity:.95}   /* nicht ".cloud": die Wetter-Animation nutzt diese Klasse */
 .no-part{flex:0 0 auto;margin-left:5px;color:rgb(var(--np));font-weight:800}
 .node.nopart{border-color:rgba(var(--np),.55);box-shadow:0 0 20px -8px rgba(var(--np),.45)}
 .node.nopart .tag{color:rgb(var(--np));font-weight:700}
@@ -542,7 +542,7 @@ class ZoFlow extends HTMLElement {
           el.dataset.conn = cn;
           el.innerHTML = ICON_CONN[cn];
           el.title = 'Anbindung: ' + CONN_TXT[cn];
-          el.classList.toggle('cloud', cn === 'cloud');
+          el.classList.toggle('via-cloud', cn === 'cloud');
         }
       }
       // Abzeichen "nimmt nicht an der Steuerung teil" live setzen/entfernen (Kachel wird nicht neu aufgebaut)

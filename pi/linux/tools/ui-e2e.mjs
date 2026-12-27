@@ -110,6 +110,26 @@ async function main() {
     await waitFor(`/HTTP lokal/.test(((${R}.querySelector('.node.bat[data-k="bat0"] .conn')||{}).title)||'') && !!${R}.querySelector('.node.bat[data-k="bat0"] .conn svg')`, 6000, "Symbol mit Tooltip an der Kachel");
     await waitFor(`/Anbindung/.test((${R}.querySelector('dialog.det .det-b')||{}).textContent||'') && /HTTP lokal \\(zenSDK\\)/.test((${R}.querySelector('dialog.det .det-b')||{}).textContent||'')`, 6000, "Popup-Zeile 'Anbindung: HTTP lokal'");
   });
+  await step("Anbindung Cloud/MQTT: Symbol sitzt rechts neben dem Namen (kein Konflikt mit der Wetter-Wolke), Popup nennt den Kanal", async () => {
+    const cfg = (await api("/api/config")).config;
+    const orig = JSON.parse(JSON.stringify(cfg.devices[1]));
+    cfg.devices[1] = { ...cfg.devices[1], transport: "mqtt", via: "cloud", prodkey: "pcX", deviceId: "dvX", sn: "SNX", kind: "solarflow" };
+    const put = (c) => fetch(`http://127.0.0.1:${APP}/api/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config: c }) }).then((r) => r.json());
+    eq((await put(cfg)).ok, true, "PUT");
+    try {
+      const geo = `(()=>{const n=${R}.querySelector('.node.bat[data-k="bat1"]');const c=n.querySelector('.conn');const l=n.querySelector('.lbl').getBoundingClientRect();const r=c.getBoundingClientRect();const nr=n.getBoundingClientRect();return {cn:c.dataset.conn,right:r.left>=l.right-1,inside:r.left>=nr.left&&r.right<=nr.right&&r.top>=nr.top&&r.bottom<=nr.bottom,w:Math.round(r.width)}})()`;
+      await waitFor(`(()=>{const g=${geo};return g.cn==='cloud'&&g.right&&g.inside&&g.w===13})()`, 8000, "Cloud-Symbol rechts neben dem Namen");
+      await click('.node.bat[data-k="bat1"]');
+      await waitFor(`/Zendure-Cloud \\(MQTT\\)/.test((${R}.querySelector('dialog.det .det-b')||{}).textContent||'') && /langsamer als lokal/.test((${R}.querySelector('dialog.det .det-b')||{}).textContent||'')`, 6000, "Popup nennt die Cloud-Anbindung");
+      await ev(`${dlg()}.close&&${dlg()}.close()`);
+    } finally {
+      cfg.devices[1] = orig; await put(cfg);
+    }
+    await waitFor(`(${R}.querySelector('.node.bat[data-k="bat1"] .conn')||{dataset:{}}).dataset.conn==='http'`, 8000, "Symbol wieder HTTP");
+    // die folgenden Schritte arbeiten im Popup von Geraet 0
+    await click('.node.bat[data-k="bat0"]');
+    await waitFor(`${dlg()}.open===true && !!${R}.querySelector('dialog.det [data-act="ctl-participate"]')`, 8000, "Popup Geraet 0 wieder offen");
+  });
   await step("Manuelles Laden: API + Popup-Button + Kachel zeigen den Zustand", async () => {
     await ev(`${R}.querySelector('dialog.det .ctl-w').value='300'`);
     await click('dialog.det [data-act="ctl-manual-start"]');
