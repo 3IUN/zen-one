@@ -48,7 +48,9 @@ Server, ohne Pi und ohne Cloud.
 
 **MQTT**
 - Eigener Client (TCP/TLS, CONNECT/SUBSCRIBE/PUBLISH/PING, Reconnect mit Backoff)
-- Topics: `/<productKey>/<deviceId>/properties/report`, `…/energy`, `…/properties/write`, `…/function/invoke`
+- Topics: `/<productKey>/<deviceId>/properties/report`, `…/energy`, `…/properties/write`, `…/function/invoke` — Antworten kommen auch als `iot/<productKey>/<deviceId>/…` und werden verarbeitet
+- Aktive Vollabfrage (`properties/read` mit `getAll`) beim Verbinden und alle 60 s; `packData` wird je Pack zusammengeführt
+- Geräte ohne Akku (kein `electricLevel`) bleiben erreichbar und gelten nach ca. 150 s als „voll“
 - Beantwortet `register` (`register/replay`) und `time-sync` (`time-sync/reply`)
 - Befehlsübersetzung des Sollwerts (positiv = entladen, negativ = laden) je Gerätetyp:
   - **Hyper**: `deviceAutomation` (Entladen/Laden), Standby bei 0

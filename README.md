@@ -24,6 +24,9 @@ Im Repo liegen zwei Editionen:
 - **Für Alexa optimiert** — läuft als Kiosk auf dem Echo Show (WallPanel/Kiosk-Mode), kompakte Optik für Silk; **auch für kleine Bildschirme** geeignet
 - **MQTT** — eingebauter Broker auf dem ESP (bis 3 Geräte) inkl. z-one als Teilnehmer; MQTT-Geräte (Hyper, AIO, Ace, Hub, SolarFlow); externer Broker bleibt möglich
 - **Bericht** — Kalender (von–bis), 24-h-Ring, Tagesarchiv (ESP 10 Jahre, Pi dauerhaft)
+- **Regelung wie das Original** — der Regelkern entspricht Surfers Controller v5.4.0; per Paritätstest gegen das echte Script belegt (0 W Abweichung, `tools/surfer-parity.ts`). Eigene Erweiterungen sind ausdrücklich getrennt (Teilnahme an der Steuerung, Geräte ohne Akku, Zellspannungs-Schutz u. a.)
+- **Schutz geht vor** — Kälte-Weckruf, Kalibrierung und Zellspannungs-Schutz haben Vorrang vor manuellem Laden/Entladen (nur wenn der jeweilige Schutz eingeschaltet ist)
+- **Geräte ohne Akku** (reine Wechselrichter) bleiben erreichbar und werden als „voll“ behandelt (kein Laden, Einspeisen möglich)
 - **Dry-Run als Standard**, Update-Check + OTA
 
 ## Die Oberfläche
@@ -49,7 +52,9 @@ Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** a
 - **Solar**: Erzeugung jetzt, Solar heute, Prognose heute/morgen, Wetter, Eingang je Gerät, Tages-Chart
 - **Netz**: Leistung, Bezug/Einspeisung heute, Sollwert, Chart
 - **Haus**: Verbrauch, Autarkie/Eigenverbrauch, Herkunft des Stroms, Chart
-- **Gerät**: Ladestand, WLAN-Signal, Leistung, Vorgabe der Regelung, Solar-Eingang, verfügbar bis minSoc, Akku-Größe, Ladegrenzen, Max-Leistung, Zustand (Ladestatus-Grenze, Einspeisung, Betriebsart, Off-Grid-Steckdose/-Leistung), zuletzt voll geladen, **Steuerung** (minSoc-Schieberegler 5–80 % in 5er-Schritten – wird erst nach 10 s unverändertem Wert übernommen; Entladen erlauben, Netzladen erlauben, manuelles Laden starten/stoppen), Akkupacks (SOC, Zellspannung, Temperatur), Batterieleistungs-Chart
+- **Gerät**: Ladestand, WLAN-Signal, Leistung, Vorgabe der Regelung, Solar-Eingang, verfügbar bis minSoc, Akku-Größe, Ladegrenzen, Max-Leistung, Zustand (Ladestatus-Grenze, Einspeisung, Betriebsart, Off-Grid-Steckdose/-Leistung), zuletzt voll geladen, **Steuerung** (minSoc-Schieberegler 5–80 % in 5er-Schritten – wird erst nach 5 s unverändertem Wert übernommen; **Nimmt an der Steuerung teil** (rausnehmen = nur Anzeige, mit Bestätigung), Entladen erlauben, Netzladen erlauben, **manuelles Laden und Entladen** mit fester Leistung (schließen sich gegenseitig aus; bei leerem/vollem Gerät oder aktivem Schutz mit Meldung abgelehnt, ein automatischer Stopp wird im Popup begründet)), Akkupacks (SOC, Zellspannung, Temperatur), Batterieleistungs-Chart
+
+**Kachelstatus (Batterie)**: Offline · Nur Anzeige (lila, Gerät nimmt nicht an der Steuerung teil) · Manuell laden · Manuell entladen · Kalibrierung · Ladung · Entladung · Inaktiv. Das Popup folgt Änderungen sofort, auch wenn sie von außen kommen (z. B. API).
 
 **Bereiche unter dem Fluss**
 - **Statistik 24 h**, **Energie je Tag** (5 Tage sichtbar, aufklappbar), Chart-Tabs (Energie, Leistung, Solar/Batterie/Netz, Typischer Tagesverlauf, Regelgüte, Stellbefehle, Störungen, Zyklusdauer)
@@ -58,15 +63,16 @@ Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** a
 ### Konfigurator — `/setup.html`
 
 - **Netzmessung**: Shelly 3EM (IP, EM-ID) oder HTTP-JSON-Zähler (URL, Feld, invertiert)
-- **Geräte**: HTTP/MQTT, IP bzw. Prodkey/DeviceId, Label, minSoc/maxSoc, maxOutput/maxInputPower, Kapazität, Off-Grid-Modus, „Laden erlauben“ / „Entladen erlauben“, Test-Buttons; **Netzwerkscan** liest minSoc/maxSoc, echte Leistung und Kapazität direkt vom Gerät
+- **Geräte**: HTTP/MQTT, IP bzw. Prodkey/DeviceId, Label, minSoc/maxSoc, maxOutput/maxInputPower, Kapazität, Off-Grid-Modus, **Regelung an/aus** je Gerät (nimmt an der Steuerung teil), **Akku** (automatisch erkennen / vorhanden / kein Akku), Test-Buttons; **Netzwerkscan** liest minSoc/maxSoc, echte Leistung und Kapazität direkt vom Gerät
 - **MQTT**: Broker (Host, Port, Benutzer, Passwort, User-ID), optional lokaler Broker auf dem ESP
 - **Benachrichtigungen**: Signal/WhatsApp (CallMeBot) oder Webhook; **Watchdog & Tagesübersicht** als eigener Block darin (Hauptschalter „Watchdog aktiv“ + je Ereignis wählbar: offline / voll / Pack / Temperatur (zu heiß & zu kalt) / Heizung / Kalibrierung / Morgen-/Abendbericht)
-- **Regelung**: gruppiert (Grundparameter / Entladen / Laden / Balance & Richtung) mit Erklär-Tooltip je Wert; Intervall, Sollwert, Hysterese, Dämpfung, Sprungfaktor, **Schnellpfad auch bei steigender Last** (`jumpBothWays`), Verteilungs-Schwellen, Haltezeit, SOC-Ausgleich, Start/Stop-Leistungen, Richtungs-Cooldown, gridReverse-Modus, Lade-/Entlade-Reset-Marge, Fix-Entladung
+- **Gerätesicherheit** (unter „Geräte“): **Zellspannungs-Schutz** (Entladen sperren unter … V, freigeben über … V; getrennt von der Benachrichtigungs-Warnung), **Kälte-Weckruf** und **Auto-Kalibrierung**. Diese Schutzmaßnahmen haben Vorrang vor manuellem Laden/Entladen
+- **Regelung**: gruppiert (Grundparameter / Entladen / Laden / Balance & Richtung) mit Erklär-Tooltip je Wert; „Regelung auf Standardwerte zurücksetzen“ steht am Ende des Abschnitts und fragt nach; Intervall, Sollwert, Hysterese, Dämpfung, Sprungfaktor, **Schnellpfad auch bei steigender Last** (`jumpBothWays`), Verteilungs-Schwellen, Haltezeit, SOC-Ausgleich, Start/Stop-Leistungen, Richtungs-Cooldown, gridReverse-Modus, Lade-/Entlade-Reset-Marge, Fix-Entladung
 - **Netz-Sollwert-Schieberegler** im Netz-Popup (−500…+500 W, 10er bis ±100, 50er bis ±500, Übernahme nach 5 s)
 - **Standort** (lat/lon für Sonnenzeiten, Prognose, Kälte-Weckruf)
 - **Zeitplan**: Fenster (Tage, von–bis inkl. Sonnenauf-/-untergang + Versatz), Modi zero/fixed/charge/locked, Außen-Modus, Ausschluss, minSoc-Reserve
 - **Watchdog & Tagesübersicht**: Intervall, Offline-Alarm, voll/entladeReset, Pack-Spannungen, Temperaturen (auch **Kälte-Warnung**), Tagesübersicht (Uhrzeit), Abendbericht
-- **Kalibrierung** (tägliche Vollladung) und **Kälte-Weckruf**
+- **Kalibrierung** (regelmäßige Vollladung) und **Kälte-Weckruf**: siehe Gerätesicherheit
 - **PV-Prognose**: Forecast.Solar / Solcast / aus, Neigung, Azimut, kWp, Intervall
 - **Speichern** übernimmt nur Änderungen (Laufzeit-Zustand bleibt erhalten), dazu Export/Import/Neustart
 

@@ -44,11 +44,17 @@ Beim ersten Start entsteht `data/config.json` mit Defaults (dryRun ist **an**). 
 Die Regelparameter gehoeren in die Config; Werte werden beim Start geklemmt
 (`prepare()` in `src/core/regulation.ts`).
 
+## Regelung, Parität und Rangfolge
+
+Der Regelkern (`src/core/regulation.ts`) setzt die Logik von Surfers Controller v5.4.0 um (SoC-Gewichte, Water-Filling, Einzel-/Verteilmodus, Sparmodus, Richtungs-Cooldown). Mit `tools/surfer-parity.ts` laufen Surfers echtes Script und dieser Regler in derselben simulierten Umgebung; die Sollwerte stimmen in allen Szenarien auf das Watt überein. Bewusste Erweiterungen (nicht Teil der Parität): `jumpBothWays` (Standard aus), Teilnahme an der Steuerung, Geräte ohne Akku, Zellspannungs-Schutz, Zeitplan, MQTT-Geräte, Puffer für kurze Poll-Aussetzer.
+
+Rangfolge je Gerät: **Schutz** (Zellspannungs-Schutz, Kälte-Weckruf, Kalibrierung – nur wenn eingeschaltet) **vor manuellem Laden/Entladen vor Ladefenster/Regelung**. Ein manueller Start wird bei aktivem Schutz abgelehnt; startet ein Schutz, während manuell geladen/entladen wird, endet das Manuelle mit Hinweis im Popup.
+
 ## Konfigurator
 
 `http://<host>:8080/setup.html` — Assistent (Netzmessung → Geräte inkl. Cloud-Import → MQTT optional →
 Benachrichtigungen → Regelung/Speichern) und Einstellungen (alles editierbar, Export/Import, Neustart,
-dryRun-Schalter).
+dryRun-Schalter). Die Gerätesicherheit (Zellspannungs-Schutz, Kälte-Weckruf, Auto-Kalibrierung) steht unter „Geräte“.
 
 ## API
 
@@ -65,8 +71,8 @@ dryRun-Schalter).
 | `GET /api/stats?from&to&bucket` | Historie (Buckets, Energie) |
 | `GET /api/report?days=N` | Bericht: Tageswerte, Regelgüte, Stellbefehle, Störungen, Zyklusdauer |
 | `GET /api/schedule/timeline` | Zeitplan-Zeitleiste + Sonnenzeiten |
-| `POST /api/device/control` | Schalter je Gerät: `{index, dischargeAllowed?, reverse?, inputLimit?}` |
-| `POST /api/device/manual` | Manuelles Laden: `{index, action:"start"|"stop", inputLimit?}` |
+| `POST /api/device/control` | Schalter je Gerät: `{index, dischargeAllowed?, reverse?, inputLimit?, minSoc?, participates?}` |
+| `POST /api/device/manual` | Manuell: `{index, action:"start"|"stop"|"discharge"|"discharge-stop", inputLimit? | dischargeW?}` – bei erreichter Grenze oder aktivem Schutz mit Fehlermeldung abgelehnt |
 | `GET /api/update` · `POST /api/app/update` | Build-Info + Vergleich mit dem neuesten GitHub-Release (`releases/latest`) / Update auf den Release-Tag (git fetch + checkout) + Neustart |
 | `GET /api/health` | immer frei (ohne Auth) |
 
@@ -74,7 +80,7 @@ Optionale UI-Auth: `ui.password` setzen (Basic Auth, `ui.user` Default `admin`);
 
 ## Dashboard (Energiefluss)
 
-- `flow.js` — eigene `<zo-flow>`-Web-Component (SVG-Energiefluss, Live per SSE, Detailfenster je Kachel mit Tages-Chart; manuelle Steuerung „Entladen/Netzladen erlauben“ + manuelles Laden)
+- `flow.js` — eigene `<zo-flow>`-Web-Component (SVG-Energiefluss, Live per SSE, Detailfenster je Kachel mit Tages-Chart; manuelle Steuerung „Entladen/Netzladen erlauben“, „Nimmt an der Steuerung teil“, manuelles Laden/Entladen)
 - Hintergrund-Animation nach Wetter (Open-Meteo, ohne Key) und Tageszeit; Sonne/Mond aus Sonnenzeiten
 - Statistik-Chart 24 h, Bericht (Energie/Tag, Tagesverlauf, Regalgüte, Stellbefehle, Störungen, Zyklusdauer), Log-Download
 
@@ -87,7 +93,7 @@ Optionale UI-Auth: `ui.password` setzen (Basic Auth, `ui.user` Default `admin`);
 | **⛶** | Kiosk-Modus: Vollbild + Bildschirm wachhalten (auf Alexa/Silk ist dieser Tap nötig) |
 | **K** | Konfigurator (Einstellungen) öffnen |
 | **Update** (erscheint nur bei neuem Release) | Lädt das neueste GitHub-Release und startet neu |
-| **PV / Netz / Haus / Geräte-Kachel** | Detailfenster: Tageswerte, Verlauf, Schalter „Entladen erlauben“ / „Netzladen erlauben“, manuelles Laden, Akkupacks |
+| **PV / Netz / Haus / Geräte-Kachel** | Detailfenster: Tageswerte, Verlauf, Schalter „Nimmt an der Steuerung teil“ / „Entladen erlauben“ / „Netzladen erlauben“, manuelles Laden/Entladen, Akkupacks |
 | **„100 %: …“** in der Geräte-Kachel | Letzte Vollladung: „heute“ / „vor 1 Tag“ / „vor N Tagen“; Tippen wechselt zum Datum. Farbe: grün < 7 Tage, amber ≤ 20 Tage, rot > 20 Tage |
 | **Lade-Overlay** | Beim Seitenwechsel wird die aktuelle Seite abgedunkelt, das Z/O/ONE-Logo zeichnet sich auf und baut sich rückwärts wieder ab (Loop 3,4 s) |
 
@@ -98,6 +104,12 @@ Saison-Deko am Logo: Weihnachtsmütze (20.11.–30.12.), Feuerwerk (31.12. + 1.1
 Eigener MQTT-Client (ohne npm): Broker in `broker` (`host`, `port`, `user`, `password`, `userId`, optional `tls`),
 Geräte mit `transport: "mqtt"`, `prodkey`, `deviceId`, `kind`. Themen: `…/properties/report` (lesen),
 `iot/<prodkey>/<deviceId>/properties/write` (schreiben), inkl. register/time-sync.
+
+- Antworten kommen auf `/<prod>/<dev>/…` **und** `iot/<prod>/<dev>/…`; beide werden verarbeitet.
+- Der volle Report wird beim Verbinden und danach alle 60 s aktiv angefordert (`properties/read` mit `getAll`, wie zendure_ha) – einige Firmware pusht `acMode`/`socLimit`/`sn` sonst nie.
+- `packData` (Zellspannung/Temperatur) wird je Pack zusammengeführt; Teil-Updates löschen keine Werte anderer Packs.
+- Steuerbefehle gelten als angekommen, wenn das Gerät quittiert (`write/reply`, `invoke/reply`) oder der Report die Werte zurückmeldet. Bleibt die Quittung bei einem Gerät aus, das nachweislich quittiert, wird der Befehl einmal wiederholt (nie ein überholter Sollwert).
+- Es werden nur die Topics der konfigurierten Geräte abonniert.
 
 ## PV-Prognose
 
@@ -135,7 +147,10 @@ Umgebung:
 ## Tests
 
 ```bash
-node --test
+node --test                                   # Unit-/Integrationstests (Regelkern, Regler, Server, Statistik, MQTT, Schutz-Rangfolge)
+SURFER_DIR=<zendure-controller>/pi node tools/surfer-parity.ts   # Paritaet gegen Surfers Original-Controller (Erwartung: 0 W Abweichung)
+node tools/ui-e2e.mjs                         # Dashboard-Bedienung im echten Chromium gegen Fake-Geraete (Kacheln, Popup, Schalter, Regler)
+node tools/ui-e2e.mjs setup                   # Konfigurator: Rundlauf Laden -> Formular -> Speichern, alle Bereiche
 ```
 
 ## Struktur
@@ -155,17 +170,3 @@ docs/                Verträge, Skizzen
 ## Lizenz
 
 MIT — siehe [LICENSE](LICENSE).
-
-## Tests
-
-- `node --test` — Unit-/Integrationstests (Regelkern, Regler, Server, Statistik)
-- `SURFER_DIR=<zendure-controller>/pi node tools/surfer-parity.ts` — Paritätstest gegen Surfers Original-Controller (Erwartung: 0 W Abweichung)
-- `node tools/ui-e2e.mjs` — Dashboard-Bedienung im echten Chromium gegen Fake-Geräte (Kacheln, Popup, manuelles Laden/Entladen, Schalter, Regler)
-
-## MQTT-Geräte (Hyper, Hub, AIO, Ace, SolarFlow über MQTT)
-
-- Antworten kommen auf `/<prod>/<dev>/…` **und** `iot/<prod>/<dev>/…`; beide werden verarbeitet.
-- Der volle Report wird beim Verbinden und danach alle 60 s aktiv angefordert (`properties/read` mit `getAll`, wie zendure_ha) – einige Firmware pusht `acMode`/`socLimit`/`sn` sonst nie.
-- `packData` (Zellspannung/Temperatur) wird je Pack zusammengeführt; Teil-Updates löschen keine Werte anderer Packs.
-- Steuerbefehle gelten als angekommen, wenn das Gerät quittiert (`write/reply`, `invoke/reply`) oder der Report die Werte zurückmeldet. Bleibt die Quittung bei einem Gerät aus, das nachweislich quittiert, wird der Befehl einmal wiederholt (nie ein überholter Sollwert).
-- Es werden nur die Topics der konfigurierten Geräte abonniert.
