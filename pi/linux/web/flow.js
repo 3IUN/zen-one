@@ -10,6 +10,71 @@
  */
 
 
+// Mondfoto: NASA, Apollo 11 (AS11-44-6667), gemeinfrei; auf 160 px beschnitten (Mondscheibe), als Data-URI eingebettet.
+const MOON_IMG = 'data:image/jpeg;base64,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';
+
+// Sternkatalog (hellste Sterne): RA [h], Dec [°], Helligkeit [mag]. Positionen werden aus Standort + Uhrzeit berechnet.
+const STARS = [
+6.752,-16.716,-1.46, 6.399,-52.696,-.74, 14.261,19.182,-.05, 18.616,38.784,.03, 5.278,45.998,.08, 5.242,-8.202,.13,
+7.655,5.225,.34, 5.919,7.407,.5, 1.629,-57.237,.46, 19.846,8.868,.76, 4.599,16.509,.85, 16.49,-26.432,1.06,
+13.42,-11.161,.97, 7.755,28.026,1.14, 22.961,-29.622,1.16, 20.69,45.28,1.25, 10.139,11.967,1.35, 7.577,31.888,1.58,
+5.419,6.35,1.64, 5.438,28.608,1.65, 5.603,-1.202,1.69, 5.679,-1.943,1.77, 5.533,-.299,2.23, 5.796,-9.67,2.06,
+5.585,9.934,3.3, 2.53,89.264,1.98, 11.062,61.751,1.79, 11.031,56.382,2.37, 11.897,53.695,2.44, 12.257,57.033,3.31,
+12.9,55.96,1.77, 13.399,54.925,2.27, 13.792,49.313,1.86, .675,56.537,2.24, .153,59.15,2.27, .945,60.717,2.47,
+1.43,60.235,2.68, 1.907,63.67,3.37, 3.405,49.861,1.79, 3.136,40.956,2.1, 2.119,23.462,2.0, .14,29.091,2.06,
+1.163,35.621,2.05, 2.065,42.33,2.17, 23.079,15.205,2.49, 23.063,28.083,2.42, .22,15.184,2.83, 11.818,14.572,2.14,
+10.333,19.842,2.28, 9.46,-8.659,1.98, 14.845,74.156,2.08, 17.582,12.56,2.08, 17.56,-37.104,1.62, 18.403,-34.385,1.85,
+18.921,-26.297,2.05, 20.37,40.257,2.23, 19.512,27.96,3.1, 20.77,33.97,2.48, 15.578,26.715,2.23, 3.038,4.09,2.5,
+.727,-17.987,2.04, 14.064,-60.373,.61, 12.443,-63.099,.76, 12.795,-59.689,1.25, 14.66,-60.835,-.01, 14.848,-16.042,2.75,
+16.005,-22.622,2.3, 17.943,51.489,2.23, 17.507,52.301,2.79, 7.14,-26.393,1.83, 6.977,-28.972,1.5, 6.629,16.399,1.9,
+5.992,44.947,1.9, 6.378,-17.956,1.98, 5.627,21.14,3.0, 3.791,24.105,2.87, 3.748,24.113,3.7, 3.763,24.368,3.9, 3.819,24.053,4.2,
+];
+
+/** Zeichnet den Sternenhimmel für Standort + Zeit (statisch, einmalig pro Aufruf; Panorama Richtung Süden: Osten links, Westen rechts). */
+function drawStarfield(cStatic, cTwink, lat, lon, when) {
+  const dpr = Math.min(2, (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1);
+  const cw = cStatic.clientWidth, ch = cStatic.clientHeight;
+  if (!cw || !ch) return false;
+  const W = Math.round(cw * dpr), H = Math.round(ch * dpr);
+  const rad = Math.PI / 180;
+  const d = when / 86400000 + 2440587.5 - 2451545.0;
+  const lst = (((280.46061837 + 360.98564736629 * d + lon) % 360) + 360) % 360;
+  const sinLat = Math.sin(lat * rad), cosLat = Math.cos(lat * rad);
+  const ctxs = [cStatic, cTwink].map((c) => {
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    return g;
+  });
+  const place = (raH, dec, mag, idx) => {
+    const ha = (lst - raH * 15) * rad, dc = dec * rad;
+    const sinAlt = Math.sin(dc) * sinLat + Math.cos(dc) * cosLat * Math.cos(ha);
+    const alt = Math.asin(sinAlt) / rad;
+    if (alt < 2) return;
+    let az = Math.atan2(Math.sin(ha), Math.cos(ha) * sinLat - Math.tan(dc) * cosLat) / rad; // ab Süd, nach Westen
+    const x = (0.5 + az / 360) * W;
+    const y = (1 - alt / 90) * 0.9 * H;
+    const hor = Math.min(1, alt / 12); // nahe am Horizont schwächer
+    const r = Math.max(0.7, 2.0 - 0.4 * mag) * dpr * 0.85;
+    const a = Math.max(0.4, Math.min(1, 1.25 - 0.17 * mag)) * hor;
+    const g = ctxs[idx % 3 === 0 ? 1 : 0];
+    g.globalAlpha = a;
+    g.fillStyle = mag < 1.3 ? '#fff6e4' : (mag < 2.4 ? '#eef2ff' : '#dfe7ff');
+    if (mag < 1.6) { g.shadowColor = 'rgba(200,220,255,.9)'; g.shadowBlur = 5 * dpr; } else g.shadowBlur = 0;
+    g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill();
+  };
+  for (let i = 0, n = 0; i < STARS.length; i += 3, n++) place(STARS[i], STARS[i + 1], STARS[i + 2], n);
+  // schwache Hintergrundsterne (feste Zufallsverteilung auf der Himmelskugel)
+  let seed = 20261227;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let n = 0; n < 650; n++) {
+    const ra = rnd() * 24, dec = Math.asin(rnd() * 2 - 1) / rad, mag = 3.3 + rnd() * 1.6;
+    place(ra, dec, mag, n + 1);
+  }
+  ctxs.forEach((g) => { g.globalAlpha = 1; g.shadowBlur = 0; });
+  return true;
+}
+
 // Wolken-Textur: einmal in ein Canvas gemalt (weich per shadowBlur). Die Wolken selbst werden in EIN Canvas pro Schicht
 // gezeichnet (kein CSS-Filter, keine vielen animierten Ebenen) -> keine abgeschnittenen Kanten/Kachel-Linien beim Scrollen.
 let _cloudTex = null;
@@ -155,6 +220,11 @@ footer{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;padding-top:18px;bor
 :host([fill]) .content{position:absolute;top:0;left:0;width:100%;padding:22px;transform-origin:top left}
 
 .sky-clouds,.sky-fog,.sky-flash,.sky-wx{position:absolute;inset:0;pointer-events:none}
+.sky-stars{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 4s}
+.sky-stars canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.sky-stars canvas.tw{animation:twk 6s ease-in-out infinite alternate}
+@keyframes twk{from{opacity:.45}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.sky-stars canvas.tw{animation:none}}
 .sky-clouds{overflow:hidden;z-index:2}
 .sky-clouds .layer{position:absolute;inset:0}
 .sky-clouds canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -306,6 +376,7 @@ class ZoFlow extends HTMLElement {
       <style>${FLOW_CSS}</style>
       <div class="wrap">
         <div class="sky" aria-hidden="true">
+          <div class="sky-stars"><canvas class="st"></canvas><canvas class="tw"></canvas></div>
           <div class="sky-sun"></div>
           <div class="sky-moon"><svg viewBox="-22 -22 44 44">
             <defs>
@@ -314,21 +385,12 @@ class ZoFlow extends HTMLElement {
               <radialGradient id="mmar"><stop offset="0" stop-color="#6f6c60" stop-opacity=".5"/><stop offset=".6" stop-color="#6f6c60" stop-opacity=".3"/><stop offset="1" stop-color="#6f6c60" stop-opacity="0"/></radialGradient>
               <radialGradient id="mcr"><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset=".8" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></radialGradient>
               <clipPath id="mclip"><path class="moon-lit" d=""></path></clipPath>
+              <clipPath id="mdisc"><circle r="18"></circle></clipPath>
             </defs>
             <circle r="46" fill="url(#mhalo)"></circle>
             <circle class="moon-bg" r="18"></circle>
-            <g clip-path="url(#mclip)">
-              <circle r="18" fill="url(#mlit)"></circle>
-              <ellipse cx="-5.5" cy="-6" rx="6.5" ry="5" fill="url(#mmar)"></ellipse>
-              <ellipse cx="3.5" cy="-8.5" rx="5" ry="3.6" fill="url(#mmar)"></ellipse>
-              <ellipse cx="-9.5" cy="1.5" rx="4" ry="5.2" fill="url(#mmar)"></ellipse>
-              <ellipse cx="2" cy="1" rx="4.6" ry="3.4" fill="url(#mmar)"></ellipse>
-              <ellipse cx="7.5" cy="-1.5" rx="3.3" ry="2.6" fill="url(#mmar)"></ellipse>
-              <circle cx="6" cy="8" r="2.6" fill="url(#mcr)"></circle>
-              <circle cx="-3" cy="9.5" r="1.9" fill="url(#mcr)"></circle>
-              <circle cx="11" cy="3.5" r="1.5" fill="url(#mcr)"></circle>
-              <circle cx="-12" cy="-6" r="1.7" fill="url(#mcr)"></circle>
-            </g>
+            <g clip-path="url(#mdisc)"><image class="moon-dim" href="${MOON_IMG}" x="-18" y="-18" width="36" height="36" opacity=".16"></image></g>
+            <g clip-path="url(#mclip)"><image href="${MOON_IMG}" x="-18" y="-18" width="36" height="36"></image></g>
           </svg></div>
           <div class="sky-clouds"></div>
           <div class="sky-fog"></div>
@@ -749,6 +811,22 @@ class ZoFlow extends HTMLElement {
     this._layout();
   }
 
+  /** Sternenhimmel anzeigen (Deckkraft 0..1); zeichnet neu, wenn Standort/Größe/5-Minuten-Raster wechseln. */
+  _stars(op) {
+    const box = this._$('.sky-stars');
+    if (!box) return;
+    box.style.opacity = op > 0.02 ? op.toFixed(2) : '0';
+    if (op <= 0.02) return;
+    const sun = this._st && this._st.sun;
+    const lat = sun && Number.isFinite(sun.lat) ? sun.lat : 52.5;
+    const lon = sun && Number.isFinite(sun.lon) ? sun.lon : 13.4;
+    const cs = box.querySelector('canvas.st'), ct = box.querySelector('canvas.tw');
+    const bucket = Math.floor(Date.now() / 300000);
+    const key = [lat, lon, bucket, cs.clientWidth, cs.clientHeight].join('|');
+    if (this._starKey === key) return;
+    if (drawStarfield(cs, ct, lat, lon, Date.now())) this._starKey = key;
+  }
+
   _updateSky() {
     const st = this._st;
     const sunEl = this._$('.sky-sun');
@@ -803,6 +881,7 @@ class ZoFlow extends HTMLElement {
         sunEl.style.setProperty('--sg', mx([255, 110, 50], [255, 190, 90]));
       }
       moonEl.style.opacity = '0';
+      this._stars(0);
     } else {
       const x = 6 + g * 88;
       const y = 34 - Math.sin(Math.PI * g) * 24;
@@ -819,6 +898,13 @@ class ZoFlow extends HTMLElement {
         ? `M0 -18 A18 18 0 0 1 0 18 A${mrx} 18 0 0 ${crescent ? 0 : 1} 0 -18 Z`
         : `M0 -18 A18 18 0 0 0 0 18 A${mrx} 18 0 0 ${crescent ? 1 : 0} 0 -18 Z`;
       this.shadowRoot.querySelectorAll('.sky-moon .moon-lit').forEach((pth) => pth.setAttribute('d', dPath));
+      {
+        // Sterne: nachts sichtbar, bei Wolken/Nebel/Regen kaum, bei hellem Mond schwächer
+        const illum = (1 - Math.cos(2 * Math.PI * mp)) / 2;
+        const wxk = this._wxKey || 'clear';
+        const wxf = wxk === 'clear' ? 1 : (wxk === 'partly' ? 0.55 : 0.06);
+        this._stars(Math.min(1, Math.sin(Math.PI * g) * 3) * wxf * (1 - 0.4 * illum));
+      }
     }
   }
 

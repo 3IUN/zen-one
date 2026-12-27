@@ -113,7 +113,7 @@ export interface Snapshot {
   weather: WeatherData | null;
   /** Zendure-Cloud (MQTT): null = nicht konfiguriert */
   cloud: { enabled: boolean; devices: number; connected: boolean; error: string; notInCloud?: string[] } | null;
-  sun: { sunrise: number; sunset: number } | null;
+  sun: { sunrise: number; sunset: number; lat?: number; lon?: number } | null;
   schedule: { enabled: boolean; windowId: string | null; mode: ScheduleMode };
   regulation: {
     smoothedOutput: number | null;
@@ -2196,7 +2196,7 @@ export class Regulator {
       cloud: this.cloudStatusFn ? this.cloudStatusFn() : null,
       sun: (() => {
         const t = sunTimes(new Date(), cfg.location);
-        return t ? { sunrise: t.sunrise, sunset: t.sunset } : null;
+        return t ? { sunrise: t.sunrise, sunset: t.sunset, lat: cfg.location?.lat, lon: cfg.location?.lon } : null;
       })(),
       totals: {
         pv: Math.round(avail.reduce((a, d) => a + devicePv(d), 0)),

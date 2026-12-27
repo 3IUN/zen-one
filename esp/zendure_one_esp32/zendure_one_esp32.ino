@@ -860,6 +860,8 @@ static void buildSnapshot() {
       JsonObject su = s["sun"].to<JsonObject>();
       su["sunrise"] = rise;
       su["sunset"] = set;
+      JsonObject lcn = g_cfg["location"].as<JsonObject>();
+      if (lcn) { su["lat"] = lcn["lat"]; su["lon"] = lcn["lon"]; }
     } else s["sun"] = nullptr;
   }
   JsonObject sched = s["schedule"].to<JsonObject>();
