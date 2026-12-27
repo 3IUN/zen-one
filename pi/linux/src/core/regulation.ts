@@ -378,6 +378,7 @@ function applyBypassExcessCorrection(
   let excess = 0;
   for (let r = 0; r < t; r++) {
     const ds = st.devices[r];
+    if (cfg.devices[r].participates === false) continue;
     if (ds.available && ds.socLimit === 1) {
       const n = ds.zenPower - h[r];
       if (n > 0) excess += n;
@@ -496,6 +497,12 @@ export function calculateTargets(
     const ds = st.devices[e];
     if (!ds.available) continue;
     const ip = cfg.devices[e].ip;
+    // „Nur Anzeige" (participates:false): wird nicht geregelt, ihre Leistung gehört nicht in die Ist-Summe. Sonst zählt z. B. ein
+    // Insel-Hub, der in einen anderen SF800 einspeist, doppelt (einmal am Hub, einmal im Ausgang des SF800) und das Regelsignal liegt zu hoch.
+    if (cfg.devices[e].participates === false) {
+      n++;
+      continue;
+    }
     if (!seen.has(ip)) {
       i += ds.zenPower;
       if (cfg.devices[e].reverse && ds.socLimit !== 1) r += ds.zenPower;

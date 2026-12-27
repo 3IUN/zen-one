@@ -255,3 +255,32 @@ test("prepare setzt participates-Default true", () => {
   const { config } = prepare(makeCfg([dev("a")]));
   assert.equal(config.devices[0].participates, true);
 });
+
+test("Nur Anzeige zählt nicht in die Ist-Summe (Insel-Hub speist in einen SF800 ein, Andre zen-one #4)", () => {
+  // Kraftwerk liefert 224 W (darin steckt der Hub-Strom bereits), der Insel-Hub meldet zusätzlich ~97 W Ausgang. Netz: −100 W.
+  const cfgNA = makeCfg([dev("kraftwerk"), dev("insel", { participates: false })]);
+  const { config, params } = prepare(cfgNA);
+  const st = emptyRegulatorState(2);
+  onlineDevices(st, [93, 70]);
+  st.devices[0].zenPower = 224;
+  st.devices[1].zenPower = 97;
+  st.gridPower = -100;
+  const logs: string[] = [];
+  const t = calculateTargets(config, params, st, (m) => logs.push(m))!;
+  assert.ok(logs.some((l) => l.includes("Ist-Summe: 224 W")), logs.join("|"));
+  assert.equal(t[1], 0);
+  // Regelsignal = Netz − Sollwert + Ist-Summe (nur Teilnehmer), Sollwert aus DEFAULT_REGULATION
+  assert.equal(t[0], Math.max(0, Math.round(-100 - config.regulation.setpoint + 224)));
+});
+
+test("Ohne Nur-Anzeige-Gerät bleibt die Ist-Summe unverändert (Teilnehmer zählen weiter)", () => {
+  const { config, params } = prepare(makeCfg([dev("a"), dev("bb")]));
+  const st = emptyRegulatorState(2);
+  onlineDevices(st, [60, 50]);
+  st.devices[0].zenPower = 100;
+  st.devices[1].zenPower = 50;
+  st.gridPower = 200;
+  const logs: string[] = [];
+  calculateTargets(config, params, st, (m) => logs.push(m));
+  assert.ok(logs.some((l) => l.includes("Ist-Summe: 150 W")), logs.join("|"));
+});
