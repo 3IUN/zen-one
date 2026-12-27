@@ -902,7 +902,7 @@ class ZoFlow extends HTMLElement {
         // Sterne: nachts sichtbar, bei Wolken/Nebel/Regen kaum, bei hellem Mond schwächer
         const illum = (1 - Math.cos(2 * Math.PI * mp)) / 2;
         const wxk = this._wxKey || 'clear';
-        const wxf = wxk === 'clear' ? 1 : (wxk === 'partly' ? 0.55 : 0.06);
+        const wxf = ({ clear: 1, partly: 0.9, cloudy: 0.65, fog: 0.5, rain: 0.45, snow: 0.45, storm: 0.35 })[wxk] ?? 0.65;
         this._stars(Math.min(1, Math.sin(Math.PI * g) * 3) * wxf * (1 - 0.4 * illum));
       }
     }
