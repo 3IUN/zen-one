@@ -43,7 +43,7 @@ Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** a
 - Jede Geräte-Kachel: Leistung, Zustand (Ladung/Entladung/Inaktiv), Ladestand mit min/max-Marken, verfügbare Energie bis minSoc, **„100 %: vor X Tagen“** (letzte Vollladung – grün < 7 Tage, amber ≤ 20, rot > 20; Tippen zeigt das Datum)
 - Kreis in der Mitte: Verbrauch, Autarkie-Pille, Anteile Solar/Batterie/Netz
 - Kopfzeile: Uhr, Temperatur (**Tippen: Wetteranimation an/aus**), **ZEN ONE** (**Tippen: Bereiche unten ein-/ausklappen**), Version/Build, **Update** (nur wenn ein neues Release da ist), **⛶** (Kiosk/Vollbild + Wachhalter), **K** (Konfigurator)
-- Hintergrund: Himmel nach Tageszeit (Sonne/Mond), Wetteranimation nach Open-Meteo (Wolken, Nebel, Regen/Schnee, Gewitter)
+- Hintergrund: Himmel nach Tageszeit (Sonne/Mond), Wetteranimation nach Open-Meteo (Wolken, Nebel, Regen/Schnee, Gewitter); Sonne mit Korona und höhenabhängiger Farbe, Mond mit Oberfläche, Erdlicht und echter Phase; Wolken werden in einem Canvas gezeichnet (keine abgeschnittenen Kanten beim Scrollen)
 - Deko am Logo: Weihnachtsmütze (20.11.–30.12.), Feuerwerk (31.12./1.1.), Hasenohren + Ei (Ostern)
 - Fußzeile: **Solar heute**, Bezug, Einspeisung, Batterie geladen/entladen, Haus heute
 

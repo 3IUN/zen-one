@@ -9,6 +9,26 @@
  *   el.setState(snapshot);
  */
 
+
+// Wolken-Textur: einmal in ein Canvas gemalt (weich per shadowBlur). Die Wolken selbst werden in EIN Canvas pro Schicht
+// gezeichnet (kein CSS-Filter, keine vielen animierten Ebenen) -> keine abgeschnittenen Kanten/Kachel-Linien beim Scrollen.
+let _cloudTex = null;
+function cloudTexture() {
+  if (_cloudTex) return _cloudTex;
+  const cv = document.createElement('canvas');
+  cv.width = 540; cv.height = 300;
+  const g = cv.getContext('2d');
+  if (!g) return null;
+  const el = [[95, 88, 72, 38, 'rgba(140,162,200,.6)'], [200, 64, 92, 46, 'rgba(175,192,222,.75)'], [305, 90, 78, 38, 'rgba(150,172,208,.62)'], [205, 96, 120, 30, 'rgba(165,184,216,.5)']];
+  g.shadowBlur = 30; g.shadowOffsetX = 3000;
+  for (const [x, y, rx, ry, col] of el) {
+    g.fillStyle = col; g.shadowColor = col;
+    g.beginPath(); g.ellipse(x + 70 - 3000, y + 70, rx, ry, 0, 0, Math.PI * 2); g.fill();
+  }
+  _cloudTex = cv;
+  return cv;
+}
+
 const FLOW_CSS = `
 :host{display:block;font-size:17.5px;--ov:255,255,255;--bg0:#070b14;--bg1:#121b30;--bg2:#172440;--panel:#0c1322;--txt:#e8eefc;--mut:139,151,179;--stroke:rgba(255,255,255,.08);--glass:rgba(255,255,255,.035);--pv:255,197,61;--imp:255,92,122;--exp:52,211,153;--bat:96,165,250;--np:167,139,250;--chg:56,189,248;--dis:96,165,250;--home:34,211,238;color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box}
@@ -137,7 +157,7 @@ footer{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;padding-top:18px;bor
 .sky-clouds,.sky-fog,.sky-flash,.sky-wx{position:absolute;inset:0;pointer-events:none}
 .sky-clouds{overflow:hidden;z-index:2}
 .sky-clouds .layer{position:absolute;inset:0}
-.cloud{position:absolute;border-radius:50%;filter:blur(18px);background:radial-gradient(closest-side,rgba(175,192,222,.62),rgba(175,192,222,.42) 45%,rgba(175,192,222,0) 76%),radial-gradient(closest-side,rgba(140,162,200,.5),rgba(140,162,200,0) 74%);background-position:0 55%,65% 45%;background-size:68% 78%,72% 66%;background-repeat:no-repeat}
+.sky-clouds canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .sky-fog{z-index:3}
 .sky-wx{z-index:4}
 .sky-flash{z-index:5}
@@ -177,11 +197,13 @@ table.packs{width:100%;border-collapse:collapse;font-size:.78em}
 table.packs th{text-align:left;color:rgb(var(--mut));font-weight:600;padding:3px 4px}
 table.packs td{padding:3px 4px;border-top:1px solid rgba(var(--ov),.06);font-variant-numeric:tabular-nums}
 .sky{position:absolute;inset:0;pointer-events:none;z-index:0;overflow:hidden;border-radius:inherit}
-.sky-sun{position:absolute;z-index:1;width:60px;height:60px;border-radius:50%;background:radial-gradient(circle,#fff4c7 0%,#ffd06a 55%,#ff9d45 100%);box-shadow:0 0 46px 16px rgba(255,190,90,.32);opacity:0;transition:opacity 1s,left .8s,top .8s}
+.sky-sun{position:absolute;z-index:1;width:60px;height:60px;border-radius:50%;--s0:255,253,240;--s1:255,236,170;--s2:255,206,106;--s3:255,170,70;--sg:255,190,90;background:radial-gradient(circle at 46% 42%,rgb(var(--s0)) 0%,rgb(var(--s1)) 48%,rgb(var(--s2)) 82%,rgb(var(--s3)) 100%);opacity:0;transition:opacity 1s,left .8s,top .8s}
+.sky-sun::before,.sky-sun::after{content:"";position:absolute;border-radius:50%;pointer-events:none}
+.sky-sun::before{inset:-44px;background:radial-gradient(closest-side,rgba(var(--sg),.7) 0%,rgba(var(--sg),.4) 34%,rgba(var(--sg),.14) 62%,rgba(var(--sg),0) 100%)}
+.sky-sun::after{inset:-150px;background:radial-gradient(closest-side,rgba(var(--sg),.24) 0%,rgba(var(--sg),.11) 30%,rgba(var(--sg),.035) 60%,rgba(var(--sg),0) 100%)}
 .sky-moon{position:absolute;z-index:1;width:54px;height:54px;opacity:0;transition:opacity 1s,left .8s,top .8s}
 .sky-moon svg{width:100%;height:100%;overflow:visible}
-.sky-moon .moon-bg{fill:rgba(233,229,210,.08)}
-.sky-moon .moon-lit{fill:#e9e5d2;filter:drop-shadow(0 0 9px rgba(233,229,210,.45))}
+.sky-moon .moon-bg{fill:rgba(150,165,200,.11)}
 @media (max-width:640px){.wrap{padding:14px 12px}.layout{gap:14px 12px;grid-template-columns:1fr minmax(120px,1fr) 1fr}.num{font-size:1.4em}.core .num{font-size:1.5em}.hub-lbl{font-size:.5em;letter-spacing:.08em;margin-top:4px}.core .hico{width:38px;height:38px;border-radius:12px;margin-bottom:4px}.core .hico svg{width:24px;height:24px}}
 @supports (container-type: inline-size){.hub{container-type:inline-size}.core .hico{width:min(50px,20cqw);height:min(50px,20cqw);border-radius:min(16px,6.4cqw);margin-bottom:min(6px,2.4cqw)}.core .hico svg{width:min(30px,12cqw);height:min(30px,12cqw)}.core .num{font-size:min(2.15em,14.8cqw)}.core .unit{font-size:min(.85em,6cqw);margin-left:min(5px,2cqw)}.hub-lbl{font-size:min(.62em,5cqw);letter-spacing:min(.16em,.5cqw);margin-top:min(7px,2.8cqw)}}
 `;
@@ -285,7 +307,29 @@ class ZoFlow extends HTMLElement {
       <div class="wrap">
         <div class="sky" aria-hidden="true">
           <div class="sky-sun"></div>
-          <div class="sky-moon"><svg viewBox="-22 -22 44 44"><circle class="moon-bg" r="18"></circle><path class="moon-lit" d=""></path></svg></div>
+          <div class="sky-moon"><svg viewBox="-22 -22 44 44">
+            <defs>
+              <radialGradient id="mhalo" r=".5"><stop offset=".3" stop-color="#dfe6f5" stop-opacity=".22"/><stop offset=".6" stop-color="#dfe6f5" stop-opacity=".07"/><stop offset="1" stop-color="#dfe6f5" stop-opacity="0"/></radialGradient>
+              <radialGradient id="mlit" cx=".42" cy=".4" r=".78"><stop offset="0" stop-color="#fcf9ea"/><stop offset=".65" stop-color="#e8e3cb"/><stop offset="1" stop-color="#cdc7ab"/></radialGradient>
+              <radialGradient id="mmar"><stop offset="0" stop-color="#6f6c60" stop-opacity=".5"/><stop offset=".6" stop-color="#6f6c60" stop-opacity=".3"/><stop offset="1" stop-color="#6f6c60" stop-opacity="0"/></radialGradient>
+              <radialGradient id="mcr"><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset=".8" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></radialGradient>
+              <clipPath id="mclip"><path class="moon-lit" d=""></path></clipPath>
+            </defs>
+            <circle r="46" fill="url(#mhalo)"></circle>
+            <circle class="moon-bg" r="18"></circle>
+            <g clip-path="url(#mclip)">
+              <circle r="18" fill="url(#mlit)"></circle>
+              <ellipse cx="-5.5" cy="-6" rx="6.5" ry="5" fill="url(#mmar)"></ellipse>
+              <ellipse cx="3.5" cy="-8.5" rx="5" ry="3.6" fill="url(#mmar)"></ellipse>
+              <ellipse cx="-9.5" cy="1.5" rx="4" ry="5.2" fill="url(#mmar)"></ellipse>
+              <ellipse cx="2" cy="1" rx="4.6" ry="3.4" fill="url(#mmar)"></ellipse>
+              <ellipse cx="7.5" cy="-1.5" rx="3.3" ry="2.6" fill="url(#mmar)"></ellipse>
+              <circle cx="6" cy="8" r="2.6" fill="url(#mcr)"></circle>
+              <circle cx="-3" cy="9.5" r="1.9" fill="url(#mcr)"></circle>
+              <circle cx="11" cy="3.5" r="1.5" fill="url(#mcr)"></circle>
+              <circle cx="-12" cy="-6" r="1.7" fill="url(#mcr)"></circle>
+            </g>
+          </svg></div>
           <div class="sky-clouds"></div>
           <div class="sky-fog"></div>
           <canvas class="sky-wx"></canvas>
@@ -748,6 +792,16 @@ class ZoFlow extends HTMLElement {
       sunEl.style.left = `calc(${x.toFixed(1)}% - 30px)`;
       sunEl.style.top = `calc(${y.toFixed(1)}% - 30px)`;
       sunEl.style.opacity = String(Math.max(0.35, Math.min(1, 0.25 + Math.sin(Math.PI * f) * 0.85)));
+      {
+        // tief stehende Sonne: gelb-weiss -> orange -> rot-orange
+        const e = Math.max(0, Math.min(1, Math.sin(Math.PI * f) * 2.2)); // 0 Horizont .. 1 hoch
+        const mx = (lo, hi) => lo.map((v, i2) => Math.round(v + (hi[i2] - v) * e)).join(',');
+        sunEl.style.setProperty('--s0', mx([255, 214, 150], [255, 253, 240]));
+        sunEl.style.setProperty('--s1', mx([255, 170, 80], [255, 236, 170]));
+        sunEl.style.setProperty('--s2', mx([245, 110, 45], [255, 206, 106]));
+        sunEl.style.setProperty('--s3', mx([205, 70, 30], [255, 170, 70]));
+        sunEl.style.setProperty('--sg', mx([255, 110, 50], [255, 190, 90]));
+      }
       moonEl.style.opacity = '0';
     } else {
       const x = 6 + g * 88;
@@ -761,12 +815,10 @@ class ZoFlow extends HTMLElement {
       const mAge = ((((now.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000) % SYN) + SYN) % SYN;
       const mp = mAge / SYN, waxing = mp < 0.5, crescent = mp < 0.25 || mp > 0.75;
       const mrx = (18 * Math.abs(Math.cos(2 * Math.PI * mp))).toFixed(2);
-      const path = this._$('.sky-moon .moon-lit');
-      if (path) {
-        path.setAttribute('d', waxing
-          ? `M0 -18 A18 18 0 0 1 0 18 A${mrx} 18 0 0 ${crescent ? 0 : 1} 0 -18 Z`
-          : `M0 -18 A18 18 0 0 0 0 18 A${mrx} 18 0 0 ${crescent ? 1 : 0} 0 -18 Z`);
-      }
+      const dPath = waxing
+        ? `M0 -18 A18 18 0 0 1 0 18 A${mrx} 18 0 0 ${crescent ? 0 : 1} 0 -18 Z`
+        : `M0 -18 A18 18 0 0 0 0 18 A${mrx} 18 0 0 ${crescent ? 1 : 0} 0 -18 Z`;
+      this.shadowRoot.querySelectorAll('.sky-moon .moon-lit').forEach((pth) => pth.setAttribute('d', dPath));
     }
   }
 
@@ -852,9 +904,9 @@ class ZoFlow extends HTMLElement {
         const layer = document.createElement('div');
         layer.className = 'layer';
         const use = eff === 'cloudy' ? shapes : shapes.slice(0, n);
-        layer.innerHTML = use.map((c) =>
-          `<div class="cloud" style="top:${c.top};left:0;width:${c.w};height:${c.h};opacity:${(Math.min(0.95, Number(c.op) * dim)).toFixed(2)};animation:cloudmove ${c.dur} linear ${c.delay} infinite"></div>`
-        ).join('');
+        const cv = document.createElement('canvas');
+        layer.appendChild(cv);
+        this._cloudDraw(layer, cv, use.map((c) => ({ top: parseFloat(c.top) / 100, w: parseFloat(c.w) / 100, h: parseFloat(c.h) / 100, dur: parseFloat(c.dur), delay: parseFloat(c.delay), op: Math.min(0.95, Number(c.op) * dim) })));
         cloudsEl.appendChild(layer);
         if (layer.animate) layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 6000, easing: 'ease', fill: 'both' });
       }
@@ -874,6 +926,38 @@ class ZoFlow extends HTMLElement {
       const ctx = canvas.getContext('2d');
       if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
     }
+  }
+
+  /** Zeichnet eine Wolkenschicht in ein Canvas (langsam ziehend, ~15 fps, nur solange sichtbar im DOM). */
+  _cloudDraw(layer, cv, list) {
+    const tex = cloudTexture();
+    const g = cv.getContext('2d');
+    if (!tex || !g) return;
+    const t0 = performance.now();
+    let last = 0;
+    const frame = (now) => {
+      if (!layer.isConnected) return;
+      requestAnimationFrame(frame);
+      if (this._wxOff || document.hidden || now - last < 66) return;
+      last = now;
+      const cw = cv.clientWidth, ch = cv.clientHeight;
+      if (!cw || !ch) return;
+      const bw = Math.max(1, Math.round(cw / 2)), bh = Math.max(1, Math.round(ch / 2));
+      if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+      g.clearRect(0, 0, bw, bh);
+      const sec = (now - t0) / 1000;
+      for (const c of list) {
+        const W = c.w * 1.35 * bw, H = c.h * 1.88 * bh;
+        const p = ((((sec - c.delay) / c.dur) % 1) + 1) % 1;
+        const x = c.w * -0.175 * bw + (-1.3 + 4.3 * p) * W;
+        const y = c.top * bh - c.h * bh * 0.44;
+        if (x > bw || x + W < 0) continue;
+        g.globalAlpha = c.op;
+        g.drawImage(tex, x, y, W, H);
+      }
+      g.globalAlpha = 1;
+    };
+    requestAnimationFrame(frame);
   }
 
   _wxResize() {
