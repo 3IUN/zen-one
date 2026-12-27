@@ -281,7 +281,7 @@ export class MqttHub {
           this.cloudSubKey = topics.join("|");
           this.pollAll();
           const off = this.cloudStatus().notInCloud;
-          if (off.length) this.opts.log(`Zendure-Cloud: ${off.join(", ")} ${off.length === 1 ? "wird" : "werden"} von der Cloud als offline geführt – nicht mit der Cloud verbunden (z. B. nur lokal)? Dann kommen darüber keine Daten.`);
+          if (off.length) this.opts.log(`Zendure-Cloud: ${off.join(", ")} ${off.length === 1 ? "wird" : "werden"} von der Cloud als offline geführt – nicht mit der Cloud verbunden (nur lokal oder Internetzugang des Geräts gesperrt)? Dann kommen darüber keine Daten.`);
         });
         cl.on("close", () => this.opts.log("Zendure-Cloud getrennt — Reconnect läuft"));
         cl.on("error", (e: unknown) => {
