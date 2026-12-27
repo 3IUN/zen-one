@@ -723,11 +723,12 @@ function renderDevices(){
             <option value="1" ${d.gridOffMode === 1 ? 'selected' : ''}>Öko — bei Leerlauf aus</option>
             <option value="2" ${d.gridOffMode === 2 ? 'selected' : ''}>Aus — stromlos</option>
           </select></label>
-        ${mq ? `<label>Verbindung
-          <select data-f="via">
-            <option value="local" ${d.via !== 'cloud' ? 'selected' : ''}>Lokaler Broker</option>
-            <option value="cloud" ${d.via === 'cloud' ? 'selected' : ''}>Zendure-Cloud</option>
-          </select></label>` : ''}
+        <label>Verbindung
+          <select data-f="conn" data-prev="${mq ? (d.via === 'cloud' ? 'cloud' : 'mqtt') : 'http'}" onchange="connChanged(${i}, this)">
+            <option value="http" ${!mq ? 'selected' : ''}>HTTP lokal (zenSDK)</option>
+            <option value="mqtt" ${mq && d.via !== 'cloud' ? 'selected' : ''}>MQTT – lokaler Broker</option>
+            <option value="cloud" ${mq && d.via === 'cloud' ? 'selected' : ''}>MQTT – Zendure-Cloud</option>
+          </select></label>
         <label>Akku
           <select data-f="battery">
             <option value="" ${typeof d.battery !== 'boolean' ? 'selected' : ''}>Automatisch erkennen</option>
@@ -789,13 +790,14 @@ function collectForm(){
   c.devices = [...document.querySelectorAll('#devList .dev')].map((row, i) => {
     const f = (name) => row.querySelector(`[data-f="${name}"]`);
     const fv = (name) => (f(name) ? f(name).value : '');
-    const mq = fv('transport') === 'mqtt';
+    const conn = f('conn') ? fv('conn') : ((CFG.devices || [])[i] && (CFG.devices || [])[i].transport === 'mqtt' ? ((CFG.devices[i].via === 'cloud') ? 'cloud' : 'mqtt') : (fv('transport') === 'mqtt' ? 'mqtt' : 'http'));
+    const mq = conn !== 'http';
     const devId = row.dataset.id || ('dev' + i);
     const prevDev = prevDevById.get(devId) || {};
     return {
       id: devId,
       label: f('label').value.trim() || ('Gerät ' + (i + 1)),
-      ip: f('ip') ? f('ip').value.trim() : '',
+      ip: f('ip') ? f('ip').value.trim() : (prevDev.ip || ''),
       ...(mq ? { transport: 'mqtt', prodkey: fv('prodkey'), deviceId: fv('deviceId'), kind: fv('kind'), sn: fv('sn') } : {}),
       minSoc: num(f('minSoc').value, 10),
       maxSoc: num(f('maxSoc').value, 100),
@@ -807,7 +809,7 @@ function collectForm(){
       // (Schalter „Regelung an/aus“ ersetzt sie); Werte bleiben erhalten fürs Popup.
       reverse: prevDev.reverse !== false,
       dischargeAllowed: prevDev.dischargeAllowed !== false,
-      ...(mq && fv('via') === 'cloud' ? { via: 'cloud' } : {}),
+      ...(mq && conn === 'cloud' ? { via: 'cloud' } : {}),
       participates: f('participates') ? f('participates').checked : prevDev.participates !== false,
       ...(fv('battery') === 'yes' ? { battery: true } : fv('battery') === 'no' ? { battery: false } : (f('battery') ? {} : (typeof prevDev.battery === 'boolean' ? { battery: prevDev.battery } : {}))),
       inputLimit: Number(prevDev.inputLimit) || 0,
@@ -1244,6 +1246,38 @@ async function testDevice(i){
       if (out){ out.textContent = `OK — SOC ${d.soc}% · SN ${d.serial || '?'} · acMode ${d.acMode} · ${Math.round(d.zenPower)} W`; out.className = 'msg ok'; }
     } else if (out){ out.textContent = 'Fehler: ' + j.error; out.className = 'msg err'; }
   } catch(e){ if (out){ out.textContent = 'Fehler: ' + e.message; out.className = 'msg err'; } }
+}
+
+// Verbindung eines Geraets umstellen (HTTP lokal / MQTT lokal / Zendure-Cloud). Fuer MQTT/Cloud braucht das Geraet prodkey/deviceId/sn:
+// fehlen sie (bisher HTTP-Geraet), werden sie ueber die IP aus der Zendure-Cloud-Geraeteliste ergaenzt (gespeicherter apptoken).
+async function connChanged(i, sel){
+  const rows = document.querySelectorAll('#devList .dev');
+  const row = rows[i];
+  if (!row) return;
+  const prev = sel.dataset.prev || 'http';
+  const v = sel.value;
+  const hid = (n) => row.querySelector(`[data-f="${n}"]`);
+  if (v !== 'http' && !(hid('prodkey').value && hid('deviceId').value)) {
+    const ipEl = row.querySelector('[data-f="ip"]');
+    const ip = ((ipEl && ipEl.value) || ((CFG.devices[i] || {}).ip) || '').trim();
+    const tok = $('cloud-apptoken').value.trim();
+    try {
+      if (!ip) throw new Error('keine IP am Gerät – IP eintragen, damit es in der Zendure-Cloud gefunden wird');
+      const j = await api('/api/cloud/devices', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ apptoken: tok === '***' ? '' : tok }) });
+      if (!j.ok) throw new Error(j.error || 'Cloud-Abfrage fehlgeschlagen');
+      const m = (j.devices || []).find((d) => d.ip && d.ip === ip);
+      if (!m) throw new Error('kein Gerät mit der IP ' + ip + ' in der Zendure-Cloud gefunden');
+      hid('prodkey').value = m.prodkey || ''; hid('deviceId').value = m.deviceId || ''; hid('sn').value = m.sn || ''; hid('kind').value = m.kind || 'solarflow';
+    } catch (e) {
+      sel.value = prev;
+      toast('Verbindung nicht geändert: ' + e.message, 'err');
+      return;
+    }
+  }
+  if (v === 'cloud') $('cloud-enabled').checked = true;   // Cloud-Geraete brauchen die Cloud-Verbindung
+  sel.dataset.prev = v;
+  collectForm();
+  renderDevices();
 }
 
 function addDevice(){

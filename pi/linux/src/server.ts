@@ -478,8 +478,9 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
     if (pathname === "/api/cloud/devices") {
       if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });
       const body = await readJsonBody(req);
-      const token = String(body?.apptoken ?? "").trim();
-      if (!token) return sendJson(res, 400, { ok: false, error: "apptoken fehlt" });
+      let token = String(body?.apptoken ?? "").trim();
+      if (!token || token === "***") token = String(regulator?.cfg.cloud?.apptoken ?? "").trim();   // sonst den gespeicherten verwenden
+      if (!token) return sendJson(res, 400, { ok: false, error: "apptoken fehlt (unter MQTT → Zendure-Cloud eintragen)" });
       try {
         const devices = await cloudDeviceList(token);
         return sendJson(res, 200, { ok: true, devices });

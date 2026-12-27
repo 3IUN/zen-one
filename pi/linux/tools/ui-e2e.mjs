@@ -40,6 +40,11 @@ function startDev(d) {
 }
 function stopDev(d) { d.online = false; }
 const gridSrv = http.createServer((q, r) => { r.writeHead(200, { "Content-Type": "application/json" }); r.end(JSON.stringify({ total_power: gridW() })); }).listen(GRID, "127.0.0.1");
+// Fake-Zendure-API (nur Konfigurator-Test): Geraeteliste + MQTT-Zugangsdaten; der MQTT-Port ist absichtlich zu (nur der Lookup wird geprueft)
+const API_PORT = 9205;
+const apiSrv = SETUP ? http.createServer((q, r) => { r.writeHead(200, { "Content-Type": "application/json" }); r.end(JSON.stringify({ code: 200, success: true, data: {
+  deviceList: [{ snNumber: "SNA-CLOUD", productKey: "prodA", deviceKey: "devA", deviceName: "Geraet A", productModel: "SolarFlow 800 Pro2", ip: `127.0.0.1:${env.devs[0].port}`, online: true }],
+  mqtt: { url: "127.0.0.1:1", username: "u", password: "p", clientId: "cid" } } })); }).listen(API_PORT, "127.0.0.1") : null;
 const ctlSrv = http.createServer((q, r) => { const u = new URL(q.url, "http://x"); if (u.searchParams.has("load")) env.load = Number(u.searchParams.get("load")); r.end("ok"); }).listen(CTL, "127.0.0.1");
 env.devs.forEach(startDev);
 const soctimer = setInterval(() => { for (const d of env.devs) { const wh = (d.out - d.inp) * (1 / 3600); d.soc = Math.max(0, Math.min(100, d.soc - (wh / d.cap) * 100)); } }, 1000);
@@ -331,6 +336,27 @@ async function mainSetup() {
     eq((await cfgApi()).cloud.apptoken, "***", "Token nach erneutem Speichern noch da");
     await setv("cloud-enabled", false); await saveCfg();
   });
+  await step("Verbindung je Geraet: HTTP-Geraet auf Zendure-Cloud stellen (IDs per IP aus der Cloud), zurueck auf HTTP; unbekannte IP -> Auswahl faellt zurueck", async () => {
+    const TOKEN = Buffer.from(`http://127.0.0.1:${API_PORT}.KEY123`).toString("base64");
+    await setv("cloud-enabled", true); await setv("cloud-apptoken", TOKEN); await saveCfg();
+    const pickConn = (i, v) => ev(`(()=>{const e=document.querySelectorAll('#devList .dev')[${i}].querySelector('[data-f="conn"]');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    const connOf = (i) => `document.querySelectorAll('#devList .dev')[${i}].querySelector('[data-f="conn"]').value`;
+    await pickConn(0, "cloud");
+    await waitFor(`${connOf(0)}==='cloud' && document.querySelectorAll('#devList .dev')[0].querySelector('[data-f="prodkey"]').value==='prodA'`, 8000, "Geraet 0 steht auf Cloud, IDs aus der Cloud uebernommen");
+    await saveCfg(); let d = (await cfgApi()).devices[0];
+    eq(d.transport, "mqtt", "transport"); eq(d.via, "cloud", "via"); eq(d.prodkey, "prodA", "prodkey"); eq(d.deviceId, "devA", "deviceId"); eq(d.sn, "SNA-CLOUD", "sn"); eq(d.ip, `127.0.0.1:${env.devs[0].port}`, "IP bleibt erhalten");
+    eq((await state()).cloud.devices, 1, "Status: 1 Cloud-Geraet");
+    await pickConn(0, "http");
+    await waitFor(`${connOf(0)}==='http' && !!document.querySelectorAll('#devList .dev')[0].querySelector('[data-f="ip"]')`, 5000, "wieder HTTP mit IP-Feld");
+    await saveCfg(); d = (await cfgApi()).devices[0];
+    eq(d.transport, undefined, "wieder HTTP"); eq(d.via, undefined, "via weg"); eq(d.ip, `127.0.0.1:${env.devs[0].port}`, "IP");
+    // Geraet 1 ist in der Cloud-Liste nicht enthalten -> Auswahl wird zurueckgesetzt, Meldung erscheint
+    await pickConn(1, "cloud");
+    await waitFor(`${connOf(1)}==='http'`, 6000, "Auswahl faellt auf HTTP zurueck");
+    await waitFor(`/nicht geändert/.test((document.getElementById('toast')||{}).textContent||'')`, 4000, "Meldung 'Verbindung nicht geaendert'");
+    eq((await cfgApi()).devices[1].transport, undefined, "Geraet 1 unveraendert");
+    await setv("cloud-enabled", false); await saveCfg();
+  });
   await step("Geraet hinzufuegen und entfernen", async () => {
     await ev(`addDevice()`); await waitFor(`document.querySelectorAll('#devList .dev').length===3`, 4000, "3 Geraete im Formular");
     await saveCfg(); eq((await cfgApi()).devices.length, 3, "gespeichert: 3 Geraete");
@@ -372,7 +398,7 @@ finally {
   console.log(`\nErgebnis: ${PASSES} OK, ${FAILS} FAIL`);
   clearInterval(soctimer); try { ws?.close(); } catch {}
   const chromeGone = new Promise((r) => { chrome.once("exit", r); setTimeout(r, 4000); });
-  chrome.kill(); app.kill(); gridSrv.close(); ctlSrv.close(); env.devs.forEach((d) => d.srv?.close());
+  chrome.kill(); app.kill(); gridSrv.close(); ctlSrv.close(); apiSrv?.close(); env.devs.forEach((d) => d.srv?.close());
   if (process.env.E2E_LOG) console.log(appLog.split("\n").slice(-25).join("\n"));
   await chromeGone; spawnSync("pkill", ["-f", `remote-debugging-port=${CDP}`]);
   await sleep(1500);   // Chromium-Unterprozesse beenden lassen, sonst ENOTEMPTY beim Aufraeumen
