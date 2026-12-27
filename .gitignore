@@ -24,3 +24,7 @@ esp/firmware/
 
 # Windows-Build-Artefakte
 pi/linux/build/
+
+# private Verbrauchsdaten fuer die Simulation
+pi/linux/tests/private/
+pi/linux/tests/sim-baseline-real.json

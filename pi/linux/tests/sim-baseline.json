@@ -1,0 +1,200 @@
+{
+ "tag": {
+  "hours": 14,
+  "cycles": 12600,
+  "wallSec": 2.374878589,
+  "importKwh": 0.2109570860224453,
+  "exportKwh": 0.1511101993955088,
+  "avgAbsGrid": 26.667365662640307,
+  "p95AbsGrid": 31.233629065776768,
+  "inBand30": 0.9468234278934311,
+  "writesPerHour": 99.42857142857143,
+  "flipsPerHour": 8.571428571428571,
+  "socMin": 24.89245038645735,
+  "socEnd": [
+   100,
+   100,
+   100
+  ],
+  "errors": 0,
+  "maxGridStep": 2975.99488788731,
+  "traceHash": "c52498cb29c9",
+  "invariants": []
+ },
+ "wolken": {
+  "hours": 8,
+  "cycles": 7200,
+  "wallSec": 1.141350575,
+  "importKwh": 0.11459038889511398,
+  "exportKwh": 0.07937677559224657,
+  "avgAbsGrid": 24.69570837426215,
+  "p95AbsGrid": 19.884784466210476,
+  "inBand30": 0.9701492537313433,
+  "writesPerHour": 69.375,
+  "flipsPerHour": 7.75,
+  "socMin": 39.897509892607175,
+  "socEnd": [
+   100,
+   100,
+   100
+  ],
+  "errors": 0,
+  "maxGridStep": 2907.499169396489,
+  "traceHash": "9d31c36d89b7",
+  "invariants": []
+ },
+ "mqtt10": {
+  "hours": 10,
+  "cycles": 9000,
+  "wallSec": 1.404866815,
+  "importKwh": 0.1402082655112624,
+  "exportKwh": 0.09623192387787309,
+  "avgAbsGrid": 23.33006558432309,
+  "p95AbsGrid": 21.033644174079313,
+  "inBand30": 0.9667548167737061,
+  "writesPerHour": 74.4,
+  "flipsPerHour": 7.7,
+  "socMin": 33.392236766969525,
+  "socEnd": [
+   100,
+   100,
+   100
+  ],
+  "errors": 0,
+  "maxGridStep": 3552.680996144378,
+  "traceHash": "d83862cfafb5",
+  "invariants": []
+ },
+ "mqtt30": {
+  "hours": 10,
+  "cycles": 9000,
+  "wallSec": 1.388200978,
+  "importKwh": 0.15575597094334712,
+  "exportKwh": 0.10085407375440221,
+  "avgAbsGrid": 25.228149415787843,
+  "p95AbsGrid": 26.24624699003951,
+  "inBand30": 0.9593153063755891,
+  "writesPerHour": 89.5,
+  "flipsPerHour": 7.9,
+  "socMin": 33.392236766969525,
+  "socEnd": [
+   100,
+   100,
+   100
+  ],
+  "errors": 0,
+  "maxGridStep": 2994.8370759085406,
+  "traceHash": "e0aa9d07643d",
+  "invariants": []
+ },
+ "lag4s": {
+  "hours": 10,
+  "cycles": 9000,
+  "wallSec": 1.45260908,
+  "importKwh": 2.0981619831781475,
+  "exportKwh": 1.656440085989205,
+  "avgAbsGrid": 376.19807332724446,
+  "p95AbsGrid": 1604.5659844252718,
+  "inBand30": 0.0010087000378262514,
+  "writesPerHour": 1603.5,
+  "flipsPerHour": 881.1,
+  "socMin": 34.6476781879708,
+  "socEnd": [
+   100,
+   100,
+   100
+  ],
+  "errors": 0,
+  "maxGridStep": 5362.837075908541,
+  "traceHash": "5b5ac9bfb089",
+  "invariants": []
+ },
+ "ausfall": {
+  "hours": 7,
+  "cycles": 6300,
+  "wallSec": 1.32817301,
+  "importKwh": 0.19295817273471091,
+  "exportKwh": 0.08422489779282535,
+  "avgAbsGrid": 30.873885824628278,
+  "p95AbsGrid": 27.81078358839659,
+  "inBand30": 0.954586129753915,
+  "writesPerHour": 79.42857142857143,
+  "flipsPerHour": 9,
+  "socMin": 45.01378702646324,
+  "socEnd": [
+   100,
+   100,
+   100
+  ],
+  "errors": 0,
+  "maxGridStep": 2938.0126621417785,
+  "traceHash": "5c48e8951d62",
+  "invariants": []
+ },
+ "winter": {
+  "hours": 9,
+  "cycles": 8100,
+  "wallSec": 1.310112127,
+  "importKwh": 0.10129308066477495,
+  "exportKwh": 0.08362790345308248,
+  "avgAbsGrid": 20.611030716080112,
+  "p95AbsGrid": 24.476685772422428,
+  "inBand30": 0.9662893394700833,
+  "writesPerHour": 65,
+  "flipsPerHour": 6.777777777777778,
+  "socMin": 54.81534098333108,
+  "socEnd": [
+   59,
+   62,
+   57
+  ],
+  "errors": 0,
+  "maxGridStep": 3583.150230073344,
+  "traceHash": "4c06bfab0ae1",
+  "invariants": []
+ },
+ "nacht": {
+  "hours": 10,
+  "cycles": 9000,
+  "wallSec": 1.334733089,
+  "importKwh": 0.13271120607058257,
+  "exportKwh": 0.1009017415411847,
+  "avgAbsGrid": 23.466707461696178,
+  "p95AbsGrid": 22.7031565943183,
+  "inBand30": 0.9685647164112317,
+  "writesPerHour": 73.3,
+  "flipsPerHour": 7.7,
+  "socMin": 11.966217599808822,
+  "socEnd": [
+   16,
+   19,
+   18
+  ],
+  "errors": 0,
+  "maxGridStep": 3003.056044928332,
+  "traceHash": "7801d246fdcd",
+  "invariants": []
+ },
+ "batterielos": {
+  "hours": 10,
+  "cycles": 9000,
+  "wallSec": 1.554752595,
+  "importKwh": 0.4746478488128682,
+  "exportKwh": 0.06692062293185302,
+  "avgAbsGrid": 59.921875820782034,
+  "p95AbsGrid": 254.06027261915912,
+  "inBand30": 0.725577026301664,
+  "writesPerHour": 102.4,
+  "flipsPerHour": 7.2,
+  "socMin": 50.00856348727451,
+  "socEnd": [
+   99,
+   100,
+   98
+  ],
+  "errors": 0,
+  "maxGridStep": 2855.953297949053,
+  "traceHash": "05e40de051d1",
+  "invariants": []
+ }
+}

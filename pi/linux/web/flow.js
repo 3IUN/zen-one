@@ -1437,7 +1437,7 @@ class ZoFlow extends HTMLElement {
       html += `<div class="ctl">
         <button class="ctl-b ${part ? 'on' : 'off'}" data-act="ctl-participate" data-i="${i}" data-v="${part ? '0' : '1'}">${part ? '● Nimmt an der Steuerung teil' : '○ Aus der Steuerung genommen (nur Anzeige)'}</button>
       </div>`;
-      if (!part) html += '<div class="ctl-hint">Gerät nimmt nicht an der Steuerung teil: wird weiter ausgelesen und angezeigt, aber weder geladen noch entladen (Insel-Anlage in der Cloud).</div>';
+      if (!part) html += '<div class="ctl-hint">Gerät nimmt nicht an der Steuerung teil: wird ausgelesen und angezeigt, die Regelung schreibt nichts. Laden, Entladen und minSoc stellst du hier von Hand ein – minSoc wird dabei direkt ans Gerät geschrieben.</div>';
       html += `<div class="ctl-soc">
         <span class="ctl-soc-l">minSoc</span>
         <input class="ctl-soc-r" type="range" min="5" max="80" step="5" value="${d.minSoc}" data-i="${i}" aria-label="minSoc in Prozent">

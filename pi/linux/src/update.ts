@@ -3,7 +3,8 @@
 // Remote: neuestes Release (tag_name, published_at) von GitHub.
 
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dataDir } from "./config.ts";
 import { dirname, join } from "node:path";
 import { VERSION } from "./version.ts";
@@ -156,7 +157,7 @@ function gitAuthArgs(token: string): string[] {
  * Update auf das neueste GitHub-Release: Tags holen und den Release-Tag auschecken.
  * Es wird nur aktualisiert, wenn ein neueres Release als die lokale Version existiert.
  */
-export async function runUpdate(): Promise<{ changed: boolean; message: string; tag?: string }> {
+export async function runUpdate(): Promise<{ changed: boolean; message: string; tag?: string; restart?: boolean }> {
   const info = await checkUpdate();
   if (!info.remote || !info.releaseTag) throw new Error("keine Release-Information von GitHub");
   if (!info.updateAvailable) return { changed: false, message: "aktuell" };
@@ -168,6 +169,8 @@ export async function runUpdate(): Promise<{ changed: boolean; message: string; 
 
   const tag = info.releaseTag;
   const token = githubToken();
+  // Kein Git-Checkout (z. B. als ZIP geladen): Release als Archiv laden und die Programmdateien ersetzen.
+  if (git(["rev-parse", "--git-dir"]) === null) return await runArchiveUpdate(tag, token);
   const auth = gitAuthArgs(token);
   const before = git(["rev-parse", "HEAD"]);
   try {
@@ -193,6 +196,75 @@ export async function runUpdate(): Promise<{ changed: boolean; message: string; 
   return { changed, message: changed ? `Release ${tag} ausgecheckt` : "aktuell", tag };
 }
 
+
+// ---- Update ohne git: Release-Archiv laden, Programmdateien ersetzen (data/ bleibt unberuehrt) ----
+const KEEP = new Set(["data", "build", "node_modules", ".git", ".update-backup"]);
+
+/**
+ * Entpackt ein GitHub-Release-Tarball (enthaelt ein Wurzelverzeichnis mit pi/linux/…) und ersetzt die Programmdateien
+ * in `root`. `data/` (Konfiguration, Verlauf) wird nie angefasst. Bei einem Fehler wird der alte Stand wiederhergestellt.
+ */
+export function applyReleaseArchive(archive: string, root: string, tag: string): void {
+  const work = mkdtempSync(join(tmpdir(), "zo-upd-"));
+  const backup = join(root, ".update-backup");
+  const moved: string[] = [];
+  try {
+    execFileSync("tar", ["-xzf", archive, "-C", work], { stdio: ["ignore", "pipe", "pipe"], timeout: 60000 });
+    const top = readdirSync(work).find((n) => existsSync(join(work, n, "pi", "linux", "package.json")));
+    if (!top) throw new Error("Archiv enthält kein pi/linux");
+    const src = join(work, top, "pi", "linux");
+    const pkg = JSON.parse(readFileSync(join(src, "package.json"), "utf8")) as { version?: string };
+    if (!existsSync(join(src, "src", "main.ts"))) throw new Error("Archiv unvollständig (src/main.ts fehlt)");
+    if (pkg.version && tag.replace(/^v/i, "") !== pkg.version) throw new Error(`Archiv-Version ${pkg.version} passt nicht zu ${tag}`);
+    rmSync(backup, { recursive: true, force: true });
+    mkdirSync(backup, { recursive: true });
+    for (const name of readdirSync(src)) {
+      if (KEEP.has(name)) continue;
+      const target = join(root, name);
+      if (existsSync(target)) { renameSync(target, join(backup, name)); moved.push(name); }
+      cpSync(join(src, name), target, { recursive: true });
+      if (!moved.includes(name)) moved.push(name);
+    }
+    rmSync(backup, { recursive: true, force: true });
+  } catch (e) {
+    // Rollback: neu kopierte Teile entfernen, gesicherte zurueck
+    for (const name of moved) {
+      try { rmSync(join(root, name), { recursive: true, force: true }); } catch { /* egal */ }
+      try { if (existsSync(join(backup, name))) renameSync(join(backup, name), join(root, name)); } catch { /* egal */ }
+    }
+    throw e;
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+async function runArchiveUpdate(tag: string, token: string | null): Promise<{ changed: boolean; message: string; tag?: string; restart?: boolean }> {
+  const headers: Record<string, string> = { "User-Agent": "zen-one-update", Accept: "application/vnd.github+json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`https://api.github.com/repos/${REPO}/tarball/${encodeURIComponent(tag)}`, { headers, redirect: "follow", signal: AbortSignal.timeout(60000) });
+  if (!res.ok) throw new Error(`Download fehlgeschlagen (GitHub HTTP ${res.status})`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length < 1000) throw new Error("Download unvollständig");
+  const dir = mkdtempSync(join(tmpdir(), "zo-dl-"));
+  const file = join(dir, "release.tar.gz");
+  try {
+    writeFileSync(file, buf);
+    applyReleaseArchive(file, ROOT, tag);
+  } catch (e) {
+    const err = e as { stderr?: Buffer | string; message?: string };
+    throw new Error(`Update ohne git fehlgeschlagen: ${(err.stderr?.toString().trim().split("\n").slice(-1)[0]) || err.message || String(e)}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // Neustart nur, wenn ein Dienstmanager (systemd) den Prozess wieder startet
+  const supervised = !!process.env.INVOCATION_ID || !!process.env.pm_id;
+  return {
+    changed: true,
+    tag,
+    restart: supervised,
+    message: supervised ? `Release ${tag} geladen – Neustart` : `Release ${tag} geladen – bitte ZEN ONE jetzt neu starten (kein Dienstmanager erkannt)`,
+  };
+}
 
 /** Windows-exe: Release-Asset `zen-one-win-x64.exe` laden, laufende exe tauschen, neu starten. */
 async function runExeUpdate(tag: string): Promise<{ changed: boolean; message: string; tag?: string }> {

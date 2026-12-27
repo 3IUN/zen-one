@@ -440,7 +440,24 @@ export class Regulator {
       const maxAllowed = Math.min(80, Math.round((dc.maxSoc ?? 100) - 5));
       const next = Math.max(5, Math.min(maxAllowed, n));
       if (next !== dc.minSoc) {
+        const oldMin = dc.minSoc;
+        // „Nur Anzeige": die Regelung nutzt minSoc nicht - hier wird der Wert direkt ans Gerät geschrieben (Gerät-minSoc in 0,1 %).
+        if (dc.participates === false) {
+          const dsM = this.st.devices[index];
+          if (this.cfg.dryRun) {
+            this.log(`${dc.label}: [DRYRUN] würde minSoc ${next} % ans Gerät schreiben`);
+          } else {
+            if (!dsM || !dsM.available || (!dsM.serial && dc.transport !== "mqtt")) throw new Error("minSoc nicht gesetzt: Gerät ist gerade nicht erreichbar");
+            try {
+              await this.writeDeviceProps(dc, dsM, { minSoc: next * 10 });
+            } catch (e) {
+              throw new Error(`minSoc konnte nicht ans Gerät geschrieben werden (${msg(e)})`);
+            }
+            this.log(`${dc.label}: minSoc ${next} % ans Gerät geschrieben (nur Anzeige – manuell)`);
+          }
+        }
         dc.minSoc = next;
+        void oldMin;
         this.log(`${dc.label}: minSoc auf ${dc.minSoc} % gesetzt`);
         // Sperrzeustand sofort neu bewerten (gleiche Regel wie bei Config-Änderung)
         const ds = this.st.devices[index];
@@ -1129,6 +1146,7 @@ export class Regulator {
       const dc = cfg.devices[i];
       const ds = st.devices[i];
       if (excluded.has(dc.id)) continue;
+      if (dc.participates === false) continue;   // „Nur Anzeige": nichts automatisch ans Gerät schreiben
       if (this.charging.has(i)) continue; // lädt bereits
       if (this.chargeBlocked.has(i)) continue; // von Hand beendet -> im Fenster nicht neu starten
       if (this.calibRun.has(i)) continue;
@@ -1255,6 +1273,7 @@ export class Regulator {
       const dc = cfg.devices[i];
       const ds = st.devices[i];
       if (!on.has(dc.id) || this.coldRun.has(i)) continue;
+      if (dc.participates === false) continue;   // „Nur Anzeige": nichts automatisch ans Gerät schreiben
       if (this.calibRun.has(i) || this.charging.has(i)) continue;
       if (!ds.available || !this.isCold(ds)) continue;
       if (ds.socLimit === 1 || ds.soc >= 100) continue;
@@ -1387,6 +1406,7 @@ export class Regulator {
         if (now < due) continue;
       }
 
+      if (dc.participates === false) continue;   // „Nur Anzeige": nichts automatisch ans Gerät schreiben
       if (!ds.available) continue;
       if (ds.socLimit === 1 || ds.soc >= 100) {
         this.calibTried.set(i, today);
@@ -1535,6 +1555,7 @@ export class Regulator {
       const dc = cfg.devices[i];
       const ds = st.devices[i];
       if (!ds.available || ds.batteryless) continue;   // ohne Akku gibt es keine SoC-Grenzen zu setzen
+      if (dc.participates === false) continue;          // „Nur Anzeige": die Regelung schreibt nichts ans Gerät (minSoc nur von Hand im Popup)
       const key = `${Math.round(dc.minSoc)}:${Math.round(dc.maxSoc)}`;
       if (this.socSync.get(i) === key) continue;
       const props = { minSoc: Math.round(dc.minSoc * 10), socSet: Math.round(dc.maxSoc * 10) };
@@ -1972,6 +1993,7 @@ export class Regulator {
     for (let i = 0; i < cfg.devices.length; i++) {
       const ds = st.devices[i];
       const dc = cfg.devices[i];
+      if (dc.participates === false) continue;   // „Nur Anzeige": nichts automatisch ans Gerät schreiben
       if (!ds.available || !ds.serial) continue;
       if (ds.gridReverse === value) continue;
       if (cfg.dryRun) {

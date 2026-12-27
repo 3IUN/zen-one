@@ -501,7 +501,7 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       try {
         const r = await runUpdate();
         sendJson(res, 200, { ok: true, ...r });
-        if (r.changed) setTimeout(() => process.exit(0), 800);
+        if (r.changed && (r as { restart?: boolean }).restart !== false) setTimeout(() => process.exit(0), 800);
         return;
       } catch (e) {
         return sendJson(res, 400, { ok: false, error: e instanceof Error ? e.message : String(e) });

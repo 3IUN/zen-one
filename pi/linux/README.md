@@ -92,7 +92,7 @@ Optionale UI-Auth: `ui.password` setzen (Basic Auth, `ui.user` Default `admin`);
 | **Temperatur** (z. B. „5,3 °C“) | Wetteranimation im Hintergrund an/aus (Sonne/Mond, Wolken, Nebel, Regen/Schnee, Blitze) |
 | **⛶** | Kiosk-Modus: Vollbild + Bildschirm wachhalten (auf Alexa/Silk ist dieser Tap nötig) |
 | **K** | Konfigurator (Einstellungen) öffnen |
-| **Update** (erscheint nur bei neuem Release) | Lädt das neueste GitHub-Release und startet neu |
+| **Update** (erscheint nur bei neuem Release) | Lädt das neueste GitHub-Release und startet neu. Ohne Git-Checkout (z. B. als ZIP installiert) lädt der Knopf das Release-Archiv und ersetzt die Programmdateien; `data/` (Konfiguration, Verlauf) bleibt unberührt. Startet kein Dienstmanager (systemd) den Prozess neu, erscheint der Hinweis, ZEN ONE von Hand neu zu starten. |
 | **PV / Netz / Haus / Geräte-Kachel** | Detailfenster: Tageswerte, Verlauf, Schalter „Nimmt an der Steuerung teil“ / „Entladen erlauben“ / „Netzladen erlauben“, manuelles Laden/Entladen, Akkupacks |
 | **„100 %: …“** in der Geräte-Kachel | Letzte Vollladung: „heute“ / „vor 1 Tag“ / „vor N Tagen“; Tippen wechselt zum Datum. Farbe: grün < 7 Tage, amber ≤ 20 Tage, rot > 20 Tage |
 | **Lade-Overlay** | Beim Seitenwechsel wird die aktuelle Seite abgedunkelt, das Z/O/ONE-Logo zeichnet sich auf und baut sich rückwärts wieder ab (Loop 3,4 s) |
@@ -161,6 +161,8 @@ Umgebung:
 node --test                                   # Unit-/Integrationstests (Regelkern, Regler, Server, Statistik, MQTT, Schutz-Rangfolge)
 node tools/ui-e2e.mjs                         # Dashboard-Bedienung im echten Chromium gegen Fake-Geraete (Kacheln, Popup, Schalter, Regler)
 node tools/ui-e2e.mjs setup                   # Konfigurator: Rundlauf Laden -> Formular -> Speichern, alle Bereiche
+node tools/sim.ts                           # Langzeit-Simulation in virtueller Zeit: der echte Regler gegen simulierte Geraete, PV und Hauslast (mehrere Stunden bis 24 h in Sekunden), Vergleich mit tests/sim-baseline.json
+node tools/sim-export-load.ts YYYY-MM-DD     # echten Tag (Hauslast + PV) aus der Historie fuer die Simulation exportieren (privat, nicht im Repo)
 ```
 
 ## Struktur

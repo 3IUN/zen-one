@@ -678,7 +678,10 @@ async function runUpdate() {
     const r = await fetch('/api/app/update', { method: 'POST' });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw new Error(j.error || ('Fehler ' + r.status));
-    if (j.changed) {
+    if (j.changed && j.restart === false) {
+      btn.textContent = 'Bitte neu starten';
+      alert(j.message || 'Update geladen – bitte ZEN ONE neu starten.');
+    } else if (j.changed) {
       btn.textContent = 'Neustart …';
       const started = Date.now();
       const ping = setInterval(async () => {
