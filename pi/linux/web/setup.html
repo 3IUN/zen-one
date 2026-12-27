@@ -301,8 +301,7 @@
 
   <!-- 5 Regelung + Speichern -->
   <section class="card fsec" id="sec5">
-    <h2 style="display:flex;align-items:center;gap:8px;flex:1 1 auto"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 12h3M12 12h8M4 17h11M20 17h0"/><circle cx="15.5" cy="7" r="2.1"/><circle cx="9.5" cy="12" r="2.1"/><circle cx="17.5" cy="17" r="2.1"/></svg></span> Regelung
-      <button class="sec" type="button" id="regReset" onclick="regDefaults()" style="margin-left:auto;padding:4px 12px;font-size:12px" title="Alle Regelungs-Einstellungen auf Standardwerte setzen">Standardwerte</button></h2>
+    <h2 style="display:flex;align-items:center;gap:8px;flex:1 1 auto"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 12h3M12 12h8M4 17h11M20 17h0"/><circle cx="15.5" cy="7" r="2.1"/><circle cx="9.5" cy="12" r="2.1"/><circle cx="17.5" cy="17" r="2.1"/></svg></span> Regelung</h2>
     <div class="det-sub" style="margin-top:8px">Grundparameter</div>
     <div class="grid2">
       <label title="Wie oft der Regler neu entscheidet (je Zyklus wird gemessen+geregelt)">Intervall (ms, min. 2000) <input type="number" id="reg-interval" value="4000" min="2000"></label>
@@ -340,6 +339,11 @@
         </select>
       </label>
       <label class="chk" title="Rechnet die Leistung nur neu, wenn sich etwas ändert – spart Rechenleistung/Takt-Wechsel"><input type="checkbox" id="reg-idle"> Sparmodus (idleSkip)</label>
+    </div>
+
+    <div class="regreset-row" style="margin-top:18px;padding-top:12px;border-top:1px solid var(--line,#2a3340);display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <button class="sec" type="button" id="regReset" onclick="regDefaults()" style="padding:4px 12px;font-size:12px;opacity:.8" title="Alle Regelungs-Einstellungen im Formular auf Standardwerte setzen (erst „Speichern“ übernimmt sie)">Regelung auf Standardwerte zurücksetzen</button>
+      <span class="sub" style="font-size:12px">Setzt nur das Formular zurück – erst „Speichern“ übernimmt es.</span>
     </div>
 
     <div id="summaryBox" class="hidden" style="margin-top:12px">
@@ -557,6 +561,14 @@ function fillRegForm(r){
 
 function regDefaults(){
   if (!CFG) return;
+  // Zwei-Klick-Bestätigung: der Button sitzt am Ende des Abschnitts und verwirft sonst ungespeicherte Eingaben
+  const b = $('regReset');
+  if (b && !b.dataset.confirm) {
+    b.dataset.confirm = '1'; b.dataset.label = b.textContent; b.textContent = '⚠ Sicher? Nochmal klicken';
+    clearTimeout(b._t); b._t = setTimeout(() => { delete b.dataset.confirm; b.textContent = b.dataset.label; }, 4000);
+    return;
+  }
+  if (b) { clearTimeout(b._t); delete b.dataset.confirm; b.textContent = b.dataset.label || 'Regelung auf Standardwerte zurücksetzen'; }
   CFG.regulation = structuredClone(REG_DEFAULTS);
   fillRegForm(CFG.regulation);
   const m = $('saveMsg');

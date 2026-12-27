@@ -2,7 +2,7 @@
 // Befehlsübersetzung aus dem Zendure-MQTT-Add-on (MIT), ohne paho-Abhängigkeit.
 //
 // Topics (wie bei Zendure):
-//   eingehend:  /<prodkey>/<deviceId>/properties/report   (+ energy, register, time-sync …)
+//   eingehend:  /<prodkey>/<deviceId>/properties/report  bzw. iot/<prodkey>/<deviceId>/…  (+ energy, register, time-sync …)
 //   ausgehend:  iot/<prodkey>/<deviceId>/properties/write
 //               iot/<prodkey>/<deviceId>/function/invoke
 //               iot/<prodkey>/<deviceId>/register/replay, time-sync/reply …
@@ -32,7 +32,16 @@ export function deviceKind(dc: Pick<DeviceConfig, "kind" | "prodkey">): string {
 interface MqttDeviceState {
   sn: string;
   props: Record<string, unknown>;
+  /** packData (Zellspannung/Temperatur je Pack), je pack-sn gemerged – steht NICHT in props */
+  packData: Record<string, unknown>[];
   ts: number;
+}
+
+interface PendingCmd {
+  dcId: string;
+  topic: string;
+  body: Record<string, unknown>;
+  tries: number;
 }
 
 export interface MqttHubOptions {
@@ -49,6 +58,10 @@ export interface MqttHubOptions {
   staleMs?: number;
   /** ACE-Standalone: Mindestabstand zwischen inputLimit-Writes (ms) */
   aceWriteIntervalMs?: number;
+  /** Wartezeit auf die Geräte-Quittung, bevor ein Steuerbefehl einmal wiederholt wird (ms, Standard 8000) */
+  ackRetryMs?: number;
+  /** Abstand der aktiven Vollabfrage (properties/read getAll) in ms (Standard 60000) */
+  getAllMs?: number;
 }
 
 function keyOf(prod: string, dev: string): string {
@@ -68,7 +81,13 @@ export class MqttHub {
   private client: MqttClient | null = null;
   private states = new Map<string, MqttDeviceState>();
   private msgSeq = 0;
-  private lastMsgId = new Map<string, number>();
+  /** letzter Steuerbefehl je Gerät (getAll zählt nicht) – nur der darf wiederholt werden */
+  private ctlMsgId = new Map<string, number>();
+  private pending = new Map<number, PendingCmd>();
+  /** Geräte, die Befehle nachweislich quittieren (write/reply, invoke/reply oder Report-Abgleich) */
+  private ackSeen = new Set<string>();
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private subKey = "";
   private autoModelAt = new Map<string, number>();
   private hemsUp = new Map<string, boolean>();
   private ace = new Map<string, { lastTarget: number | null; lastAt: number; pending: number | null; timer: ReturnType<typeof setTimeout> | null }>();
@@ -92,12 +111,18 @@ export class MqttHub {
     // Broker-Änderungen aus dem Konfigurator übernehmen
     this.cfgTimer = setInterval(() => this.applyBroker(), 5000);
     this.cfgTimer.unref?.();
+    // Aktive Vollabfrage wie zendure_ha: einige Firmware (z. B. Hyper 3.1.3) pusht acMode/socLimit/sn von selbst nie
+    this.pollTimer = setInterval(() => this.pollAll(), this.opts.getAllMs ?? 60000);
+    this.pollTimer.unref?.();
   }
 
   stop(): void {
     this.started = false;
     if (this.cfgTimer) clearInterval(this.cfgTimer);
     this.cfgTimer = null;
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = null;
+    this.pending.clear();
     this.client?.stop();
     this.client = null;
     for (const a of this.ace.values()) if (a.timer) clearTimeout(a.timer);
@@ -106,6 +131,11 @@ export class MqttHub {
 
   private applyBroker(): void {
     if (this.opts.publish) return; // Testmodus: kein echter Client
+    // Geraeteliste geaendert (neues MQTT-Geraet): zusaetzliche Topics abonnieren
+    if (this.client && this.connected) {
+      const sk = this.subscribeTopics().join("|");
+      if (sk !== this.subKey) { for (const t of this.subscribeTopics()) this.client.subscribe(t); this.subKey = sk; }
+    }
     const b = this.opts.broker() || { host: "", port: 1883, user: "", password: "" };
     const key = JSON.stringify([b.host, b.port, b.user, b.password]);
     if (key === this.brokerKey) return;
@@ -125,7 +155,9 @@ export class MqttHub {
     });
     c.on("connect", () => {
       this.opts.log("MQTT verbunden");
-      c.subscribe("#");
+      for (const t of this.subscribeTopics()) c.subscribe(t);
+      this.subKey = this.subscribeTopics().join("|");
+      this.pollAll();   // sofort den vollen Report anfordern, nicht erst nach 60 s
     });
     c.on("close", () => this.opts.log("MQTT getrennt — Reconnect läuft"));
     c.on("error", (e: unknown) => this.opts.log(`MQTT Fehler: ${e instanceof Error ? e.message : String(e)}`));
@@ -160,9 +192,65 @@ export class MqttHub {
     this.msgSeq += 1;
     const msgId = this.msgSeq;
     const body = { ...command, messageId: msgId, timestamp: Math.floor(Date.now() / 1000), deviceId: dc.deviceId || "" };
-    const ok = this.publish(this.topic(dc, tail), JSON.stringify(body));
-    if (ok) this.lastMsgId.set(dc.id, msgId);
+    const topic = this.topic(dc, tail);
+    const ok = this.publish(topic, JSON.stringify(body));
+    if (ok && tail !== "properties/read") {
+      this.ctlMsgId.set(dc.id, msgId);
+      this.pending.set(msgId, { dcId: dc.id, topic, body, tries: 1 });
+      const t = setTimeout(() => this.ackTimeout(msgId), this.opts.ackRetryMs ?? 8000);
+      t.unref?.();
+    }
     return ok;
+  }
+
+  /** Keine Quittung: nur wiederholen, wenn das Geraet nachweislich quittiert UND der Befehl nicht durch einen neueren ueberholt ist. */
+  private ackTimeout(msgId: number): void {
+    const p = this.pending.get(msgId);
+    if (!p) return;
+    this.pending.delete(msgId);
+    if (!this.ackSeen.has(p.dcId) || this.ctlMsgId.get(p.dcId) !== msgId || p.tries >= 2 || !this.connected) return;
+    const dc = this.opts.devices().find((d) => d.id === p.dcId);
+    if (!dc) return;
+    this.publish(p.topic, JSON.stringify(p.body));
+    this.opts.log(`${dc.label}: Befehl ohne Bestätigung 1x wiederholt (messageId ${msgId})`);
+  }
+
+  /** Vollen Report aktiv anfordern (zendure_ha: properties/read mit getAll, beim Verbinden und alle 60 s). */
+  requestGetAll(dc: DeviceConfig): void {
+    try { this.publishCmd(dc, "properties/read", { properties: ["getAll"] }); } catch { /* nicht verbunden */ }
+  }
+
+  pollAll(): void {
+    if (!this.connected) return;
+    for (const dc of this.opts.devices()) if (dc.transport === "mqtt") this.requestGetAll(dc);
+  }
+
+  /** Nur die Topics der konfigurierten MQTT-Geraete abonnieren (statt den ganzen Broker mit '#'). */
+  subscribeTopics(): string[] {
+    const t = new Set<string>();
+    for (const d of this.opts.devices()) {
+      if (d.transport !== "mqtt" || !d.prodkey || !d.deviceId) continue;
+      for (const p of new Set([d.prodkey, String(d.prodkey).toLowerCase()])) { t.add(`iot/${p}/${d.deviceId}/#`); t.add(`/${p}/${d.deviceId}/#`); }
+    }
+    return t.size ? [...t] : ["#"];
+  }
+
+  private ackMessage(dc: DeviceConfig, mid: number | null, by: string): void {
+    if (mid === null) return;
+    if (this.pending.delete(mid) || this.ctlMsgId.get(dc.id) === mid) {
+      this.ackSeen.add(dc.id);
+      this.opts.log(`${dc.label}: Befehl bestätigt (messageId ${mid}, ${by})`);
+    }
+  }
+
+  /** Report spiegelt alle Werte eines offenen properties/write wider -> gilt als angekommen (auch ohne write/reply). */
+  private echoAck(dc: DeviceConfig, props: Record<string, unknown>): void {
+    for (const [mid, p] of [...this.pending]) {
+      if (p.dcId !== dc.id || !p.topic.endsWith("properties/write")) continue;
+      const want = (p.body.properties || {}) as Record<string, unknown>;
+      const keys = Object.keys(want);
+      if (keys.length && keys.every((k) => typeof want[k] !== "object" && props[k] === want[k])) this.ackMessage(dc, mid, "Report");
+    }
   }
 
   private publishRaw(dc: DeviceConfig, tail: string, obj: Record<string, unknown>): boolean {
@@ -173,7 +261,11 @@ export class MqttHub {
 
   /** Verarbeitet eine eingehende MQTT-Nachricht (public für Tests). */
   handleMessage(topic: string, payloadStr: string): void {
-    const parts = topic.replace(/^\/+/, "").split("/");
+    // Zendure sendet/antwortet auf '/<prod>/<dev>/…' UND 'iot/<prod>/<dev>/…' (zendure_ha abonniert beides). Ohne das
+    // Normalisieren wuerde 'iot/' als prodkey gelesen und z. B. die getAll-Antwort (properties/read/reply) verworfen.
+    let seg = topic.replace(/^\/+/, "");
+    if (seg.startsWith("iot/")) seg = seg.slice(4);
+    const parts = seg.split("/");
     if (parts.length < 3) return;
     const prod = parts[0];
     const dev = parts[1];
@@ -185,6 +277,7 @@ export class MqttHub {
       "register",
       "time-sync",
       "function/invoke/reply",
+      "properties/write/reply",
     ];
     if (!allowed.includes(sub)) return;
 
@@ -221,17 +314,15 @@ export class MqttHub {
       });
       return;
     }
-    if (sub === "function/invoke/reply") {
-      if (dc && payload.messageId === this.lastMsgId.get(dc.id)) {
-        this.opts.log(`${dc.label}: Befehl bestätigt (messageId ${payload.messageId})`);
-      }
+    if (sub === "function/invoke/reply" || sub === "properties/write/reply") {
+      if (dc) { const n = Number(payload.messageId); this.ackMessage(dc, Number.isFinite(n) ? n : null, sub); }
       return;
     }
     if (!dc) return;
 
     let st = this.states.get(key);
     if (!st) {
-      st = { sn: "", props: {}, ts: 0 };
+      st = { sn: "", props: {}, packData: [], ts: 0 };
       this.states.set(key, st);
     }
 
@@ -244,10 +335,18 @@ export class MqttHub {
     }
 
     const props = payload.properties;
-    if (!props || typeof props !== "object") return;
-    st.props = { ...st.props, ...(props as Record<string, unknown>) };
+    if (!props || typeof props !== "object") {
+      // reine packData-Meldung (ohne properties) trotzdem uebernehmen
+      if (Array.isArray(payload.packData)) { this.mergePackData(st, payload.packData); st.ts = Date.now(); }
+      return;
+    }
+    const { packData: pdInProps, ...plain } = props as Record<string, unknown>;
+    st.props = { ...st.props, ...plain };
+    const pd = Array.isArray(pdInProps) ? pdInProps : Array.isArray(payload.packData) ? payload.packData : null;
+    if (pd) this.mergePackData(st, pd);
     if (payload.sn) st.sn = String(payload.sn);
     st.ts = Date.now();
+    this.echoAck(dc, st.props);
 
     // Hyper: Geräteautomatik (autoModel != 0) überstimmt die Grenzen → auf 0 setzen
     if (deviceKind(dc) === "hyper" && Number((props as any).autoModel || 0) !== 0) {
@@ -266,6 +365,20 @@ export class MqttHub {
         }
       }
     }
+  }
+
+  /** packData je pack-sn mergen: ein Teil-Update (z. B. nur socLevel von Pack A) darf minVol/maxTemp anderer Packs nicht loeschen. */
+  private mergePackData(st: MqttDeviceState, incoming: unknown[]): void {
+    const by = new Map<string, Record<string, unknown>>();
+    for (const p of st.packData) if (p && p.sn) by.set(String(p.sn), p);
+    for (const raw of incoming) {
+      if (!raw || typeof raw !== "object") continue;
+      const p = raw as Record<string, unknown>;
+      if (!p.sn) continue;
+      const k = String(p.sn);
+      by.set(k, { ...(by.get(k) ?? {}), ...p });
+    }
+    st.packData = [...by.values()];
   }
 
   private findDevice(prod: string, dev: string): DeviceConfig | undefined {
@@ -290,7 +403,7 @@ export class MqttHub {
     if (!st) throw new Error("kein MQTT-Report empfangen");
     if (Date.now() - st.ts > staleMs) throw new Error(`MQTT-Report zu alt (${Math.round((Date.now() - st.ts) / 1000)} s)`);
     const fallback = dc.sn || dc.deviceId || null;
-    return parseDeviceReport({ sn: st.sn || fallback, properties: st.props }, fallback);
+    return parseDeviceReport({ sn: st.sn || fallback, properties: st.props, packData: st.packData }, fallback);
   }
 
   // ---- Schreiben --------------------------------------------------------------

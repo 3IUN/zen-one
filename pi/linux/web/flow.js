@@ -10,7 +10,7 @@
  */
 
 const FLOW_CSS = `
-:host{display:block;font-size:17.5px;--ov:255,255,255;--bg0:#070b14;--bg1:#121b30;--bg2:#172440;--panel:#0c1322;--txt:#e8eefc;--mut:139,151,179;--stroke:rgba(255,255,255,.08);--glass:rgba(255,255,255,.035);--pv:255,197,61;--imp:255,92,122;--exp:52,211,153;--bat:96,165,250;--chg:56,189,248;--dis:96,165,250;--home:34,211,238;color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+:host{display:block;font-size:17.5px;--ov:255,255,255;--bg0:#070b14;--bg1:#121b30;--bg2:#172440;--panel:#0c1322;--txt:#e8eefc;--mut:139,151,179;--stroke:rgba(255,255,255,.08);--glass:rgba(255,255,255,.035);--pv:255,197,61;--imp:255,92,122;--exp:52,211,153;--bat:96,165,250;--np:167,139,250;--chg:56,189,248;--dis:96,165,250;--home:34,211,238;color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box}
 .wrap{padding:22px;position:relative;border-radius:24px;background:radial-gradient(120% 80% at 50% 0%,var(--bg1) 0%,var(--bg0) 65%);border:1px solid rgba(var(--ov),.06);overflow:hidden}
 .wrap:before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(40% 30% at 18% 18%,rgba(var(--pv),.11),transparent 70%),radial-gradient(40% 35% at 85% 40%,rgba(var(--bat),.09),transparent 70%),radial-gradient(35% 30% at 50% 45%,rgba(var(--home),.10),transparent 70%)}
@@ -47,7 +47,10 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .ico{width:32px;height:32px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:rgba(var(--c),.16);color:rgb(var(--c));flex:none;margin-right:9px}
 .ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.no-part{flex:0 0 auto;margin-left:5px;color:rgb(var(--exp));font-weight:800}
+.no-part{flex:0 0 auto;margin-left:5px;color:rgb(var(--np));font-weight:800}
+.node.nopart{border-color:rgba(var(--np),.55);box-shadow:0 0 20px -8px rgba(var(--np),.45)}
+.node.nopart .tag{color:rgb(var(--np));font-weight:700}
+.node.nopart .num{color:rgb(var(--np))}
 .val{margin-top:12px;display:flex;align-items:baseline}
 .num{font-size:1.95em;font-weight:750;letter-spacing:-.025em;font-variant-numeric:tabular-nums;line-height:1;color:var(--txt);transition:color .5s}
 .node.on .num{color:rgb(var(--c))}
@@ -358,7 +361,9 @@ class ZoFlow extends HTMLElement {
     if (dlg) {
       dlg.querySelector('.det-x').addEventListener('click', () => dlg.close());
       dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-      dlg.addEventListener('close', () => { this._socStop(); this._spStop(); this._stopDetailRefresh(); });
+      // Verspätet zugestelltes 'close' eines früher geschlossenen Dialogs darf bei einem wieder geöffneten Popup
+      // keine laufenden Regler-Countdowns/Refresh-Timer beenden.
+      dlg.addEventListener('close', () => { if (dlg.open) return; this._socStop(); this._spStop(); this._stopDetailRefresh(); });
       const detBody = dlg.querySelector('.det-b');
       if (detBody) detBody.addEventListener('click', (e) => {
         const btn = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
@@ -512,9 +517,11 @@ class ZoFlow extends HTMLElement {
       const disV = discharging || manD;
       node.classList.toggle('on', d.available && (chgV || disV));
       node.classList.toggle('manual', manC || manD);
+      const np = d.participates === false;      // aus der Steuerung genommen: nur Anzeige (lila)
+      node.classList.toggle('nopart', np);
       const calib = d.calibActive === true;
       node.classList.toggle('charging', chgV || calib);
-      node.style.setProperty('--c', calib ? 'var(--imp)' : chgV ? 'var(--chg)' : disV ? 'var(--dis)' : 'var(--bat)');
+      node.style.setProperty('--c', np ? 'var(--np)' : calib ? 'var(--imp)' : chgV ? 'var(--chg)' : disV ? 'var(--dis)' : 'var(--bat)');
       // Abzeichen "nimmt nicht an der Steuerung teil" live setzen/entfernen (Kachel wird nicht neu aufgebaut)
       {
         const top = node.querySelector('.n-top');
@@ -530,7 +537,7 @@ class ZoFlow extends HTMLElement {
         const n = node.querySelector('.num'); if (n) n.textContent = '–';
         const u = node.querySelector('.unit'); if (u) u.textContent = '';
       }
-      node.querySelector('.tag').textContent = !d.available ? 'Offline' : manC ? 'Manuell laden' : manD ? 'Manuell entladen' : calib ? 'Kalibrierung' : charging ? 'Ladung' : discharging ? 'Entladung' : d.participates === false ? 'Nur Anzeige' : 'Inaktiv';
+      node.querySelector('.tag').textContent = !d.available ? 'Offline' : np ? 'Nur Anzeige' : manC ? 'Manuell laden' : manD ? 'Manuell entladen' : calib ? 'Kalibrierung' : charging ? 'Ladung' : discharging ? 'Entladung' : 'Inaktiv';
       const fill = node.querySelector('.soc-fill');
       if (fill) fill.style.width = Math.max(0, Math.min(100, d.soc || 0)) + '%';
       const lowEl = node.querySelector('.soc-low');

@@ -161,3 +161,11 @@ MIT — siehe [LICENSE](LICENSE).
 - `node --test` — Unit-/Integrationstests (Regelkern, Regler, Server, Statistik)
 - `SURFER_DIR=<zendure-controller>/pi node tools/surfer-parity.ts` — Paritätstest gegen Surfers Original-Controller (Erwartung: 0 W Abweichung)
 - `node tools/ui-e2e.mjs` — Dashboard-Bedienung im echten Chromium gegen Fake-Geräte (Kacheln, Popup, manuelles Laden/Entladen, Schalter, Regler)
+
+## MQTT-Geräte (Hyper, Hub, AIO, Ace, SolarFlow über MQTT)
+
+- Antworten kommen auf `/<prod>/<dev>/…` **und** `iot/<prod>/<dev>/…`; beide werden verarbeitet.
+- Der volle Report wird beim Verbinden und danach alle 60 s aktiv angefordert (`properties/read` mit `getAll`, wie zendure_ha) – einige Firmware pusht `acMode`/`socLimit`/`sn` sonst nie.
+- `packData` (Zellspannung/Temperatur) wird je Pack zusammengeführt; Teil-Updates löschen keine Werte anderer Packs.
+- Steuerbefehle gelten als angekommen, wenn das Gerät quittiert (`write/reply`, `invoke/reply`) oder der Report die Werte zurückmeldet. Bleibt die Quittung bei einem Gerät aus, das nachweislich quittiert, wird der Befehl einmal wiederholt (nie ein überholter Sollwert).
+- Es werden nur die Topics der konfigurierten Geräte abonniert.

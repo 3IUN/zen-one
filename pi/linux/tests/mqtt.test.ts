@@ -401,3 +401,109 @@ test("Config: MQTT-Gerätefelder und Broker-userId überleben normalizeConfig", 
   assert.equal(c.devices[0].sn, "SN1");
   assert.equal(c.devices[1].transport, undefined);
 });
+
+// ---------------------------------------------------------------------------
+// Verbesserungen aus dem MQTT-Add-on: iot/-Praefix, getAll-Poll, packData, Ack/Retry, Subscribe
+// ---------------------------------------------------------------------------
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test("MQTT-Hub: Topics mit 'iot/'-Praefix werden verarbeitet (getAll-Antwort kommt als iot/<prod>/<dev>/properties/read/reply)", () => {
+  const d = dev();
+  const { hub } = makeHub([d]);
+  hub.handleMessage(`iot/${d.prodkey}/${d.deviceId}/properties/read/reply`, JSON.stringify({ sn: "SNIOT", properties: { electricLevel: 61, acMode: 2, socLimit: 0 } }));
+  const r = hub.read(d);
+  assert.equal(r.soc, 61);
+  assert.equal(r.serial, "SNIOT");
+  hub.handleMessage(`iot/${d.prodkey}/${d.deviceId}/properties/report`, JSON.stringify({ properties: { acMode: 1 } }));
+  assert.equal(hub.read(d).acMode, 1);
+});
+
+test("MQTT-Hub: getAll wird aktiv angefordert (properties/read) und nur fuer verbundene MQTT-Geraete", () => {
+  const d1 = dev({ id: "a", deviceId: "A1", prodkey: "gda3tb" });
+  const http = dev({ id: "h", transport: "http" as any, prodkey: "", deviceId: "" });
+  const { hub, out } = makeHub([d1, http]);
+  hub.pollAll();
+  assert.equal(out.length, 1, "nur das MQTT-Geraet");
+  assert.equal(out[0].topic, "iot/gda3tb/A1/properties/read");
+  assert.deepEqual(out[0].payload.properties, ["getAll"]);
+  assert.ok(out[0].payload.messageId > 0 && out[0].payload.deviceId === "A1" && out[0].payload.timestamp > 0, "Zendure-Envelope");
+  const off = makeHub([d1], { connected: () => false });
+  off.hub.pollAll();
+  assert.equal(off.out.length, 0, "nicht verbunden: nichts senden");
+});
+
+test("MQTT-Hub: packData wird je pack-sn gemerged und im Report geliefert (Zellschutz sieht minVol/Temperatur)", () => {
+  const d = dev();
+  const { hub } = makeHub([d]);
+  hub.handleMessage(`/${d.prodkey}/${d.deviceId}/properties/report`, JSON.stringify({ sn: "S", properties: { electricLevel: 50, packData: [
+    { sn: "P1", socLevel: 50, minVol: 3200, maxVol: 3300, maxTemp: 2931 }, { sn: "P2", socLevel: 48, minVol: 3190, maxVol: 3290, maxTemp: 2941 } ] } }));
+  // Teil-Update (nur socLevel von P1) darf P2 und die Zellwerte von P1 nicht loeschen
+  hub.handleMessage(`/${d.prodkey}/${d.deviceId}/properties/report`, JSON.stringify({ properties: { packData: [{ sn: "P1", socLevel: 51 }] } }));
+  const r = hub.read(d);
+  assert.equal(r.packs.length, 2, "beide Packs bleiben");
+  const p1 = r.packs.find((p) => p.sn === "P1")!;
+  assert.equal(p1.soc, 51, "P1 aktualisiert");
+  assert.ok(p1.minVolt !== null && p1.minVolt > 0, "minVol von P1 bleibt erhalten");
+  // packData als eigene Ebene (neben properties)
+  hub.handleMessage(`/${d.prodkey}/${d.deviceId}/properties/report`, JSON.stringify({ packData: [{ sn: "P3", socLevel: 40, minVol: 3100 }], properties: {} }));
+  assert.equal(hub.read(d).packs.length, 3);
+});
+
+test("MQTT-Hub: Befehl wird nur wiederholt, wenn das Geraet nachweislich quittiert und der Befehl nicht ueberholt ist", async () => {
+  const d = dev({ kind: "solarflow", prodkey: "abc123", deviceId: "SF1" });
+  const { hub, out } = makeHub([d], { ackRetryMs: 25 });
+  const writes = () => out.filter((o) => o.topic.endsWith("properties/write"));
+  report(hub, d, { electricLevel: 50, acMode: 1, socLimit: 0 });
+  // Geraet hat noch nie quittiert -> kein Retry (sonst doppelter Flash-Write)
+  hub.write(d, { acMode: 2, outputLimit: 300, inputLimit: 0 });
+  await sleep(70);
+  assert.equal(writes().length, 1, "kein Retry ohne Ack-Nachweis");
+  // Quittung per write/reply (messageId als String) -> Geraet gilt als quittierend
+  hub.handleMessage(`iot/${d.prodkey}/${d.deviceId}/properties/write/reply`, JSON.stringify({ messageId: String(writes()[0].payload.messageId), success: true }));
+  // naechster Befehl bleibt unquittiert -> genau 1 Wiederholung
+  hub.write(d, { acMode: 2, outputLimit: 400, inputLimit: 0 });
+  await sleep(90);
+  assert.equal(writes().length, 3, "Original + genau 1 Wiederholung");
+  assert.equal(writes()[2].payload.properties.outputLimit, 400);
+  assert.equal(writes()[2].payload.messageId, writes()[1].payload.messageId, "gleiche messageId");
+  // ueberholter Sollwert wird NICHT wiederholt
+  hub.write(d, { acMode: 2, outputLimit: 500, inputLimit: 0 });
+  hub.write(d, { acMode: 2, outputLimit: 600, inputLimit: 0 });
+  await sleep(90);
+  const w = writes().slice(3);
+  assert.ok(!w.some((x, i) => x.payload.properties.outputLimit === 500 && i > 1), "500 W (ueberholt) nicht wiederholt");
+  // getAll darf den Retry-Schutz nicht aushebeln (eigene messageId, zaehlt nicht als Steuerbefehl)
+  hub.pollAll();
+  assert.ok(out.some((o) => o.topic.endsWith("properties/read")));
+});
+
+test("MQTT-Hub: ein Report mit den geschriebenen Werten gilt als Quittung (Firmware ohne write/reply)", async () => {
+  const d = dev({ kind: "solarflow", prodkey: "abc123", deviceId: "SF2" });
+  const { hub, out } = makeHub([d], { ackRetryMs: 25 });
+  const writes = () => out.filter((o) => o.topic.endsWith("properties/write"));
+  report(hub, d, { electricLevel: 50, acMode: 1, socLimit: 0 });
+  hub.write(d, { acMode: 2, outputLimit: 300, inputLimit: 0 });
+  report(hub, d, { acMode: 2, outputLimit: 300, inputLimit: 0 });      // Abgleich -> Quittung
+  hub.write(d, { acMode: 2, outputLimit: 350, inputLimit: 0 });        // jetzt unquittiert -> Wiederholung
+  await sleep(90);
+  assert.equal(writes().length, 3, "Original, Original2 + 1 Wiederholung");
+});
+
+test("MQTT-Hub: nur die Topics der konfigurierten Geraete werden abonniert (wie zendure_ha)", () => {
+  const a = dev({ prodkey: "gDa3tb", deviceId: "D1" });
+  const { hub } = makeHub([a]);
+  const t = hub.subscribeTopics();
+  for (const x of ["iot/gDa3tb/D1/#", "/gDa3tb/D1/#", "iot/gda3tb/D1/#", "/gda3tb/D1/#"]) assert.ok(t.includes(x), x + " fehlt: " + t.join(","));
+  assert.ok(!t.includes("#"));
+  assert.deepEqual(makeHub([]).hub.subscribeTopics(), ["#"], "ohne Geraete Wildcard");
+});
+
+test("Report ohne acMode: Richtung wird aus den gemessenen Leistungen abgeleitet (nicht 0 W)", () => {
+  const d = dev();
+  const { hub } = makeHub([d]);
+  report(hub, d, { electricLevel: 50, outputHomePower: 320, gridInputPower: 0 });
+  assert.equal(hub.read(d).zenPower, 320);
+  report(hub, d, { electricLevel: 50, outputHomePower: 0, gridInputPower: 180 });
+  assert.equal(hub.read(d).zenPower, -180);
+});

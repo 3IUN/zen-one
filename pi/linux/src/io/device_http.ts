@@ -64,7 +64,8 @@ export function parseDeviceReport(j: any, fallbackSn?: string | null): DeviceRep
   const acMode = optNum(p, "acMode");
   const outputHomePower = optNum(p, "outputHomePower") ?? 0;
   const gridInputPower = optNum(p, "gridInputPower") ?? 0;
-  const zenPower = acMode === 2 ? outputHomePower : acMode === 1 ? -gridInputPower : 0;
+  // Ohne acMode (Firmware pusht ihn nicht immer) die Richtung aus den gemessenen Leistungen ableiten statt 0 W anzunehmen
+  const zenPower = acMode === 2 ? outputHomePower : acMode === 1 ? -gridInputPower : acMode === null ? (outputHomePower > 0 ? outputHomePower : gridInputPower > 0 ? -gridInputPower : 0) : 0;
 
   const snRaw = (j?.sn ?? p.sn ?? fallbackSn) as unknown;
 

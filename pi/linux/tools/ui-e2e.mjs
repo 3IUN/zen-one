@@ -4,7 +4,7 @@
 //   node tools/ui-e2e.mjs            Dashboard (Kacheln, Popup, manuelles Laden/Entladen, Schalter, Regler)
 //   node tools/ui-e2e.mjs setup      Konfigurator (Rundlauf Laden->Formular->Speichern, Felder, Geraete, Zeitplan, Tests)
 //   (braucht chromium; Ports 8191, 9201-9204, 9333)
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
@@ -63,6 +63,9 @@ const api = async (p, body) => { const r = await fetch(`http://127.0.0.1:${APP}$
 const state = () => api("/api/state");
 
 // ---------------- Chromium per CDP ----------------
+// Reste eines frueheren Laufs auf dem Debug-Port beenden (sonst verbindet sich der Test mit einem alten Chromium)
+spawnSync("pkill", ["-f", `remote-debugging-port=${CDP}`]);
+await sleep(1200);
 const udd = fs.mkdtempSync(path.join(os.tmpdir(), "zo-chrome-"));
 const chrome = spawn("chromium", ["--headless=new", "--no-sandbox", "--disable-gpu", `--user-data-dir=${udd}`, `--remote-debugging-port=${CDP}`, "--window-size=1500,1100", "about:blank"], { stdio: "ignore" });
 let ws, mid = 0; const pend = new Map(); const pageErrors = [];
@@ -134,6 +137,7 @@ async function main() {
     eq((await state()).devices[0].participates, false, "API participates");
     await waitFor(hasBadge(0), 8000, "Kachel zeigt Abzeichen 'nimmt nicht teil' (ohne Seiten-Reload)");
     await waitFor(`${tag(0)}==='Nur Anzeige'`, 8000, "Kachel zeigt 'Nur Anzeige'");
+    await waitFor(`${R}.querySelector('.node.bat[data-k="bat0"]').classList.contains('nopart') && ${R}.querySelector('.node.bat[data-k="bat0"]').style.getPropertyValue('--c')==='var(--np)'`, 4000, "Kachel ist lila (nopart)");
   });
   await step("Wieder teilnehmen: Abzeichen verschwindet live", async () => {
     await click('dialog.det [data-act="ctl-participate"]');
@@ -189,7 +193,8 @@ async function main() {
     await click('.node[data-k="grid"]');
     await waitFor(`!!${R}.querySelector('dialog.det .ctl-soc-sp')`, 6000, "Sollwert-Regler sichtbar");
     await slide('dialog.det .ctl-soc-sp', 50);
-    await waitFor(`/übernommen\\./.test((${R}.querySelector('dialog.det .ctl-soc-hint')||{}).textContent||'')`, 12000, "Sollwert uebernommen");
+    try { await waitFor(`/übernommen\\./.test((${R}.querySelector('dialog.det .ctl-soc-hint')||{}).textContent||'')`, 12000, "Sollwert uebernommen"); }
+    catch (e) { throw new Error(e.message + " | Hinweis=" + JSON.stringify(await ev(`(${R}.querySelector('dialog.det .ctl-soc-hint')||{}).textContent`)) + " | API setpoint=" + (await state()).setpoint + " | JS-Fehler=" + JSON.stringify(pageErrors.slice(-2)) + " | Seite=" + (await ev(`(()=>{const z=document.querySelector('zo-flow');return JSON.stringify({sp:!!z._spTimer,soc:!!z._socTimer,k:z._detailK,open:z.shadowRoot.querySelector('dialog.det').open,vis:document.visibilityState,hint:(z.shadowRoot.querySelector('dialog.det .ctl-soc-hint')||{}).textContent})})()`))); }
     eq((await state()).setpoint, 50, "API Sollwert");
     await api("/api/regulation/setpoint", { setpoint: 0 });
     await ev(`${dlg()}.close&&${dlg()}.close()`);
@@ -250,6 +255,15 @@ async function mainSetup() {
     await saveCfg(); const r = (await cfgApi()).regulation;
     eq(r.hysteresis, 15, "hysteresis"); eq(r.dampingFactor, 0.7, "dampingFactor"); eq(r.setpoint, 20, "setpoint"); eq(r.intervalMs, 3000, "intervalMs"); eq(r.jumpBothWays, true, "jumpBothWays"); eq(r.idleSkip.enabled, false, "idleSkip.enabled");
     await setv("reg-hysteresis", 12); await setv("reg-damping", 0.65); await setv("reg-setpoint", 0); await setv("reg-interval", 2000); await setv("reg-jumpboth", false); await setv("reg-idle", true); await saveCfg();
+  });
+  await step("Standardwerte-Button: erst Rueckfrage, nach zweitem Klick werden die Werte gesetzt", async () => {
+    await setv("reg-hysteresis", 33);
+    await ev(`document.getElementById('regReset').click()`);
+    eq(await ev(`document.getElementById('reg-hysteresis').value`), "33", "erster Klick aendert nichts");
+    eq(await ev(`document.getElementById('regReset').textContent.includes('Sicher')`), true, "Rueckfrage sichtbar");
+    await ev(`document.getElementById('regReset').click()`);
+    eq(await ev(`document.getElementById('reg-hysteresis').value`), "12", "zweiter Klick setzt Standard");
+    eq(await ev(`!document.querySelector('#sec5 > h2 #regReset')`), true, "Button nicht mehr in der Ueberschrift");
   });
   await step("Gerätesicherheit: Schwellen + Schalter werden gespeichert", async () => {
     await setv("sf-enabled", false); await setv("sf-block", 2.8); await setv("sf-release", 3.2);
@@ -327,8 +341,10 @@ try { await (SETUP ? mainSetup() : main()); } catch (e) { console.log("ABBRUCH: 
 finally {
   console.log(`\nErgebnis: ${PASSES} OK, ${FAILS} FAIL`);
   clearInterval(soctimer); try { ws?.close(); } catch {}
+  const chromeGone = new Promise((r) => { chrome.once("exit", r); setTimeout(r, 4000); });
   chrome.kill(); app.kill(); gridSrv.close(); ctlSrv.close(); env.devs.forEach((d) => d.srv?.close());
   if (process.env.E2E_LOG) console.log(appLog.split("\n").slice(-25).join("\n"));
+  await chromeGone; spawnSync("pkill", ["-f", `remote-debugging-port=${CDP}`]);
   await sleep(1500);   // Chromium-Unterprozesse beenden lassen, sonst ENOTEMPTY beim Aufraeumen
   for (const dir of [dataDir, udd]) { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 300 }); } catch { /* Temp-Rest ist egal */ } }
   process.exit(code || (FAILS ? 1 : 0));

@@ -2702,24 +2702,38 @@ static void mqttApplyReport(int idx, JsonDocument& doc) {
   if (p["heatState"].is<int>()) s.heatState = jnum(p["heatState"], 0) == 1;
   if (doc["sn"].is<const char*>()) s.serial = doc["sn"].as<const char*>();
   else if (p["sn"].is<const char*>()) s.serial = p["sn"].as<const char*>();
-  s.zenPower = (s.acMode == 2) ? (float)s.outputHomePower : (s.acMode == 1 ? (float)-s.gridInputPower : 0.0f);
-  // Packs (falls vorhanden)
+  // Ohne acMode (Firmware pusht ihn nicht immer) die Richtung aus den gemessenen Leistungen ableiten statt 0 W anzunehmen
+  s.zenPower = (s.acMode == 2) ? (float)s.outputHomePower
+             : (s.acMode == 1) ? (float)-s.gridInputPower
+             : (s.acMode < 0 ? (s.outputHomePower > 0 ? (float)s.outputHomePower : (s.gridInputPower > 0 ? (float)-s.gridInputPower : 0.0f)) : 0.0f);
+  // Packs (falls vorhanden): je pack-sn mergen - ein Teil-Update (z. B. nur socLevel von Pack A) darf die Zellwerte
+  // von Pack A und alle anderen Packs nicht loeschen (sonst ist der Zellspannungs-Schutz blind)
   JsonArray pa = doc["packData"].as<JsonArray>();
   if (!pa) pa = p["packData"].as<JsonArray>();
   if (pa) {
-    s.packCount = 0;
+    int pn = 0;
+    for (JsonObject pk : pa) {
+      String psn = pk["sn"] | "";
+      if (psn.length() == 0) psn = "pack" + String(pn);
+      pn++;
+      int pi = -1;
+      for (int q = 0; q < s.packCount; q++) if (s.packs[q].sn == psn) { pi = q; break; }
+      if (pi < 0) {
+        if (s.packCount >= MAX_PACKS) continue;
+        pi = s.packCount++;
+        s.packs[pi] = PackLite();
+        s.packs[pi].sn = psn;
+      }
+      PackLite& pl = s.packs[pi];
+      if (pk["socLevel"].is<int>() || pk["socLevel"].is<float>()) pl.soc = jnum(pk["socLevel"], -1);
+      if (pk["minVol"].is<int>() || pk["minVol"].is<float>()) { float mv = cfgFloat(pk["minVol"], 0); pl.minVolt = mv > 0 ? mv / 100.0f : -1; }
+      if (pk["maxVol"].is<int>() || pk["maxVol"].is<float>()) { float xv = cfgFloat(pk["maxVol"], 0); pl.maxVolt = xv > 0 ? xv / 100.0f : -1; }
+      if (pk["maxTemp"].is<int>() || pk["maxTemp"].is<float>()) { float tp = cfgFloat(pk["maxTemp"], 0); pl.temp = tp > 0 ? (tp - 2731.0f) / 10.0f : NAN; }
+    }
     s.packTempLow = NAN;
     s.packMinVolt = -1;
-    for (JsonObject pk : pa) {
-      if (s.packCount >= MAX_PACKS) break;
-      PackLite& pl = s.packs[s.packCount++];
-      pl = PackLite();
-      pl.sn = pk["sn"] | "";
-      pl.soc = jnum(pk["socLevel"], -1);
-      float mv = cfgFloat(pk["minVol"], 0), xv = cfgFloat(pk["maxVol"], 0), tp = cfgFloat(pk["maxTemp"], 0);
-      pl.minVolt = mv > 0 ? mv / 100.0f : -1;
-      pl.maxVolt = xv > 0 ? xv / 100.0f : -1;
-      pl.temp = tp > 0 ? (tp - 2731.0f) / 10.0f : NAN;
+    for (int q = 0; q < s.packCount; q++) {
+      PackLite& pl = s.packs[q];
       if (!isnan(pl.temp) && (isnan(s.packTempLow) || pl.temp < s.packTempLow)) s.packTempLow = pl.temp;
       if (pl.minVolt > 0 && (s.packMinVolt < 0 || pl.minVolt < s.packMinVolt)) s.packMinVolt = pl.minVolt;
     }
@@ -2744,8 +2758,11 @@ static String mqZoneOffset() {
 
 static void mqttHandleMessage(const String& topic, const String& payload) {
   String t = topic;
-  if (t.startsWith("iot/")) return; // eigene Kommandos / Antworten
+  // Zendure sendet/antwortet auf '/<prod>/<dev>/...' UND 'iot/<prod>/<dev>/...' (z. B. die getAll-Antwort properties/read/reply).
+  // Das Praefix wird entfernt; eigene Kommandos (properties/write, function/invoke, properties/read, ...) sind unten
+  // keine behandelten Sub-Topics und werden daher ignoriert.
   while (t.startsWith("/")) t.remove(0, 1);
+  if (t.startsWith("iot/")) t.remove(0, 4);
   int p1 = t.indexOf('/');
   if (p1 < 0) return;
   int p2 = t.indexOf('/', p1 + 1);
@@ -2775,7 +2792,7 @@ static void mqttHandleMessage(const String& topic, const String& payload) {
     return;
   }
   if (idx < 0) return;
-  if (sub == "properties/report") mqttApplyReport(idx, doc);
+  if (sub == "properties/report" || sub == "properties/read/reply") mqttApplyReport(idx, doc);
   else if (sub == "properties/energy") {
     JsonObject pe = doc["properties"].as<JsonObject>();
     if (pe) {
@@ -2784,6 +2801,25 @@ static void mqttHandleMessage(const String& topic, const String& payload) {
       if (pe["outputPower"].is<int>()) s.outputHomePower = jnum(pe["outputPower"], 0);
       g_mqAt[idx] = millis();
     }
+  }
+}
+
+// Vollen Report aktiv anfordern (wie zendure_ha: properties/read mit getAll, beim Verbinden und alle 60 s). Manche Firmware
+// (z. B. Hyper 3.1.3) pusht acMode/socLimit/sn sonst nie.
+static void mqttPollAllTick() {
+  static uint32_t last = 0;
+  static bool wasConn = false;
+  static uint32_t seq = 100000;
+  if (!g_mqConn) { wasConn = false; return; }
+  uint32_t now = millis();
+  if (wasConn && now - last < 60000UL) return;
+  wasConn = true;
+  last = now;
+  for (int i = 0; i < nDev(); i++) {
+    if (g_rd[i].transport != "mqtt") continue;
+    String body = "{\"properties\":[\"getAll\"],\"messageId\":" + String((unsigned long)(++seq)) + ",\"timestamp\":" + String((long long)time(nullptr)) +
+                  ",\"deviceId\":\"" + jsonEsc(g_rd[i].deviceId) + "\"}";
+    mqttPublish0(mqTopic(g_rd[i], "properties/read"), body);
   }
 }
 
@@ -3699,6 +3735,7 @@ void loop() {
   ArduinoOTA.handle();
   notifyPump();
   mqttTick();
+  mqttPollAllTick();
   brokerTick();
   if (g_restartAt && millis() >= g_restartAt) {
     logLine("Neustart nach Config-Änderung");
