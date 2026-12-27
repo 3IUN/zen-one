@@ -320,6 +320,17 @@ async function mainSetup() {
     eq(c.schedule.minSoc.enabled, true, "minSoc enabled"); eq(c.schedule.minSoc.values[0], 40, "Januar-minSoc");
     await setv("ms-enabled", false); await ev(`document.querySelector('#msGrid input[data-ms="0"]').value='15'`); await saveCfg();
   });
+  await step("Zendure-Cloud: Schalter + apptoken werden gespeichert (Token maskiert), Status folgt", async () => {
+    await waitFor(`/Cloud ist aus/.test(document.getElementById('cloudConnState').textContent)`, 8000, "Status 'Cloud ist aus'");
+    await setv("cloud-enabled", true); await setv("cloud-apptoken", "dG9rZW4uZXhhbXBsZQ==");
+    await saveCfg(); let c = await cfgApi();
+    eq(c.cloud.enabled, true, "enabled"); eq(c.cloud.apptoken, "***", "apptoken in der API maskiert");
+    await waitFor(`document.getElementById('cloud-apptoken').value==='***'`, 5000, "Formular zeigt maskierten Token");
+    await waitFor(`/noch kein Gerät steht auf/.test(document.getElementById('cloudConnState').textContent)`, 12000, "Status: kein Cloud-Geraet");
+    await saveCfg();                                                         // erneutes Speichern mit '***' darf den Token nicht loeschen
+    eq((await cfgApi()).cloud.apptoken, "***", "Token nach erneutem Speichern noch da");
+    await setv("cloud-enabled", false); await saveCfg();
+  });
   await step("Geraet hinzufuegen und entfernen", async () => {
     await ev(`addDevice()`); await waitFor(`document.querySelectorAll('#devList .dev').length===3`, 4000, "3 Geraete im Formular");
     await saveCfg(); eq((await cfgApi()).devices.length, 3, "gespeichert: 3 Geraete");

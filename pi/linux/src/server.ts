@@ -85,6 +85,7 @@ function maskConfig(cfg: AppConfig): AppConfig {
   const c = structuredClone(cfg);
   if (c.ui.password) c.ui.password = "***";
   if (c.broker.password) c.broker.password = "***";
+  if (c.cloud?.apptoken) c.cloud.apptoken = "***";
   if (c.notify.signal.apikey) c.notify.signal.apikey = "***";
   if (c.notify.whatsapp.apikey) c.notify.whatsapp.apikey = "***";
   return c;
@@ -93,6 +94,7 @@ function maskConfig(cfg: AppConfig): AppConfig {
 function restoreSecrets(incoming: AppConfig, previous: AppConfig): void {
   if (incoming.ui.password === "***") incoming.ui.password = previous.ui.password;
   if (incoming.broker.password === "***") incoming.broker.password = previous.broker.password;
+  if (incoming.cloud && incoming.cloud.apptoken === "***") incoming.cloud.apptoken = previous.cloud?.apptoken ?? "";
   if (incoming.notify.signal.apikey === "***") incoming.notify.signal.apikey = previous.notify.signal.apikey;
   if (incoming.notify.whatsapp.apikey === "***") incoming.notify.whatsapp.apikey = previous.notify.whatsapp.apikey;
 }

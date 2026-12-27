@@ -7,9 +7,10 @@
 //               iot/<prodkey>/<deviceId>/function/invoke
 //               iot/<prodkey>/<deviceId>/register/replay, time-sync/reply …
 
-import type { BrokerConfig, DeviceConfig } from "../core/types.ts";
+import type { BrokerConfig, CloudConfig, DeviceConfig } from "../core/types.ts";
+import { cloudMqttInfo, type CloudMqttInfo } from "./cloud.ts";
 import { parseDeviceReport, type DeviceReport } from "./device_http.ts";
-import { MqttClient } from "./mqtt_client.ts";
+import { MqttClient, type MqttClientOptions } from "./mqtt_client.ts";
 
 export const PROD_KIND: Record<string, string> = {
   gda3tb: "hyper",
@@ -56,6 +57,12 @@ export interface MqttHubOptions {
   connected?: () => boolean;
   /** Report älter als das gilt als offline (ms) */
   staleMs?: number;
+  /** Zendure-Cloud (nur fuer Geraete mit via "cloud") */
+  cloud?: () => CloudConfig | undefined;
+  /** Zugangsdaten des Cloud-Brokers abrufen (Standard: Zendure-API; fuer Tests ersetzbar) */
+  cloudInfo?: (apptoken: string) => Promise<CloudMqttInfo>;
+  /** Client-Fabrik (fuer Tests ersetzbar) */
+  clientFactory?: (o: MqttClientOptions) => MqttClient;
   /** ACE-Standalone: Mindestabstand zwischen inputLimit-Writes (ms) */
   aceWriteIntervalMs?: number;
   /** Wartezeit auf die Geräte-Quittung, bevor ein Steuerbefehl einmal wiederholt wird (ms, Standard 8000) */
@@ -88,6 +95,16 @@ export class MqttHub {
   private ackSeen = new Set<string>();
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private subKey = "";
+  // ---- Zendure-Cloud (zweiter Client) ----
+  private cloudClient: MqttClient | null = null;
+  private cloudSubKey = "";
+  private cloudBusy = false;
+  private cloudFails = 0;
+  private cloudRetryAt = 0;
+  private cloudErr = "";
+  private cloudErrCount = 0;
+  /** true: Client-ID mit Suffix "-zo" (kickt eine parallele zendure_ha-Sitzung nicht); nach Fehlschlag wird die Original-ID probiert */
+  private cloudOwnId = true;
   private autoModelAt = new Map<string, number>();
   private hemsUp = new Map<string, boolean>();
   private ace = new Map<string, { lastTarget: number | null; lastAt: number; pending: number | null; timer: ReturnType<typeof setTimeout> | null }>();
@@ -108,8 +125,9 @@ export class MqttHub {
     if (this.started) return;
     this.started = true;
     this.applyBroker();
+    this.applyCloud();
     // Broker-Änderungen aus dem Konfigurator übernehmen
-    this.cfgTimer = setInterval(() => this.applyBroker(), 5000);
+    this.cfgTimer = setInterval(() => { this.applyBroker(); this.applyCloud(); }, 5000);
     this.cfgTimer.unref?.();
     // Aktive Vollabfrage wie zendure_ha: einige Firmware (z. B. Hyper 3.1.3) pusht acMode/socLimit/sn von selbst nie
     this.pollTimer = setInterval(() => this.pollAll(), this.opts.getAllMs ?? 60000);
@@ -125,6 +143,8 @@ export class MqttHub {
     this.pending.clear();
     this.client?.stop();
     this.client = null;
+    this.cloudClient?.stop();
+    this.cloudClient = null;
     for (const a of this.ace.values()) if (a.timer) clearTimeout(a.timer);
     this.ace.clear();
   }
@@ -172,10 +192,122 @@ export class MqttHub {
     c.start();
   }
 
-  private publish(topic: string, payload: string): boolean {
-    if (this.opts.publish) return this.opts.publish(topic, payload);
+  // ---- Zendure-Cloud ------------------------------------------------------------
+
+  /** Status fuer Konfigurator/Dashboard. */
+  cloudStatus(): { enabled: boolean; devices: number; connected: boolean; error: string } {
+    const c = this.opts.cloud?.();
+    const n = this.opts.devices().filter((d) => d.transport === "mqtt" && d.via === "cloud").length;
+    return { enabled: !!(c && c.enabled && c.apptoken), devices: n, connected: !!this.cloudClient?.isConnected, error: this.cloudErr };
+  }
+
+  private stopCloud(why: string): void {
+    if (this.cloudClient) {
+      this.cloudClient.stop();
+      this.cloudClient = null;
+      this.cloudSubKey = "";
+      this.opts.log(`Zendure-Cloud getrennt (${why})`);
+    }
+  }
+
+  /**
+   * Zweiter MQTT-Client fuer Geraete mit via "cloud": Zugangsdaten kommen aus der Zendure-API (wie bei zendure_ha),
+   * Verbindung MQTT 3.1 mit persistenter Session. Nur aktiv, wenn die Cloud eingeschaltet ist UND mindestens ein Geraet
+   * ueber die Cloud laeuft. Fehlschlaege werden mit Backoff wiederholt (30 s ... 10 min).
+   */
+  private applyCloud(): void {
+    if (this.opts.publish && !this.opts.clientFactory) return;   // reiner Testmodus ohne Fabrik
+    const c = this.opts.cloud?.();
+    const cloudDevs = this.opts.devices().filter((d) => d.transport === "mqtt" && d.via === "cloud");
+    if (!c || !c.enabled || !c.apptoken || cloudDevs.length === 0) {
+      this.stopCloud(!c || !c.enabled || !c.apptoken ? "Cloud aus" : "kein Gerät über die Cloud");
+      this.cloudErr = "";
+      return;
+    }
+    if (this.cloudClient) {
+      // neue Geraete -> zusaetzliche Topics abonnieren
+      const sk = this.subscribeTopics("cloud").join("|");
+      if (this.cloudClient.isConnected && sk !== this.cloudSubKey) {
+        for (const t of this.subscribeTopics("cloud")) this.cloudClient.subscribe(t);
+        this.cloudSubKey = sk;
+      }
+      return;
+    }
+    if (this.cloudBusy || Date.now() < this.cloudRetryAt) return;
+    this.cloudBusy = true;
+    const fetchInfo = this.opts.cloudInfo ?? ((tok: string) => cloudMqttInfo(tok));
+    fetchInfo(c.apptoken)
+      .then((info) => {
+        if (!this.started) return;
+        const make = this.opts.clientFactory ?? ((o: MqttClientOptions) => new MqttClient(o));
+        const cl = make({
+          host: info.host,
+          port: info.port,
+          username: info.username || undefined,
+          password: info.password || undefined,
+          clientId: info.clientId ? (this.cloudOwnId ? `${info.clientId}-zo` : info.clientId) : `zendure-one-${Math.random().toString(16).slice(2, 8)}`,
+          protocolLevel: 3,
+          cleanSession: false,
+        });
+        cl.on("connect", () => {
+          this.cloudFails = 0;
+          this.cloudErrCount = 0;
+          this.cloudErr = "";
+          this.opts.log("Zendure-Cloud verbunden");
+          const topics = this.subscribeTopics("cloud");
+          for (const t of topics) cl.subscribe(t);
+          this.cloudSubKey = topics.join("|");
+          this.pollAll();
+        });
+        cl.on("close", () => this.opts.log("Zendure-Cloud getrennt — Reconnect läuft"));
+        cl.on("error", (e: unknown) => {
+          const m = e instanceof Error ? e.message : String(e);
+          this.cloudErr = m;
+          this.opts.log(`Zendure-Cloud Fehler: ${m}`);
+          // Zugangsdaten koennen ablaufen/abgelehnt werden: nach mehreren Fehlern ohne Verbindung neu abrufen
+          if (++this.cloudErrCount >= 4 && !cl.isConnected) {
+            this.cloudErrCount = 0;
+            this.cloudOwnId = !this.cloudOwnId;   // naechster Versuch mit der jeweils anderen Client-ID
+            this.stopCloud("Verbindung fehlgeschlagen – Zugangsdaten werden neu abgerufen");
+            this.cloudRetryAt = Date.now() + 60000;
+          }
+        });
+        cl.on("message", (topic: string, payload: string) => {
+          try { this.handleMessage(topic, payload, "cloud"); }
+          catch (e) { this.opts.log(`Zendure-Cloud Nachricht Fehler (${topic}): ${e instanceof Error ? e.message : String(e)}`); }
+        });
+        this.cloudClient = cl;
+        this.opts.log(`Zendure-Cloud verbinde ${info.host}:${info.port} …`);
+        cl.start();
+      })
+      .catch((e: unknown) => {
+        this.cloudFails += 1;
+        this.cloudErr = e instanceof Error ? e.message : String(e);
+        const wait = Math.min(600000, 30000 * 2 ** (this.cloudFails - 1));
+        this.cloudRetryAt = Date.now() + wait;
+        this.opts.log(`Zendure-Cloud: Zugangsdaten nicht abrufbar (${this.cloudErr}) – nächster Versuch in ${Math.round(wait / 1000)} s`);
+      })
+      .finally(() => { this.cloudBusy = false; });
+  }
+
+  private isCloud(dc: DeviceConfig): boolean {
+    return dc.via === "cloud";
+  }
+
+  /** Verbindung, ueber die dieses Geraet angesprochen wird (lokaler Broker oder Zendure-Cloud). */
+  private connectedFor(dc: DeviceConfig): boolean {
+    if (this.isCloud(dc)) return !!this.cloudClient?.isConnected;
+    return this.connected;
+  }
+
+  private notConnectedMsg(dc: DeviceConfig): string {
+    return this.isCloud(dc) ? "Zendure-Cloud nicht verbunden" : "MQTT nicht verbunden";
+  }
+
+  private publish(dc: DeviceConfig, topic: string, payload: string): boolean {
+    if (this.opts.publish && !this.isCloud(dc)) return this.opts.publish(topic, payload);
     try {
-      this.client?.publish(topic, payload);
+      (this.isCloud(dc) ? this.cloudClient : this.client)?.publish(topic, payload);
       return true;
     } catch (e) {
       this.opts.log(`MQTT publish ${topic}: ${e instanceof Error ? e.message : String(e)}`);
@@ -188,12 +320,12 @@ export class MqttHub {
   }
 
   private publishCmd(dc: DeviceConfig, tail: string, command: Record<string, unknown>): boolean {
-    if (!this.connected) throw new Error("MQTT nicht verbunden");
+    if (!this.connectedFor(dc)) throw new Error(this.notConnectedMsg(dc));
     this.msgSeq += 1;
     const msgId = this.msgSeq;
     const body = { ...command, messageId: msgId, timestamp: Math.floor(Date.now() / 1000), deviceId: dc.deviceId || "" };
     const topic = this.topic(dc, tail);
-    const ok = this.publish(topic, JSON.stringify(body));
+    const ok = this.publish(dc, topic, JSON.stringify(body));
     if (ok && tail !== "properties/read") {
       this.ctlMsgId.set(dc.id, msgId);
       this.pending.set(msgId, { dcId: dc.id, topic, body, tries: 1 });
@@ -208,10 +340,10 @@ export class MqttHub {
     const p = this.pending.get(msgId);
     if (!p) return;
     this.pending.delete(msgId);
-    if (!this.ackSeen.has(p.dcId) || this.ctlMsgId.get(p.dcId) !== msgId || p.tries >= 2 || !this.connected) return;
+    if (!this.ackSeen.has(p.dcId) || this.ctlMsgId.get(p.dcId) !== msgId || p.tries >= 2) return;
     const dc = this.opts.devices().find((d) => d.id === p.dcId);
-    if (!dc) return;
-    this.publish(p.topic, JSON.stringify(p.body));
+    if (!dc || !this.connectedFor(dc)) return;
+    this.publish(dc, p.topic, JSON.stringify(p.body));
     this.opts.log(`${dc.label}: Befehl ohne Bestätigung 1x wiederholt (messageId ${msgId})`);
   }
 
@@ -221,18 +353,21 @@ export class MqttHub {
   }
 
   pollAll(): void {
-    if (!this.connected) return;
-    for (const dc of this.opts.devices()) if (dc.transport === "mqtt") this.requestGetAll(dc);
+    for (const dc of this.opts.devices()) if (dc.transport === "mqtt" && this.connectedFor(dc)) this.requestGetAll(dc);
   }
 
   /** Nur die Topics der konfigurierten MQTT-Geraete abonnieren (statt den ganzen Broker mit '#'). */
-  subscribeTopics(): string[] {
+  subscribeTopics(source: "local" | "cloud" = "local"): string[] {
     const t = new Set<string>();
-    for (const d of this.opts.devices()) {
-      if (d.transport !== "mqtt" || !d.prodkey || !d.deviceId) continue;
+    const mq = this.opts.devices().filter((d) => d.transport === "mqtt");
+    for (const d of mq) {
+      if ((d.via === "cloud") !== (source === "cloud")) continue;
+      if (!d.prodkey || !d.deviceId) continue;
       for (const p of new Set([d.prodkey, String(d.prodkey).toLowerCase()])) { t.add(`iot/${p}/${d.deviceId}/#`); t.add(`/${p}/${d.deviceId}/#`); }
     }
-    return t.size ? [...t] : ["#"];
+    if (t.size) return [...t];
+    // keine Geraete dieser Quelle: lokal bei gar keinem MQTT-Geraet Wildcard (Einrichtung), sonst nichts abonnieren
+    return source === "local" && mq.length === 0 ? ["#"] : [];
   }
 
   private ackMessage(dc: DeviceConfig, mid: number | null, by: string): void {
@@ -254,13 +389,13 @@ export class MqttHub {
   }
 
   private publishRaw(dc: DeviceConfig, tail: string, obj: Record<string, unknown>): boolean {
-    return this.publish(this.topic(dc, tail), JSON.stringify(obj));
+    return this.publish(dc, this.topic(dc, tail), JSON.stringify(obj));
   }
 
   // ---- eingehende Nachrichten ---------------------------------------------
 
   /** Verarbeitet eine eingehende MQTT-Nachricht (public für Tests). */
-  handleMessage(topic: string, payloadStr: string): void {
+  handleMessage(topic: string, payloadStr: string, from: "local" | "cloud" = "local"): void {
     // Zendure sendet/antwortet auf '/<prod>/<dev>/…' UND 'iot/<prod>/<dev>/…' (zendure_ha abonniert beides). Ohne das
     // Normalisieren wuerde 'iot/' als prodkey gelesen und z. B. die getAll-Antwort (properties/read/reply) verworfen.
     let seg = topic.replace(/^\/+/, "");
@@ -289,12 +424,15 @@ export class MqttHub {
     }
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
 
+    if ("isHA" in payload) return;   // Nachrichten anderer Home-Assistant-Instanzen (wie zendure_ha)
     const key = keyOf(prod, dev);
     // Gerät nur anlegen, wenn es konfiguriert ist (oder Topic zu einem bekannten Gerät passt)
     const dc = this.findDevice(prod, dev);
+    // Ein Geraet wird nur ueber SEINE Verbindung (lokal bzw. Cloud) ausgewertet
+    if (dc && (dc.via === "cloud") !== (from === "cloud")) return;
 
     if (sub === "register") {
-      if (!dc) return;
+      if (!dc || from === "cloud") return;   // register/time-sync beantwortet nur der lokale Broker, nie die Cloud
       const tok = payload?.params?.token;
       this.publishRaw(dc, "register/replay", {
         token: tok,
@@ -305,7 +443,7 @@ export class MqttHub {
       return;
     }
     if (sub === "time-sync") {
-      if (!dc) return;
+      if (!dc || from === "cloud") return;
       this.publishRaw(dc, "time-sync/reply", {
         zoneOffset: zoneOffsetString(new Date()),
         timestamp: Math.floor(Date.now() / 1000),
@@ -399,7 +537,7 @@ export class MqttHub {
 
   read(dc: DeviceConfig): DeviceReport {
     const st = this.states.get(keyOf(dc.prodkey || "", dc.deviceId || ""));
-    const staleMs = this.opts.staleMs ?? 90000;
+    const staleMs = this.opts.staleMs ?? (this.isCloud(dc) ? 150000 : 90000);   // Cloud: laengere Wege
     if (!st) throw new Error("kein MQTT-Report empfangen");
     if (Date.now() - st.ts > staleMs) throw new Error(`MQTT-Report zu alt (${Math.round((Date.now() - st.ts) / 1000)} s)`);
     const fallback = dc.sn || dc.deviceId || null;
@@ -410,7 +548,7 @@ export class MqttHub {
 
   /** zenSDK-Write ({acMode/outputLimit/inputLimit/...}) → gerätespezifischer MQTT-Befehl. */
   write(dc: DeviceConfig, props: Record<string, number>): void {
-    if (!this.connected) throw new Error("MQTT nicht verbunden");
+    if (!this.connectedFor(dc)) throw new Error(this.notConnectedMsg(dc));
     const kind = deviceKind(dc);
     const stProps = this.states.get(keyOf(dc.prodkey || "", dc.deviceId || ""))?.props ?? {};
     const hasLimits = ["acMode", "outputLimit", "inputLimit"].some((k) => k in props);

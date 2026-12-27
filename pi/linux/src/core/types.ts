@@ -23,6 +23,8 @@ export interface DeviceConfig {
   capacityKwh: number;
   /** Transport: "http" = zenSDK per HTTP (Standard), "mqtt" = Zendure MQTT-Broker */
   transport?: "http" | "mqtt";
+  /** nur transport mqtt: ueber den lokalen Broker (Standard) oder die Zendure-Cloud ansprechen */
+  via?: "local" | "cloud";
   /** MQTT: productKey/deviceKey aus der Zendure-Cloud (Topics: /<prodkey>/<deviceId>/…) */
   prodkey?: string;
   deviceId?: string;
@@ -69,6 +71,12 @@ export interface UiConfig {
   user: string;
   password: string;
   auth: boolean;
+}
+
+export interface CloudConfig {
+  enabled: boolean;
+  /** base64(api_url.appKey) aus der Zendure-App bzw. -HA-Integration */
+  apptoken: string;
 }
 
 export interface BrokerConfig {
@@ -230,6 +238,8 @@ export interface AppConfig {
   regulation: RegulationConfig;
   ui: UiConfig;
   broker: BrokerConfig;
+  /** Zendure-Cloud (MQTT) fuer Geraete mit via "cloud" */
+  cloud?: CloudConfig;
   notify: NotifyConfig;
   schedule: ScheduleConfig;
   watchdog: WatchdogConfig;

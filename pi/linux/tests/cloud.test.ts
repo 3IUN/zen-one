@@ -1,0 +1,265 @@
+// Zendure-Cloud-Anbindung (MQTT): Zugangsdaten aus der Zendure-API, zweiter Client, Routing je Geraet.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import type { DeviceConfig } from "../src/core/types.ts";
+import { MqttHub } from "../src/io/mqtt_devices.ts";
+import { MqttClient, encodeConnect, parsePackets, type MqttClientOptions } from "../src/io/mqtt_client.ts";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function dev(over: Partial<DeviceConfig> = {}): DeviceConfig {
+  return { id: "d", label: "Dev", ip: "", minSoc: 10, maxSoc: 100, dischargeAllowed: true, reverse: true, maxInputPower: 2400, maxOutput: 2400,
+    inputLimit: 0, gridOffMode: 0, capacityKwh: 0, transport: "mqtt", prodkey: "prodc", deviceId: "devc", kind: "solarflow", ...over };
+}
+
+class FakeClient extends EventEmitter {
+  connected = false; started = false; stopped = false;
+  subs: string[] = []; pubs: Array<{ topic: string; payload: any }> = [];
+  opts: MqttClientOptions;
+  constructor(opts: MqttClientOptions) { super(); this.opts = opts; }
+  get isConnected() { return this.connected; }
+  start() { this.started = true; }
+  stop() { this.stopped = true; this.connected = false; }
+  subscribe(t: string) { this.subs.push(t); }
+  publish(topic: string, payload: string) { this.pubs.push({ topic, payload: JSON.parse(payload) }); }
+  up() { this.connected = true; this.emit("connect"); }
+}
+
+function setup(devices: DeviceConfig[], cloud: { enabled: boolean; apptoken: string } | undefined, cloudInfo?: any) {
+  const clients: FakeClient[] = [];
+  const localOut: Array<{ topic: string; payload: any }> = [];
+  const logs: string[] = [];
+  const hub = new MqttHub({
+    broker: () => ({ host: "", port: 1883, user: "", password: "" }),
+    devices: () => devices,
+    dryRun: () => false,
+    log: (m) => logs.push(m),
+    publish: (topic, payload) => { localOut.push({ topic, payload: JSON.parse(payload) }); return true; },   // lokaler Broker (Testhaken)
+    connected: () => true,
+    cloud: () => cloud,
+    cloudInfo: cloudInfo ?? (async () => ({ host: "cloud.example", port: 1883, username: "u", password: "p", clientId: "cid-1" })),
+    clientFactory: (o) => { const c = new FakeClient(o); clients.push(c); return c as unknown as MqttClient; },
+    ackRetryMs: 25,
+  });
+  return { hub, clients, localOut, logs };
+}
+
+test("MQTT-Codec: MQTT 3.1 (MQIsdp, Level 3) mit persistenter Session fuer die Zendure-Cloud", () => {
+  const v31 = parsePackets(encodeConnect({ clientId: "c1", username: "u", password: "p", protocolLevel: 3, cleanSession: false })).packets[0];
+  assert.equal(v31.body.subarray(2, 8).toString(), "MQIsdp");
+  assert.equal(v31.body[8], 3, "Protokoll-Level 3");
+  assert.equal(v31.body[9] & 0x02, 0, "Clean Session AUS");
+  assert.equal(v31.body[9] & 0xc0, 0xc0, "Benutzer+Passwort");
+  const def = parsePackets(encodeConnect({ clientId: "c1" })).packets[0];
+  assert.equal(def.body.subarray(2, 6).toString(), "MQTT");
+  assert.equal(def.body[6], 4);
+  assert.equal(def.body[7] & 0x02, 0x02, "Standard: Clean Session");
+});
+
+test("Cloud: nur aktiv, wenn eingeschaltet UND ein Geraet ueber die Cloud laeuft; Zugangsdaten + 3.1-Optionen", async () => {
+  const c = dev({ id: "c", via: "cloud" });
+  let fetched = 0;
+  const info = async (tok: string) => { fetched++; assert.equal(tok, "TOK"); return { host: "cloud.example", port: 1884, username: "u", password: "p", clientId: "cid-9" }; };
+  // aus / kein Token / kein Cloud-Geraet -> kein Client, kein API-Aufruf
+  for (const [devs, cloud] of [[[c], { enabled: false, apptoken: "TOK" }], [[c], { enabled: true, apptoken: "" }], [[dev({ id: "l" })], { enabled: true, apptoken: "TOK" }], [[c], undefined]] as const) {
+    const s = setup([...devs], cloud as any, info);
+    s.hub.start(); await sleep(20); s.hub.stop();
+    assert.equal(s.clients.length, 0);
+  }
+  assert.equal(fetched, 0);
+  const s = setup([c], { enabled: true, apptoken: "TOK" }, info);
+  s.hub.start(); await sleep(20);
+  assert.equal(fetched, 1);
+  assert.equal(s.clients.length, 1);
+  const o = s.clients[0].opts;
+  assert.deepEqual([o.host, o.port, o.username, o.password, o.clientId, o.protocolLevel, o.cleanSession], ["cloud.example", 1884, "u", "p", "cid-9-zo", 3, false]);
+  assert.equal(s.clients[0].started, true);
+  assert.equal(s.hub.cloudStatus().connected, false);
+  s.clients[0].up();
+  assert.deepEqual(s.clients[0].subs.sort(), ["/prodc/devc/#", "iot/prodc/devc/#"].sort(), "nur Topics des Cloud-Geraets");
+  assert.equal(s.hub.cloudStatus().connected, true);
+  s.hub.stop();
+});
+
+test("Cloud: Routing je Geraet – Cloud-Geraete ueber den Cloud-Client, lokale ueber den lokalen Broker; Meldungen nur ueber die eigene Verbindung", async () => {
+  const c = dev({ id: "c", via: "cloud" });
+  const l = dev({ id: "l", prodkey: "prodl", deviceId: "devl" });
+  const s = setup([c, l], { enabled: true, apptoken: "TOK" });
+  s.hub.start(); await sleep(20);
+  const cl = s.clients[0];
+  // noch nicht verbunden: Cloud-Schreiben scheitert mit klarer Meldung, lokal geht weiter
+  assert.throws(() => s.hub.write(c, { acMode: 2, outputLimit: 300, inputLimit: 0 }), /Zendure-Cloud nicht verbunden/);
+  s.hub.write(l, { acMode: 2, outputLimit: 100, inputLimit: 0 });
+  assert.equal(s.localOut.filter((o) => o.topic === "iot/prodl/devl/properties/write").length, 1);
+  cl.up();
+  assert.equal(cl.subs.some((t) => t.includes("prodl")), false, "lokales Geraet wird in der Cloud nicht abonniert");
+  // getAll beim Verbinden: nur fuer das Cloud-Geraet ueber die Cloud
+  assert.ok(cl.pubs.some((p) => p.topic === "iot/prodc/devc/properties/read" && p.payload.properties[0] === "getAll"));
+  assert.ok(!cl.pubs.some((p) => p.topic.includes("prodl")));
+  // Schreiben ueber die Cloud
+  s.hub.write(c, { acMode: 2, outputLimit: 300, inputLimit: 0 });
+  const w = cl.pubs.find((p) => p.topic === "iot/prodc/devc/properties/write");
+  assert.ok(w && w.payload.properties.outputLimit === 300 && w.payload.deviceId === "devc");
+  assert.ok(!s.localOut.some((o) => o.topic.includes("prodc")), "Cloud-Befehle gehen nicht an den lokalen Broker");
+  // eingehend: Cloud-Report -> lesbar; dasselbe Topic ueber die LOKALE Verbindung wird ignoriert
+  cl.emit("message", "iot/prodc/devc/properties/report", JSON.stringify({ sn: "SNC", properties: { electricLevel: 71, acMode: 2, socLimit: 0 } }));
+  assert.equal(s.hub.read(c).soc, 71);
+  const s2 = setup([c, l], { enabled: true, apptoken: "TOK" });
+  s2.hub.handleMessage("iot/prodc/devc/properties/report", JSON.stringify({ properties: { electricLevel: 5 } }), "local");
+  assert.throws(() => s2.hub.read(c), /kein MQTT-Report/, "Cloud-Geraet ignoriert Nachrichten vom lokalen Broker");
+  // Nachrichten anderer HA-Instanzen werden ignoriert
+  cl.emit("message", "iot/prodc/devc/properties/report", JSON.stringify({ isHA: true, properties: { electricLevel: 1 } }));
+  assert.equal(s.hub.read(c).soc, 71);
+  // register/time-sync beantwortet die Cloud-Verbindung NIE
+  const before = cl.pubs.length;
+  cl.emit("message", "iot/prodc/devc/register", JSON.stringify({ params: { token: "t" } }));
+  cl.emit("message", "iot/prodc/devc/time-sync", JSON.stringify({ messageId: 1 }));
+  assert.equal(cl.pubs.length, before, "keine Antwort an die Cloud");
+  s.hub.stop(); s2.hub.stop();
+});
+
+test("Cloud: Zugangsdaten nicht abrufbar -> Fehlerstatus und Backoff (kein Dauerfeuer auf die API)", async () => {
+  let calls = 0;
+  const s = setup([dev({ id: "c", via: "cloud" })], { enabled: true, apptoken: "TOK" }, async () => { calls++; throw new Error("Cloud: Token ungültig"); });
+  s.hub.start(); await sleep(20);
+  assert.equal(calls, 1);
+  assert.match(s.hub.cloudStatus().error, /Token ungültig/);
+  (s.hub as any).applyCloud(); (s.hub as any).applyCloud(); await sleep(20);
+  assert.equal(calls, 1, "innerhalb der Wartezeit kein erneuter Abruf");
+  assert.equal(s.clients.length, 0);
+  s.hub.stop();
+});
+
+test("Cloud: mehrere Verbindungsfehler ohne Erfolg -> Client wird verworfen, Zugangsdaten werden neu abgerufen", async () => {
+  const s = setup([dev({ id: "c", via: "cloud" })], { enabled: true, apptoken: "TOK" });
+  s.hub.start(); await sleep(20);
+  const cl = s.clients[0];
+  assert.equal(cl.opts.clientId, "cid-1-zo", "zuerst eigene Client-ID (stoert keine parallele HA-Sitzung)");
+  for (let i = 0; i < 4; i++) cl.emit("error", new Error("CONNACK abgelehnt"));
+  assert.equal(cl.stopped, true);
+  (s.hub as any).cloudRetryAt = 0;
+  (s.hub as any).applyCloud(); await sleep(20);
+  assert.equal(s.clients[1].opts.clientId, "cid-1", "nach Fehlschlag: Original-Client-ID");
+  assert.equal(s.hub.cloudStatus().connected, false);
+  assert.match(s.hub.cloudStatus().error, /CONNACK/);
+  s.hub.stop();
+});
+
+test("Cloud: nachtraeglich hinzugefuegtes Cloud-Geraet wird abonniert; Cloud aus -> Client wird beendet", async () => {
+  const devices = [dev({ id: "c", via: "cloud" })];
+  let cfg = { enabled: true, apptoken: "TOK" };
+  const s = setup(devices, cfg);
+  (s.hub as any).opts.cloud = () => cfg;
+  s.hub.start(); await sleep(20);
+  const cl = s.clients[0]; cl.up();
+  devices.push(dev({ id: "c2", prodkey: "prodx", deviceId: "devx", via: "cloud" }));
+  (s.hub as any).applyCloud();
+  assert.ok(cl.subs.includes("iot/prodx/devx/#"), "neues Geraet abonniert");
+  cfg = { enabled: false, apptoken: "TOK" };
+  (s.hub as any).applyCloud();
+  assert.equal(cl.stopped, true, "Cloud aus -> beendet");
+  s.hub.stop();
+});
+
+test("Topics je Quelle: lokal ohne Cloud-Geraete, Cloud nur die eigenen; ohne MQTT-Geraete Wildcard lokal", () => {
+  const c = dev({ id: "c", via: "cloud" });
+  const l = dev({ id: "l", prodkey: "prodl", deviceId: "devl" });
+  const { hub } = setup([c, l], { enabled: true, apptoken: "x" });
+  assert.ok(hub.subscribeTopics("local").every((t) => t.includes("prodl")));
+  assert.ok(hub.subscribeTopics("cloud").every((t) => t.includes("prodc")));
+  assert.deepEqual(setup([c], undefined).hub.subscribeTopics("local"), [], "nur Cloud-Geraete: lokal nichts abonnieren");
+  assert.deepEqual(setup([], undefined).hub.subscribeTopics("local"), ["#"]);
+});
+
+test("Config: via cloud und cloud-Einstellungen ueberleben normalizeConfig; apptoken wird nur fuer MQTT-Geraete uebernommen", async () => {
+  const { normalizeConfig } = await import("../src/config.ts");
+  const c = normalizeConfig({ cloud: { enabled: true, apptoken: "ABC" }, devices: [
+    { id: "a", ip: "x", transport: "mqtt", prodkey: "p", deviceId: "d", via: "cloud" },
+    { id: "b", ip: "1.2.3.4", via: "cloud" },                       // HTTP-Geraet: via wird verworfen
+    { id: "c", ip: "", transport: "mqtt", prodkey: "p2", deviceId: "d2" },
+  ] });
+  assert.deepEqual(c.cloud, { enabled: true, apptoken: "ABC" });
+  assert.equal(c.devices[0].via, "cloud");
+  assert.equal(c.devices[1].via, undefined);
+  assert.equal(c.devices[2].via, undefined);
+  assert.deepEqual(normalizeConfig({}).cloud, { enabled: false, apptoken: "" });
+});
+
+test("Cloud gegen echten Mosquitto als Cloud-Broker: verbinden (MQTT 3.1), Report lesen, getAll + Schreiben kommen an", async (t) => {
+  const mosquitto = spawnSync("which", ["mosquitto"]).stdout?.toString().trim();
+  if (!mosquitto) { t.skip("mosquitto nicht installiert"); return; }
+  const port: number = await new Promise((r) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = (s.address() as net.AddressInfo).port; s.close(() => r(p)); }); });
+  const dir = mkdtempSync(join(tmpdir(), "zo-cloud-"));
+  const conf = join(dir, "m.conf");
+  writeFileSync(conf, `listener ${port} 127.0.0.1\nallow_anonymous true\n`);
+  const proc = spawn(mosquitto, ["-c", conf], { stdio: "ignore" });
+  t.after(() => { try { proc.kill(); } catch { /* egal */ } });
+  for (const t0 = Date.now(); ; await sleep(100)) {
+    if (await new Promise<boolean>((res) => { const s = net.connect(port, "127.0.0.1"); s.once("connect", () => { s.end(); res(true); }); s.once("error", () => res(false)); })) break;
+    if (Date.now() - t0 > 5000) throw new Error("Mosquitto startet nicht");
+  }
+  const c = dev({ id: "c", via: "cloud", prodkey: "pc1", deviceId: "dv1" });
+  const hub = new MqttHub({
+    broker: () => ({ host: "", port: 1883, user: "", password: "" }), devices: () => [c], dryRun: () => false, log: () => {},
+    cloud: () => ({ enabled: true, apptoken: "TOK" }),
+    cloudInfo: async () => ({ host: "127.0.0.1", port, username: "", password: "", clientId: "zo-cloud-test" }),
+  });
+  const spy = new MqttClient({ host: "127.0.0.1", port, clientId: "spy" });
+  const got: Array<{ topic: string; payload: any }> = [];
+  await new Promise<void>((res, rej) => { spy.on("connect", () => { spy.subscribe("iot/pc1/dv1/#"); res(); }); spy.on("error", rej); spy.start(); });
+  spy.on("message", (topic: string, payload: string) => got.push({ topic, payload: JSON.parse(payload) }));
+  t.after(() => { spy.stop(); hub.stop(); });
+  hub.start();
+  for (const t0 = Date.now(); !hub.cloudStatus().connected; await sleep(50)) if (Date.now() - t0 > 6000) throw new Error("Cloud-Client verbindet nicht: " + hub.cloudStatus().error);
+  // Geraet meldet sich ueber die "Cloud"
+  await sleep(300);
+  spy.publish("/pc1/dv1/properties/report", JSON.stringify({ sn: "SN9", properties: { electricLevel: 64, acMode: 2, socLimit: 0, outputHomePower: 120 } }));
+  for (const t0 = Date.now(); ; await sleep(50)) {
+    try { assert.equal(hub.read(c).soc, 64); break; } catch (e) { if (Date.now() - t0 > 4000) throw e; }
+  }
+  // getAll wurde beim Verbinden angefordert, Schreiben kommt beim "Geraet" an
+  for (const t0 = Date.now(); !got.some((g) => g.topic === "iot/pc1/dv1/properties/read"); await sleep(50)) if (Date.now() - t0 > 3000) throw new Error("getAll kam nicht an");
+  hub.write(c, { acMode: 2, outputLimit: 250, inputLimit: 0 });
+  for (const t0 = Date.now(); !got.some((g) => g.topic === "iot/pc1/dv1/properties/write"); await sleep(50)) if (Date.now() - t0 > 3000) throw new Error("write kam nicht an");
+  assert.equal(got.find((g) => g.topic === "iot/pc1/dv1/properties/write")!.payload.properties.outputLimit, 250);
+});
+
+test("Zendure-API: Geraeteliste und MQTT-Zugangsdaten kommen aus derselben Antwort (signierte Anfrage)", async () => {
+  const { cloudDeviceList, cloudMqttInfo } = await import("../src/io/cloud.ts");
+  const token = Buffer.from("https://api.example.com.KEY123").toString("base64");
+  const seen: Array<{ url: string; headers: Record<string, string>; body: any }> = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: any) => {
+    seen.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ code: 200, success: true, data: {
+      deviceList: [{ snNumber: "SN1", productKey: "gda3tb", deviceKey: "dk1", deviceName: "Hyper", productModel: "Hyper 2000", online: true }],
+      mqtt: { url: "mqtt.example.com:2883", username: "usr", password: "pw", clientId: "cl-1" } } }));
+  }) as typeof fetch;
+  try {
+    const info = await cloudMqttInfo(token);
+    assert.deepEqual(info, { host: "mqtt.example.com", port: 2883, username: "usr", password: "pw", clientId: "cl-1" });
+    assert.equal(seen[0].url, "https://api.example.com/api/ha/deviceList");
+    assert.equal(seen[0].body.appKey, "KEY123");
+    assert.ok(seen[0].headers.sign && /^[0-9A-F]{40}$/.test(seen[0].headers.sign), "SHA1-Signatur");
+    const list = await cloudDeviceList(token);
+    assert.equal(list[0].kind, "hyper");
+    assert.equal(list[0].transport, "mqtt");
+    assert.equal(list[0].deviceId, "dk1");
+    // ohne Port in der URL: 1883; ohne mqtt-Block: klare Fehlermeldung
+    globalThis.fetch = (async () => new Response(JSON.stringify({ code: 200, success: true, data: { deviceList: [], mqtt: { url: "broker.example" } } }))) as typeof fetch;
+    assert.equal((await cloudMqttInfo(token)).port, 1883);
+    globalThis.fetch = (async () => new Response(JSON.stringify({ code: 200, success: true, data: { deviceList: [] } }))) as typeof fetch;
+    await assert.rejects(() => cloudMqttInfo(token), /keine MQTT-Zugangsdaten/);
+    globalThis.fetch = (async () => new Response(JSON.stringify({ code: 401, success: false, msg: "sign error" }))) as typeof fetch;
+    await assert.rejects(() => cloudMqttInfo(token), /sign error/);
+    await assert.rejects(() => cloudMqttInfo("kein-base64-mit-punkt"), /apptoken/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

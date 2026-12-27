@@ -170,6 +170,7 @@ function normalizeDevice(raw: unknown, index: number): DeviceConfig {
     gridOffMode: num(d.gridOffMode, 0),
     capacityKwh: num(d.capacityKwh, 0),
     ...(d.transport === "mqtt" ? { transport: "mqtt" as const } : {}),
+    ...(d.transport === "mqtt" && d.via === "cloud" ? { via: "cloud" as const } : {}),
     ...(d.prodkey ? { prodkey: String(d.prodkey) } : {}),
     ...(d.deviceId ? { deviceId: String(d.deviceId) } : {}),
     ...(d.kind ? { kind: String(d.kind) } : {}),
@@ -390,6 +391,7 @@ export function normalizeConfig(raw: unknown): AppConfig {
       userId: num(brRaw.userId, 38555),
       ...(brRaw.tls === true ? { tls: true } : {}),
     },
+    cloud: { enabled: ((r.cloud ?? {}) as Record<string, unknown>).enabled === true, apptoken: String(((r.cloud ?? {}) as Record<string, unknown>).apptoken ?? "") },
     notify: {
       signal: { phone: String(noRaw.signal?.phone ?? ""), apikey: String(noRaw.signal?.apikey ?? "") },
       whatsapp: { phone: String(noRaw.whatsapp?.phone ?? ""), apikey: String(noRaw.whatsapp?.apikey ?? "") },

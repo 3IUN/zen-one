@@ -250,6 +250,13 @@
     <div class="grid2" style="grid-template-columns:1fr 1fr">
       <label>User-ID (register/time-sync) <input type="number" id="broker-userid" value="38555"></label>
     </div>
+    <div id="cloudBlock" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
+      <h2 style="font-size:14px">Zendure-Cloud <span class="sub">(optional)</span></h2>
+      <p class="sub">Für Geräte, die nur über die Zendure-Cloud erreichbar sind (z.&nbsp;B. eine Insel-Anlage): Z-One verbindet sich mit dem Cloud-Broker, liest die Werte und steuert das Gerät dort mit. Je Gerät unter „Geräte“ bei <b>Verbindung</b> auf „Zendure-Cloud“ stellen (nur MQTT-Geräte). Braucht Internet, die Reaktion ist langsamer als lokal – nur dort nutzen, wo lokal nichts geht. Läuft parallel die Home-Assistant-Integration mit demselben Konto, nutzt Z-One eine eigene Client-ID, damit sich beide nicht gegenseitig trennen.</p>
+      <label class="chk"><input type="checkbox" id="cloud-enabled"> Zendure-Cloud nutzen</label>
+      <label>apptoken (base64 — aus der Zendure-App bzw. der Zendure-HA-Integration) <input type="password" id="cloud-apptoken" autocomplete="off"></label>
+      <div class="msg" id="cloudConnState"></div>
+    </div>
     <div id="lbWrap" class="hidden" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
       <h2 style="font-size:14px">Lokaler Broker auf diesem Gerät <span class="sub">(ESP)</span></h2>
       <p class="sub">Eingebauter MQTT-Broker (Port 1883, max. 3 Geräte). <b>Broker Host oben leer lassen</b> &rarr; Z-One verbindet sich automatisch mit diesem Broker. Einen anderen Host eintragen, um einen externen Broker zu nutzen.</p>
@@ -595,6 +602,8 @@ function renderAll(){
   devSrcChanged();
 
   $('broker-host').value = CFG.broker.host || '';
+  $('cloud-enabled').checked = !!(CFG.cloud && CFG.cloud.enabled);
+  $('cloud-apptoken').value = (CFG.cloud && CFG.cloud.apptoken) || '';
   $('broker-port').value = CFG.broker.port ?? 1883;
   $('broker-user').value = CFG.broker.user || '';
   $('broker-pass').value = CFG.broker.password || '';
@@ -714,6 +723,11 @@ function renderDevices(){
             <option value="1" ${d.gridOffMode === 1 ? 'selected' : ''}>Öko — bei Leerlauf aus</option>
             <option value="2" ${d.gridOffMode === 2 ? 'selected' : ''}>Aus — stromlos</option>
           </select></label>
+        ${mq ? `<label>Verbindung
+          <select data-f="via">
+            <option value="local" ${d.via !== 'cloud' ? 'selected' : ''}>Lokaler Broker</option>
+            <option value="cloud" ${d.via === 'cloud' ? 'selected' : ''}>Zendure-Cloud</option>
+          </select></label>` : ''}
         <label>Akku
           <select data-f="battery">
             <option value="" ${typeof d.battery !== 'boolean' ? 'selected' : ''}>Automatisch erkennen</option>
@@ -793,12 +807,14 @@ function collectForm(){
       // (Schalter „Regelung an/aus“ ersetzt sie); Werte bleiben erhalten fürs Popup.
       reverse: prevDev.reverse !== false,
       dischargeAllowed: prevDev.dischargeAllowed !== false,
+      ...(mq && fv('via') === 'cloud' ? { via: 'cloud' } : {}),
       participates: f('participates') ? f('participates').checked : prevDev.participates !== false,
       ...(fv('battery') === 'yes' ? { battery: true } : fv('battery') === 'no' ? { battery: false } : (f('battery') ? {} : (typeof prevDev.battery === 'boolean' ? { battery: prevDev.battery } : {}))),
       inputLimit: Number(prevDev.inputLimit) || 0,
     };
   });
 
+  c.cloud = { enabled: $('cloud-enabled').checked, apptoken: $('cloud-apptoken').value.trim() };
   c.broker = { host: $('broker-host').value.trim(), port: num($('broker-port').value, 1883), user: $('broker-user').value.trim(), password: $('broker-pass').value, userId: num($('broker-userid').value, 38555) };
   if (CFG && CFG.localBroker) {
     c.localBroker = { enabled: $('lb-enabled').checked, port: num($('lb-port').value, 1883) };
@@ -1328,7 +1344,8 @@ async function cloudFetch(){
           <label>IP <input type="text" data-cf="ip" value="${esc(d.ip || '')}"></label>
           <label>Anbindung <select data-cf="transport">
             <option value="http" ${http ? 'selected' : ''}>HTTP (zenSDK)</option>
-            <option value="mqtt" ${http ? '' : 'selected'}>MQTT</option>
+            <option value="mqtt" ${http ? '' : 'selected'}>MQTT (lokaler Broker)</option>
+            <option value="cloud">MQTT über die Zendure-Cloud</option>
           </select></label>
           <label>max Entladen (W) <input type="number" data-cf="maxOutput" value="${d.maxOutput}"></label>
           <label>max Laden (W) <input type="number" data-cf="maxInputPower" value="${d.maxInputPower}"></label>
@@ -1343,12 +1360,15 @@ function cloudApply(){
   collectForm();
   const rows = [...document.querySelectorAll('#cloudList .dev')];
   let added = 0;
+  let viaCloud = false;
   for (const row of rows){
     const cb = row.querySelector('input[type=checkbox]');
     if (!cb || !cb.checked) continue;
     const d = CLOUD[Number(row.dataset.c)];
     const f = (n) => row.querySelector(`[data-cf="${n}"]`).value;
-    const tr = f('transport') === 'mqtt' ? 'mqtt' : 'http';
+    const sel = f('transport');
+    const tr = (sel === 'mqtt' || sel === 'cloud') ? 'mqtt' : 'http';
+    if (sel === 'cloud') viaCloud = true;
     const id = String(d.deviceId || ('dev' + Date.now())).toLowerCase();
     if (CFG.devices.some(x => x.id === id)) continue;
     CFG.devices.push({
@@ -1356,12 +1376,18 @@ function cloudApply(){
       label: f('name').trim() || d.model || 'Gerät',
       ip: f('ip').trim(),
       ...(tr === 'mqtt' ? { transport: 'mqtt', prodkey: d.prodkey || '', deviceId: d.deviceId || '', kind: d.kind || '', sn: d.sn || '' } : {}),
+      ...(sel === 'cloud' ? { via: 'cloud' } : {}),
       minSoc: 10, maxSoc: 100,
       maxOutput: num(f('maxOutput'), d.maxOutput || 2400),
       maxInputPower: num(f('maxInputPower'), d.maxInputPower || 2400),
       gridOffMode: 0, reverse: true, dischargeAllowed: true, inputLimit: 0,
     });
     added++;
+  }
+  if (viaCloud && !$('cloud-enabled').checked) {
+    // Cloud-Geraete brauchen die Cloud-Verbindung: aktivieren und den eben benutzten apptoken uebernehmen
+    $('cloud-enabled').checked = true;
+    if (!$('cloud-apptoken').value.trim() || $('cloud-apptoken').value === '***') $('cloud-apptoken').value = $('cloud-token').value.trim();
   }
   renderDevices();
   $('cloudApply').classList.add('hidden');
@@ -1453,6 +1479,14 @@ async function refreshModeBadge(){
     b.textContent = st.dryRun ? 'DRYRUN' : 'ON';
     b.className = 'badge ' + (st.dryRun ? 'dry' : 'live');
     $('btnDryToggle').textContent = st.dryRun ? 'dryRun ausschalten (scharf)' : 'dryRun einschalten';
+    const cs = $('cloudConnState');
+    if (cs) {
+      const c = st.cloud;
+      if (!c || !c.enabled) { cs.textContent = 'Cloud ist aus.'; cs.className = 'msg'; }
+      else if (!c.devices) { cs.textContent = 'Cloud an – noch kein Gerät steht auf „Zendure-Cloud“.'; cs.className = 'msg'; }
+      else if (c.connected) { cs.textContent = 'Cloud verbunden (' + c.devices + ' Gerät' + (c.devices === 1 ? '' : 'e') + ').'; cs.className = 'msg ok'; }
+      else { cs.textContent = 'Cloud nicht verbunden' + (c.error ? ': ' + c.error : ' – wird aufgebaut …'); cs.className = 'msg err'; }
+    }
   } catch(e){ /* egal */ }
 }
 
@@ -1492,6 +1526,7 @@ async function restartApp(){
     makeCollapsible();
     zselInit();
     await refreshModeBadge();
+    setInterval(refreshModeBadge, 5000);   // Cloud-Verbindungsstatus aktuell halten
     MODE = CFG.devices.length && CFG.grid && (CFG.grid.ip || CFG.grid.url) ? 'settings' : 'wizard';
     STEP = 1;
     applyMode();

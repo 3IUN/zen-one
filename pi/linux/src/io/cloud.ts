@@ -69,7 +69,15 @@ function limitsOf(prodkey: string): { maxOutput: number; maxInputPower: number }
   return { maxOutput: l[0], maxInputPower: l[1] };
 }
 
-export async function cloudDeviceList(apptoken: string, timeoutMs = 20000): Promise<CloudDevice[]> {
+export interface CloudMqttInfo {
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  clientId: string;
+}
+
+async function cloudRequest(apptoken: string, timeoutMs: number): Promise<NonNullable<CloudResponse["data"]>> {
   const token = apptoken.trim();
   let raw: string;
   try {
@@ -106,8 +114,13 @@ export async function cloudDeviceList(apptoken: string, timeoutMs = 20000): Prom
   if (!res.ok) throw new Error(`Cloud HTTP ${res.status}`);
   const data = (await res.json()) as CloudResponse;
   if (data.code !== 200 || !data.success) throw new Error(`Cloud: ${data.msg || data.code}`);
+  if (!data.data) throw new Error("Cloud: keine Daten in der Antwort");
+  return data.data;
+}
 
-  const list = data.data?.deviceList ?? [];
+export async function cloudDeviceList(apptoken: string, timeoutMs = 20000): Promise<CloudDevice[]> {
+  const data = await cloudRequest(apptoken, timeoutMs);
+  const list = data.deviceList ?? [];
   return list.map((dv) => {
     const prodkey = String(dv.productKey ?? "");
     const model = String(dv.productModel ?? dv.product ?? "");
@@ -128,4 +141,22 @@ export async function cloudDeviceList(apptoken: string, timeoutMs = 20000): Prom
       maxInputPower: lim.maxInputPower,
     };
   });
+}
+
+/** MQTT-Zugangsdaten des Zendure-Cloud-Brokers (kommen mit derselben API-Antwort wie die Geraeteliste). */
+export async function cloudMqttInfo(apptoken: string, timeoutMs = 20000): Promise<CloudMqttInfo> {
+  const data = await cloudRequest(apptoken, timeoutMs);
+  const m = (data.mqtt ?? {}) as Record<string, unknown>;
+  const url = String(m.url ?? "").trim();
+  if (!url) throw new Error("Cloud: keine MQTT-Zugangsdaten in der Antwort");
+  const i = url.lastIndexOf(":");
+  const host = i > 0 ? url.slice(0, i) : url;
+  const port = i > 0 ? Number(url.slice(i + 1)) || 1883 : 1883;
+  return {
+    host,
+    port,
+    username: String(m.username ?? ""),
+    password: String(m.password ?? ""),
+    clientId: String(m.clientId ?? ""),
+  };
 }

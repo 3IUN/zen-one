@@ -111,6 +111,8 @@ export interface Snapshot {
   forecast: ForecastData | null;
   forecastError: string | null;
   weather: WeatherData | null;
+  /** Zendure-Cloud (MQTT): null = nicht konfiguriert */
+  cloud: { enabled: boolean; devices: number; connected: boolean; error: string } | null;
   sun: { sunrise: number; sunset: number } | null;
   schedule: { enabled: boolean; windowId: string | null; mode: ScheduleMode };
   regulation: {
@@ -174,6 +176,8 @@ export interface RegulatorExtras {
   notifier?: Notifier;
   /** Konfigurationsänderungen aus der Regelung heraus sichern (z. B. Monats-MinSoc am 1.) */
   saveConfig?: (cfg: AppConfig) => void;
+  /** Status der Zendure-Cloud-Verbindung (aus dem MQTT-Hub) */
+  cloudStatus?: () => { enabled: boolean; devices: number; connected: boolean; error: string };
 }
 
 /** PV eines Geräts: eigene MPPT-Leistung + Off-Grid-Einspeisung (negativer gridOffPower → positiv gezählt). */
@@ -262,6 +266,7 @@ export class Regulator {
   private forecastAt = 0;
   private forecastErr: string | null = null;
   private weather: WeatherData | null = null;
+  private cloudStatusFn?: () => { enabled: boolean; devices: number; connected: boolean; error: string };
   private weatherAt = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   /** aktuell laufendes Timer-Intervall (ms) */
@@ -280,6 +285,7 @@ export class Regulator {
     this.st = emptyRegulatorState(this.cfg.devices.length);
     this.stats = extras.stats;
     this.stateStore = extras.state;
+    this.cloudStatusFn = extras.cloudStatus;
     this.saveConfig = extras.saveConfig;
     const notifyCfg = this.cfg.notify ?? {
       signal: { phone: "", apikey: "" },
@@ -2162,6 +2168,7 @@ export class Regulator {
       forecast: this.forecast,
       forecastError: this.forecastErr,
       weather: this.weather,
+      cloud: this.cloudStatusFn ? this.cloudStatusFn() : null,
       sun: (() => {
         const t = sunTimes(new Date(), cfg.location);
         return t ? { sunrise: t.sunrise, sunset: t.sunset } : null;

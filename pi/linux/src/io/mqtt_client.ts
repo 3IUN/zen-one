@@ -18,6 +18,10 @@ export interface MqttClientOptions {
   reconnectMinMs?: number;
   reconnectMaxMs?: number;
   connectTimeoutMs?: number;
+  /** 3 = MQTT 3.1 ("MQIsdp", wie die Zendure-Cloud/zendure_ha), 4 = MQTT 3.1.1 (Standard) */
+  protocolLevel?: 3 | 4;
+  /** false = persistente Session (Standard true) */
+  cleanSession?: boolean;
 }
 
 export function encodeVarint(n: number): Buffer {
@@ -48,14 +52,17 @@ export function encodeConnect(o: {
   username?: string;
   password?: string;
   keepalive?: number;
+  protocolLevel?: 3 | 4;
+  cleanSession?: boolean;
 }): Buffer {
   const keepalive = o.keepalive ?? 30;
-  let flags = 0x02; // Clean Session
+  const level = o.protocolLevel === 3 ? 3 : 4;
+  let flags = o.cleanSession === false ? 0x00 : 0x02; // Clean Session
   if (o.username) flags |= 0x80;
   if (o.password) flags |= 0x40;
   const body = Buffer.concat([
-    mqttString("MQTT"),
-    Buffer.from([0x04, flags, (keepalive >> 8) & 0xff, keepalive & 0xff]),
+    mqttString(level === 3 ? "MQIsdp" : "MQTT"),
+    Buffer.from([level, flags, (keepalive >> 8) & 0xff, keepalive & 0xff]),
     mqttString(o.clientId),
     ...(o.username ? [mqttString(o.username)] : []),
     ...(o.password ? [mqttString(o.password)] : []),
@@ -225,6 +232,8 @@ export class MqttClient extends EventEmitter {
           username: this.opts.username || undefined,
           password: this.opts.password || undefined,
           keepalive,
+          protocolLevel: this.opts.protocolLevel,
+          cleanSession: this.opts.cleanSession,
         }),
       );
     };
