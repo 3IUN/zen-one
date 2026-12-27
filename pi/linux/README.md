@@ -44,9 +44,9 @@ Beim ersten Start entsteht `data/config.json` mit Defaults (dryRun ist **an**). 
 Die Regelparameter gehoeren in die Config; Werte werden beim Start geklemmt
 (`prepare()` in `src/core/regulation.ts`).
 
-## Regelung, Parität und Rangfolge
+## Regelung und Rangfolge
 
-Der Regelkern (`src/core/regulation.ts`) setzt die Logik von Surfers Controller v5.4.0 um (SoC-Gewichte, Water-Filling, Einzel-/Verteilmodus, Sparmodus, Richtungs-Cooldown). Mit `tools/surfer-parity.ts` laufen Surfers echtes Script und dieser Regler in derselben simulierten Umgebung; die Sollwerte stimmen in allen Szenarien auf das Watt überein. Bewusste Erweiterungen (nicht Teil der Parität): `jumpBothWays` (Standard aus), Teilnahme an der Steuerung, Geräte ohne Akku, Zellspannungs-Schutz, Zeitplan, MQTT-Geräte, Puffer für kurze Poll-Aussetzer.
+Die Steuerung ist unverändert (`src/core/regulation.ts`: SoC-Gewichte, Water-Filling, Einzel-/Verteilmodus, Sparmodus, Richtungs-Cooldown). Erweiterungen, die davon getrennt sind: `jumpBothWays` (Standard aus), Teilnahme an der Steuerung, Geräte ohne Akku, Zellspannungs-Schutz, Zeitplan, MQTT-Geräte, Puffer für kurze Poll-Aussetzer.
 
 Rangfolge je Gerät: **Schutz** (Zellspannungs-Schutz, Kälte-Weckruf, Kalibrierung – nur wenn eingeschaltet) **vor manuellem Laden/Entladen vor Ladefenster/Regelung**. Ein manueller Start wird bei aktivem Schutz abgelehnt; startet ein Schutz, während manuell geladen/entladen wird, endet das Manuelle mit Hinweis im Popup.
 
@@ -148,7 +148,6 @@ Umgebung:
 
 ```bash
 node --test                                   # Unit-/Integrationstests (Regelkern, Regler, Server, Statistik, MQTT, Schutz-Rangfolge)
-SURFER_DIR=<zendure-controller>/pi node tools/surfer-parity.ts   # Paritaet gegen Surfers Original-Controller (Erwartung: 0 W Abweichung)
 node tools/ui-e2e.mjs                         # Dashboard-Bedienung im echten Chromium gegen Fake-Geraete (Kacheln, Popup, Schalter, Regler)
 node tools/ui-e2e.mjs setup                   # Konfigurator: Rundlauf Laden -> Formular -> Speichern, alle Bereiche
 ```

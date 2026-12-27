@@ -24,7 +24,7 @@ Im Repo liegen zwei Editionen:
 - **Für Alexa optimiert** — läuft als Kiosk auf dem Echo Show (WallPanel/Kiosk-Mode), kompakte Optik für Silk; **auch für kleine Bildschirme** geeignet
 - **MQTT** — eingebauter Broker auf dem ESP (bis 3 Geräte) inkl. z-one als Teilnehmer; MQTT-Geräte (Hyper, AIO, Ace, Hub, SolarFlow); externer Broker bleibt möglich
 - **Bericht** — Kalender (von–bis), 24-h-Ring, Tagesarchiv (ESP 10 Jahre, Pi dauerhaft)
-- **Regelung wie das Original** — der Regelkern entspricht Surfers Controller v5.4.0; per Paritätstest gegen das echte Script belegt (0 W Abweichung, `tools/surfer-parity.ts`). Eigene Erweiterungen sind ausdrücklich getrennt (Teilnahme an der Steuerung, Geräte ohne Akku, Zellspannungs-Schutz u. a.)
+- **Steuerung unverändert** — die bewährte Regelung bleibt unverändert; Erweiterungen (Teilnahme an der Steuerung, Geräte ohne Akku, Zellspannungs-Schutz u. a.) sind davon getrennt
 - **Schutz geht vor** — Kälte-Weckruf, Kalibrierung und Zellspannungs-Schutz haben Vorrang vor manuellem Laden/Entladen (nur wenn der jeweilige Schutz eingeschaltet ist)
 - **Geräte ohne Akku** (reine Wechselrichter) bleiben erreichbar und werden als „voll“ behandelt (kein Laden, Einspeisen möglich)
 - **Dry-Run als Standard**, Update-Check + OTA
