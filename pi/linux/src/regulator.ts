@@ -391,7 +391,15 @@ export class Regulator {
   ): Promise<{ dischargeAllowed: boolean; reverse: boolean; inputLimit: number; manualActive: boolean; participates: boolean }> {
     const dc = this.cfg.devices[index];
     if (!dc) throw new Error("Gerät nicht gefunden");
-    if (this.coldRun.has(index)) await this.stopCold(index, "von Hand beendet", true);
+    // Schalter beenden keinen Kälte-Weckruf und keine Kalibrierung (Schutz hat Vorrang); nur wer das Gerät aus der Steuerung nimmt, beendet sie.
+    if (patch.participates === false) {
+      if (this.coldRun.has(index)) await this.stopCold(index, "aus der Steuerung genommen", true);
+      if (this.calibRun.has(index)) await this.stopCalibDevice(index, "aus der Steuerung genommen");
+    }
+    if (typeof patch.inputLimit === "number" && patch.inputLimit > 0) {
+      const prM = this.protectionReason(index, false);
+      if (prM) throw new Error(`Laden nicht möglich: ${prM} – die Schutzmaßnahme hat Vorrang`);
+    }
     if (this.charging.has(index)) {
       // Von Hand ins laufende Ladefenster eingegriffen → Plan beendet das Laden, startet nicht neu
       this.charging.delete(index);
@@ -457,6 +465,51 @@ export class Regulator {
     return this.deviceControlInfo(index);
   }
 
+  // ---- Rangfolge: Schutzmassnahmen (Kaelte-Weckruf, Kalibrierung, Zellspannungs-Schutz) gehen vor manuellem Laden/Entladen ----
+
+  /** Zellspannung aktuell unter der Sperrschwelle (unabhaengig vom Watchdog-Takt, direkt aus den Pack-Werten). */
+  private cellLow(dc: DeviceConfig, ds: DeviceState): boolean {
+    const sf = this.cfg.safety ?? { enabled: true, blockBelow: 2.9, releaseAbove: 3.1 };
+    if (dc.participates === false || sf.enabled === false) return false;
+    return (ds.packs ?? []).some((pk) => pk.minVolt !== null && pk.minVolt < sf.blockBelow);
+  }
+
+  /** Zellspannungs-Schutz greift nur, wenn er eingeschaltet ist (Gerätesicherheit) und das Gerät an der Steuerung teilnimmt. */
+  private cellGuard(dc: DeviceConfig, ds: DeviceState): boolean {
+    const sf = this.cfg.safety ?? { enabled: true, blockBelow: 2.9, releaseAbove: 3.1 };
+    if (dc.participates === false || sf.enabled === false) return false;
+    return !!ds.cellProtected || this.cellLow(dc, ds);
+  }
+
+  /** Grund, warum fuer dieses Geraet gerade KEIN manuelles Laden/Entladen erlaubt ist (null = erlaubt). */
+  private protectionReason(index: number, forDischarge: boolean): string | null {
+    const dc = this.cfg.devices[index];
+    const ds = this.st.devices[index];
+    if (this.coldRun.has(index)) return "Kälte-Weckruf läuft";
+    if (this.calibRun.has(index)) return "Kalibrierung läuft";
+    if (forDischarge && ds && dc && this.cellGuard(dc, ds)) return "Zellspannungs-Schutz ist aktiv";
+    return null;
+  }
+
+  /** Manuelles Laden/Entladen zugunsten einer Schutzmassnahme beenden (mit Hinweis im Popup). */
+  private async yieldManual(index: number, why: string): Promise<boolean> {
+    const dc = this.cfg.devices[index];
+    if (!dc) return false;
+    let did = false;
+    if (this.manualDischarge.has(index)) {
+      await this.stopManualDischarge(index);
+      this.manualNote.set(index, { text: `Manuelles Entladen beendet: ${why} hat Vorrang`, at: Date.now() });
+      this.log(`${dc.label}: manuelles Entladen beendet (${why} hat Vorrang)`);
+      did = true;
+    }
+    if (this.isManualCharge(dc)) {
+      await this.stopManual(index, why);
+      this.manualNote.set(index, { text: `Manuelles Laden beendet: ${why} hat Vorrang`, at: Date.now() });
+      did = true;
+    }
+    return did;
+  }
+
   /** Manuelles Laden starten: beide Schalter aus + Ladeleistung (W). */
   async startManual(
     index: number,
@@ -467,6 +520,8 @@ export class Regulator {
     const w = Math.round(Number(limit));
     if (!Number.isFinite(w) || w < 50) throw new Error("Ladeleistung muss mindestens 50 W sein");
     if (w > Math.round(dc.maxInputPower || 2400)) throw new Error(`Ladeleistung höchstens ${Math.round(dc.maxInputPower || 2400)} W`);
+    const prC = this.protectionReason(index, false);
+    if (prC) throw new Error(`Laden nicht möglich: ${prC} – die Schutzmaßnahme hat Vorrang`);
     const dsC = this.st.devices[index];
     if (dsC && dsC.available && (dsC.socLimit === 1 || (dsC.soc !== null && dsC.soc >= 100))) {
       throw new Error(`Laden nicht möglich: Akku ist voll (${dsC.soc ?? 100} %)`);
@@ -480,7 +535,7 @@ export class Regulator {
   /** Manuelles Laden beenden: Ladeleistung 0, vorherige Schalter wiederherstellen. */
   async stopManual(
     index: number,
-    auto = false,
+    auto: boolean | string = false,
   ): Promise<{ dischargeAllowed: boolean; reverse: boolean; inputLimit: number; manualActive: boolean }> {
     const dc = this.cfg.devices[index];
     if (!dc) throw new Error("Gerät nicht gefunden");
@@ -495,7 +550,7 @@ export class Regulator {
     this.manualPrev.delete(index);
     this.manualApplied.delete(index);
     await this.stopManualWrite(index);
-    this.log(`${dc.label}: manuelles Laden beendet${auto ? " (Akku voll)" : ""}`);
+    this.log(`${dc.label}: manuelles Laden beendet${auto === true ? " (Akku voll)" : typeof auto === "string" ? ` (${auto})` : ""}`);
     if (!auto) {
       this.handDevices.set(index, {
         dischargeAllowed: dc.dischargeAllowed !== false,
@@ -518,16 +573,16 @@ export class Regulator {
     if (!Number.isFinite(w) || w < 50) throw new Error("Entladeleistung muss mindestens 50 W sein");
     if (w > Math.round(dc.maxOutput || 2400)) throw new Error(`Entladeleistung höchstens ${Math.round(dc.maxOutput || 2400)} W`);
     // Schon an der Entladegrenze? Dann ablehnen statt es zu starten und im naechsten Zyklus kommentarlos wieder zu beenden.
+    const prD = this.protectionReason(index, true);
+    if (prD) throw new Error(`Entladen nicht möglich: ${prD} – die Schutzmaßnahme hat Vorrang`);
     const dsD = this.st.devices[index];
     if (dsD && dsD.available) {
-      if (dsD.cellProtected) throw new Error("Entladen nicht möglich: Zellspannungs-Schutz ist aktiv");
       if (dsD.socLimit === 2 || (dsD.soc !== null && dsD.soc <= dc.minSoc)) {
         throw new Error(`Entladen nicht möglich: Ladestand ${dsD.soc ?? 0} % ist nicht über minSoc ${dc.minSoc} % – minSoc senken oder erst laden`);
       }
     }
     this.manualNote.delete(index);
-    // Wie beim manuellen Laden: ein laufendes Ladefenster / ein Kälte-Weckruf wird von Hand beendet
-    if (this.coldRun.has(index)) await this.stopCold(index, "von Hand beendet", true);
+    // Ein laufendes Ladefenster wird von Hand beendet (Kälte-Weckruf/Kalibrierung dagegen nie: Schutz hat Vorrang)
     if (this.charging.has(index)) {
       this.charging.delete(index);
       this.chargeBlocked.add(index);
@@ -663,13 +718,19 @@ export class Regulator {
     const { cfg, st } = this;
     for (let i = 0; i < cfg.devices.length; i++) {
       const dc = cfg.devices[i];
+      // ---- Schutzmassnahmen haben Vorrang vor allem Manuellen ----
+      const protBy = this.coldRun.has(i) ? "Kälte-Weckruf" : this.calibRun.has(i) ? "Kalibrierung" : null;
+      if (protBy && (this.manualDischarge.has(i) || this.isManualCharge(dc))) {
+        await this.yieldManual(i, protBy);
+        continue;
+      }
       // ---- Manuelles Entladen: nachziehen + Auto-Stopp bei minSoc/leer/Cellschutz ----
       const mw = Number(this.manualDischarge.get(i)) || 0;
       if (mw > 0 && !this.calibRun.has(i) && !this.coldRun.has(i)) {
         const ds = st.devices[i];
-        if (ds.available && (ds.socLimit === 2 || ds.cellProtected || (ds.soc !== null && ds.soc <= dc.minSoc))) {
+        if (ds.available && (ds.socLimit === 2 || this.cellGuard(dc, ds) || (ds.soc !== null && ds.soc <= dc.minSoc))) {
           await this.stopManualDischarge(i);
-          const why = ds.cellProtected ? "Zellspannungs-Schutz aktiv" : ds.socLimit === 2 ? "Entladesperre des Geräts (Akku leer)" : `minSoc ${dc.minSoc} % erreicht`;
+          const why = this.cellGuard(dc, ds) ? "Zellspannungs-Schutz aktiv" : ds.socLimit === 2 ? "Entladesperre des Geräts (Akku leer)" : `minSoc ${dc.minSoc} % erreicht`;
           this.manualNote.set(i, { text: `Manuelles Entladen automatisch beendet: ${why}`, at: Date.now() });
           this.log(`${dc.label}: manuelles Entladen beendet (minSoc/leer erreicht)`);
           continue;
@@ -1186,13 +1247,14 @@ export class Regulator {
       const dc = cfg.devices[i];
       const ds = st.devices[i];
       if (!on.has(dc.id) || this.coldRun.has(i)) continue;
-      if (this.calibRun.has(i) || this.isManualCharge(dc) || this.manualDischarge.has(i) || this.charging.has(i)) continue;
+      if (this.calibRun.has(i) || this.charging.has(i)) continue;
       if (!ds.available || !this.isCold(ds)) continue;
       if (ds.socLimit === 1 || ds.soc >= 100) continue;
       const day = this.coldDay(dc.id, today);
       if (day.block || day.n >= COLD_PER_DAY) continue;
       if (day.end && nowSec - day.end < COLD_PAUSE_MIN * 60) continue;
       if (minutes < win.from || minutes >= win.to) continue;
+      await this.yieldManual(i, "Kälte-Weckruf");   // Schutz geht vor manuellem Laden/Entladen
       const limit = Math.min(Math.max(50, Math.round(ck.inputLimit)), Math.round(dc.maxInputPower));
       let ok = false;
       if (cfg.dryRun) {
@@ -1328,8 +1390,8 @@ export class Regulator {
         continue;
       }
       if (this.charging.has(i)) continue; // Ladefenster läuft gerade
-      if (this.isManualCharge(dc) || this.manualDischarge.has(i)) continue; // manuelles Laden/Entladen hat Vorrang
-      if (this.coldRun.has(i)) continue; // Kälte-Weckruf hat Vorrang
+      if (this.coldRun.has(i)) continue; // Kälte-Weckruf hat Vorrang vor der Kalibrierung
+      await this.yieldManual(i, "Kalibrierung");   // Schutz/Wartung geht vor manuellem Laden/Entladen
 
       const limit = dc.maxInputPower;
       if (cfg.dryRun) {
@@ -1585,6 +1647,11 @@ export class Regulator {
             this.log(`${dc.label}: Gerätesicherheit – Entladen wieder freigegeben`);
           }
         }
+      } else if (ds.cellProtected) {
+        // Schutz wurde ausgeschaltet bzw. das Gerät aus der Steuerung genommen: eine alte Sperre darf nicht stehen bleiben
+        ds.cellProtected = false;
+        ds.dischargeLocked = ds.socLimit === 2 || (ds.soc !== null && ds.soc <= dc.minSoc);
+        this.log(`${dc.label}: Gerätesicherheit aus – Zellspannungs-Sperre aufgehoben`);
       }
       if (tmax !== null && tmax > tempWarn) {
         if (!this.tempHigh.has(dc.id)) {
