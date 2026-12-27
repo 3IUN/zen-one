@@ -1518,7 +1518,11 @@ async function refreshModeBadge(){
       const c = st.cloud;
       if (!c || !c.enabled) { cs.textContent = 'Cloud ist aus.'; cs.className = 'msg'; }
       else if (!c.devices) { cs.textContent = 'Cloud an – noch kein Gerät steht auf „Zendure-Cloud“.'; cs.className = 'msg'; }
-      else if (c.connected) { cs.textContent = 'Cloud verbunden (' + c.devices + ' Gerät' + (c.devices === 1 ? '' : 'e') + ').'; cs.className = 'msg ok'; }
+      else if (c.connected) {
+        const off = c.notInCloud || [];
+        if (off.length) { cs.textContent = 'Cloud verbunden, aber ' + off.join(', ') + ' ' + (off.length === 1 ? 'wird' : 'werden') + ' von der Cloud als offline geführt – nicht mit der Cloud verbunden (z. B. nur lokal)? Darüber kommen dann keine Daten.'; cs.className = 'msg err'; }
+        else { cs.textContent = 'Cloud verbunden (' + c.devices + ' Gerät' + (c.devices === 1 ? '' : 'e') + ').'; cs.className = 'msg ok'; }
+      }
       else { cs.textContent = 'Cloud nicht verbunden' + (c.error ? ': ' + c.error : ' – wird aufgebaut …'); cs.className = 'msg err'; }
     }
   } catch(e){ /* egal */ }

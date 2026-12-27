@@ -105,6 +105,9 @@ export class MqttHub {
   private cloudErrCount = 0;
   /** true: Client-ID mit Suffix "-zo" (kickt eine parallele zendure_ha-Sitzung nicht); nach Fehlschlag wird die Original-ID probiert */
   private cloudOwnId = true;
+  /** deviceKey -> online laut Cloud-API (Stand des letzten Abrufs) */
+  private cloudOnline: Record<string, boolean> = {};
+  private cloudOnlineAt = 0;
   private autoModelAt = new Map<string, number>();
   private hemsUp = new Map<string, boolean>();
   private ace = new Map<string, { lastTarget: number | null; lastAt: number; pending: number | null; timer: ReturnType<typeof setTimeout> | null }>();
@@ -195,10 +198,19 @@ export class MqttHub {
   // ---- Zendure-Cloud ------------------------------------------------------------
 
   /** Status fuer Konfigurator/Dashboard. */
-  cloudStatus(): { enabled: boolean; devices: number; connected: boolean; error: string } {
+  cloudStatus(): { enabled: boolean; devices: number; connected: boolean; error: string; notInCloud: string[] } {
     const c = this.opts.cloud?.();
     const n = this.opts.devices().filter((d) => d.transport === "mqtt" && d.via === "cloud").length;
-    return { enabled: !!(c && c.enabled && c.apptoken), devices: n, connected: !!this.cloudClient?.isConnected, error: this.cloudErr };
+    // Cloud-Geraete ohne Meldung, die die Cloud als offline fuehrt: sie sind nicht mit der Cloud verbunden (z. B. nur lokal)
+    const notInCloud = this.opts.devices()
+      .filter((d) => d.transport === "mqtt" && d.via === "cloud" && this.cloudOnline[String(d.deviceId || "")] === false && !this.hasReport(d))
+      .map((d) => d.label);
+    return { enabled: !!(c && c.enabled && c.apptoken), devices: n, connected: !!this.cloudClient?.isConnected, error: this.cloudErr, notInCloud };
+  }
+
+  private hasReport(dc: DeviceConfig): boolean {
+    const st = this.states.get(keyOf(dc.prodkey || "", dc.deviceId || ""));
+    return !!st && Date.now() - st.ts < 150000;
   }
 
   private stopCloud(why: string): void {
@@ -225,6 +237,15 @@ export class MqttHub {
       return;
     }
     if (this.cloudClient) {
+      // Online-Stand der Geraete laut Cloud alle 10 min auffrischen (fuer die Statusanzeige)
+      if (!this.cloudBusy && Date.now() - this.cloudOnlineAt > 600000) {
+        this.cloudBusy = true;
+        this.cloudOnlineAt = Date.now();
+        (this.opts.cloudInfo ?? ((tok: string) => cloudMqttInfo(tok)))(c.apptoken)
+          .then((i) => { if (i.online) this.cloudOnline = i.online; })
+          .catch(() => { /* Statusanzeige ist optional */ })
+          .finally(() => { this.cloudBusy = false; });
+      }
       // neue Geraete -> zusaetzliche Topics abonnieren
       const sk = this.subscribeTopics("cloud").join("|");
       if (this.cloudClient.isConnected && sk !== this.cloudSubKey) {
@@ -239,6 +260,7 @@ export class MqttHub {
     fetchInfo(c.apptoken)
       .then((info) => {
         if (!this.started) return;
+        if (info.online) { this.cloudOnline = info.online; this.cloudOnlineAt = Date.now(); }
         const make = this.opts.clientFactory ?? ((o: MqttClientOptions) => new MqttClient(o));
         const cl = make({
           host: info.host,
@@ -258,6 +280,8 @@ export class MqttHub {
           for (const t of topics) cl.subscribe(t);
           this.cloudSubKey = topics.join("|");
           this.pollAll();
+          const off = this.cloudStatus().notInCloud;
+          if (off.length) this.opts.log(`Zendure-Cloud: ${off.join(", ")} ${off.length === 1 ? "wird" : "werden"} von der Cloud als offline geführt – nicht mit der Cloud verbunden (z. B. nur lokal)? Dann kommen darüber keine Daten.`);
         });
         cl.on("close", () => this.opts.log("Zendure-Cloud getrennt — Reconnect läuft"));
         cl.on("error", (e: unknown) => {

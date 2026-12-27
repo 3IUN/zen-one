@@ -243,7 +243,7 @@ test("Zendure-API: Geraeteliste und MQTT-Zugangsdaten kommen aus derselben Antwo
   }) as typeof fetch;
   try {
     const info = await cloudMqttInfo(token);
-    assert.deepEqual(info, { host: "mqtt.example.com", port: 2883, username: "usr", password: "pw", clientId: "cl-1" });
+    assert.deepEqual(info, { host: "mqtt.example.com", port: 2883, username: "usr", password: "pw", clientId: "cl-1", online: { dk1: true } });
     assert.equal(seen[0].url, "https://api.example.com/api/ha/deviceList");
     assert.equal(seen[0].body.appKey, "KEY123");
     assert.ok(seen[0].headers.sign && /^[0-9A-F]{40}$/.test(seen[0].headers.sign), "SHA1-Signatur");
@@ -262,4 +262,18 @@ test("Zendure-API: Geraeteliste und MQTT-Zugangsdaten kommen aus derselben Antwo
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("Cloud: Geraete, die die Cloud als offline fuehrt und die nichts melden, werden im Status genannt (nicht mit der Cloud verbunden)", async () => {
+  const a = dev({ id: "a", label: "SF800", via: "cloud", deviceId: "dk-off" });
+  const b = dev({ id: "b", label: "Hyper", via: "cloud", prodkey: "prodb", deviceId: "dk-on" });
+  const s = setup([a, b], { enabled: true, apptoken: "TOK" }, async () => ({ host: "h", port: 1, username: "", password: "", clientId: "c", online: { "dk-off": false, "dk-on": true } }));
+  s.hub.start(); await sleep(20);
+  s.clients[0].up();
+  assert.deepEqual(s.hub.cloudStatus().notInCloud, ["SF800"], "nur das als offline gefuehrte Geraet");
+  assert.ok(s.logs.some((l) => /SF800.*als offline geführt/.test(l)), "Hinweis im Log");
+  // sobald es doch Meldungen schickt, verschwindet der Hinweis
+  s.clients[0].emit("message", "iot/prodc/dk-off/properties/report", JSON.stringify({ properties: { electricLevel: 50, acMode: 1, socLimit: 0 } }));
+  assert.deepEqual(s.hub.cloudStatus().notInCloud, []);
+  s.hub.stop();
 });

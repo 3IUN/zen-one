@@ -75,6 +75,8 @@ export interface CloudMqttInfo {
   username: string;
   password: string;
   clientId: string;
+  /** deviceKey -> online laut Zendure-Cloud (sagt aus, ob das Geraet mit der CLOUD verbunden ist, nicht ob es lokal laeuft) */
+  online?: Record<string, boolean>;
 }
 
 async function cloudRequest(apptoken: string, timeoutMs: number): Promise<NonNullable<CloudResponse["data"]>> {
@@ -152,11 +154,17 @@ export async function cloudMqttInfo(apptoken: string, timeoutMs = 20000): Promis
   const i = url.lastIndexOf(":");
   const host = i > 0 ? url.slice(0, i) : url;
   const port = i > 0 ? Number(url.slice(i + 1)) || 1883 : 1883;
+  const online: Record<string, boolean> = {};
+  for (const dv of data.deviceList ?? []) {
+    const k = String(dv.deviceKey ?? dv.deviceId ?? "");
+    if (k) online[k] = dv.online === true;
+  }
   return {
     host,
     port,
     username: String(m.username ?? ""),
     password: String(m.password ?? ""),
     clientId: String(m.clientId ?? ""),
+    online,
   };
 }
