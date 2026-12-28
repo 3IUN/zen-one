@@ -1442,13 +1442,15 @@ function zselInit(){
 
 // ---------- Navigation -------------------------------------------------------
 
+function zoSeen(){ try { localStorage.setItem('zo_setup_seen', '1'); } catch (e) {} }
 function setMode(m){
+  if (m === 'settings') zoSeen();
   MODE = m; STEP = m === 'wizard' ? 0 : 1;
   if (m === 'settings') collectForm();
   applyMode();
 }
 function stepNext(){
-  if (STEP === 0) connTouched = true;
+  if (STEP === 0){ connTouched = true; zoSeen(); }
   collectForm();
   if (STEP === 0) connApplyDefaults();
   if (STEP < 5){ STEP++; applyMode(); }
@@ -1803,8 +1805,12 @@ async function restartApp(){
     zselInit();
     await refreshModeBadge();
     setInterval(refreshModeBadge, 5000);   // Cloud-Verbindungsstatus aktuell halten
-    // Der Konfigurator startet immer im Assistenten (Schritt 0); ?mode=settings oeffnet direkt die Einstellungen
-    MODE = new URLSearchParams(location.search).get('mode') === 'settings' ? 'settings' : 'wizard';
+    // Assistent nur beim ersten Oeffnen (Anbindung noch nicht gewaehlt und hier noch nicht gesehen); sonst Einstellungen.
+    // ?mode=wizard / ?mode=settings erzwingt eine Ansicht.
+    const qm = new URLSearchParams(location.search).get('mode');
+    let seen = false; try { seen = localStorage.getItem('zo_setup_seen') === '1'; } catch (e) {}
+    const firstOpen = !(CFG.connection && CFG.connection.mode) && !seen;
+    MODE = qm === 'settings' ? 'settings' : (qm === 'wizard' || firstOpen) ? 'wizard' : 'settings';
     STEP = MODE === 'wizard' ? 0 : 1;
     applyMode();
     var _ov = document.getElementById('loOv'); if (_ov) _ov.classList.remove('on');
