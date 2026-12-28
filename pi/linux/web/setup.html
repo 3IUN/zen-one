@@ -169,6 +169,11 @@
       <label class="connopt"><input type="radio" name="connmode" value="tailscale" onchange="connChosen()"> <b>Lokal über Tailscale</b><br><span class="sub">Wie LAN, aber auch von unterwegs über dein Tailscale-Netz.</span></label>
     </div>
     <div class="sub" id="connHint" style="margin-top:10px"></div>
+    <div id="connCloud" class="hidden" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
+      <label>apptoken der Zendure-Cloud <input type="password" id="conn-token" autocomplete="off" placeholder="base64-Token aus der Zendure-App" oninput="connTokenSync()"></label>
+      <div class="row"><button class="sec" onclick="connTokenCheck()">Token prüfen</button><span class="msg" id="connTokenMsg"></span></div>
+      <div class="sub">Den Token bekommst du wie in der Zendure-Home-Assistant-Integration beschrieben: <a href="https://wiki.zendure.com/de/zendure-software/zendure-home-assistant" target="_blank" rel="noopener" style="color:var(--acc)">Zendure-Wiki</a>. Er bleibt in der Konfiguration dieses Geräts, es wird kein Passwort abgefragt. Du kannst den Schritt auch überspringen und den Token später unter „Einstellungen → Zendure-Cloud“ eintragen.</div>
+    </div>
   </section>
 
   <!-- 1 Netzmessung -->
@@ -783,6 +788,7 @@ function renderAll(){
   $('broker-host').value = CFG.broker.host || '';
   $('cloud-enabled').checked = !!(CFG.cloud && CFG.cloud.enabled);
   $('cloud-apptoken').value = (CFG.cloud && CFG.cloud.apptoken) || '';
+  if ($('conn-token')) $('conn-token').value = $('cloud-apptoken').value;
   $('broker-port').value = CFG.broker.port ?? 1883;
   $('broker-user').value = CFG.broker.user || '';
   $('broker-pass').value = CFG.broker.password || '';
@@ -940,6 +946,26 @@ function connChosen(quiet){
   const cm = document.querySelector('input[name="connmode"]:checked');
   const h = $('connHint');
   if (h && cm) h.textContent = CONN_HINTS[cm.value] || '';
+  if ($('connCloud')) $('connCloud').classList.toggle('hidden', !(cm && cm.value === 'cloud'));
+}
+/** Token aus Schritt 0 in die eigentlichen Cloud-Felder uebernehmen (Cloud einschalten, wenn ein Token da ist). */
+function connTokenSync(){
+  const v = $('conn-token').value.trim();
+  $('cloud-apptoken').value = v;
+  $('cloud-token').value = v;
+  if (v) $('cloud-enabled').checked = true;
+}
+async function connTokenCheck(){
+  const v = $('conn-token').value.trim();
+  const m = $('connTokenMsg');
+  if (!v){ m.textContent = 'Token fehlt'; m.className = 'msg err'; return; }
+  if (v === '***'){ m.textContent = 'Es ist schon ein Token gespeichert.'; m.className = 'msg ok'; return; }
+  m.textContent = 'prüfe …'; m.className = 'msg';
+  try {
+    const j = await api('/api/cloud/devices', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ apptoken: v }) });
+    if (!j.ok){ m.textContent = 'Fehler: ' + j.error; m.className = 'msg err'; return; }
+    m.textContent = 'OK — ' + (j.devices || []).length + ' Gerät(e) in deiner Cloud gefunden.'; m.className = 'msg ok';
+  } catch(e){ m.textContent = 'Fehler: ' + e.message; m.className = 'msg err'; }
 }
 /** Nach Schritt 0: passende Quelle im Schritt „Geräte“ vorwählen (Cloud oder LAN-Scan). */
 function connApplyDefaults(){

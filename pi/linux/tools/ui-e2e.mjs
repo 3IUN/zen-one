@@ -429,6 +429,18 @@ async function mainSetup() {
     await ev(`CFG.connection={mode:''};connTouched=false;renderAll()`);
   });
 
+  await step("Assistent Schritt 0: Bei Cloud erscheint das Token-Feld und uebernimmt den Token in die Cloud-Einstellung", async () => {
+    await ev(`CFG.connection={mode:''};connTouched=false;renderAll();setMode('wizard')`);
+    const vis = await ev(`!document.getElementById('connCloud').classList.contains('hidden')`);
+    if (!vis) throw new Error("Token-Feld bei Cloud nicht sichtbar");
+    await ev(`(()=>{const r=document.querySelector('input[name="connmode"][value="lan"]');r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    if (await ev(`!document.getElementById('connCloud').classList.contains('hidden')`)) throw new Error("Token-Feld bei LAN sichtbar");
+    await ev(`(()=>{const r=document.querySelector('input[name="connmode"][value="cloud"]');r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}));const t=document.getElementById('conn-token');t.value='TESTTOKEN123';t.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+    const r = await ev(`({tok:document.getElementById('cloud-apptoken').value,en:document.getElementById('cloud-enabled').checked,t2:document.getElementById('cloud-token').value})`);
+    if (r.tok !== "TESTTOKEN123" || !r.en || r.t2 !== "TESTTOKEN123") throw new Error("Token nicht uebernommen: " + JSON.stringify(r));
+    await ev(`document.getElementById('conn-token').value='';connTokenSync();document.getElementById('cloud-enabled').checked=false;CFG.connection={mode:''};connTouched=false;renderAll();MODE='settings';applyMode()`);
+  });
+
   await step("Keine JavaScript-Fehler im Konfigurator", async () => { if (pageErrors.length) throw new Error(pageErrors.slice(0, 3).join(" | ")); });
 }
 
