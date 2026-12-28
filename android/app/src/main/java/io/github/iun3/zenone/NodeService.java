@@ -86,7 +86,7 @@ public class NodeService extends Service {
         return new Notification.Builder(this, CHANNEL)
                 .setContentTitle(getString(R.string.notif_title))
                 .setContentText("Regelung und Dashboard im Hintergrund")
-                .setSmallIcon(android.R.drawable.ic_menu_compass)
+                .setSmallIcon(R.drawable.ic_stat_zo)
                 .setOngoing(true)
                 .setContentIntent(pi)
                 .build();
