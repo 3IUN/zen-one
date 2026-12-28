@@ -11,12 +11,14 @@
 
 **Ein Dienst, ein Gerät** — Zendure-/SolarFlow-Regler, Dashboard, Konfigurator, Statistik und Bericht.
 
-Im Repo liegen zwei Editionen:
+Im Repo liegen mehrere Editionen:
 
 | Ordner | Edition | Technik |
 |---|---|---|
 | [`pi/linux`](pi/linux/README.md) | **Pi / Linux / Windows** — volle Edition (Regler, Dashboard, Energiefluss, Konfigurator, Zeitplan, Watchdog, Benachrichtigungen, Statistik, Bericht, MQTT, Update-Check) | Node.js ≥ 24, natives TypeScript, keine npm-Pakete, node:sqlite |
-| [`esp`](esp/README.md) | **ESP32-S3** — eigenständige Firmware mit gleichem API (Regler im Dry-Run, Mini-Dashboard, Konfigurator, Mini-Bericht, OTA) | Arduino C++, LittleFS, WebServer |
+| [`esp`](esp/README.md) | **ESP32-S3** — eigenständige Firmware mit gleichem API (Regler, Dashboard, Konfigurator, Bericht, OTA) | Arduino C++, LittleFS, WebServer |
+| [`android`](android/README.md) | **Android-App „ZEN ONE“** — zen-one läuft komplett im Handy (Regler, Dashboard, Konfigurator), Cloud-Zähler für Shelly und Zendure D0 | Java + nodejs-mobile (Node 18), WebView |
+| [`android-wrapper`](android-wrapper/README.md) | **Android-App „ZEN ONE Wrapper“** — zeigt das Dashboard deines Pi im Vollbild, wechselt automatisch zwischen Heimnetz und Tailscale | Java, WebView (ca. 1 MB) |
 
 ## Highlights
 
@@ -78,6 +80,8 @@ Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** a
 - **Kalibrierung** (regelmäßige Vollladung) und **Kälte-Weckruf**: siehe Gerätesicherheit
 - **PV-Prognose**: Forecast.Solar / Solcast / aus, Neigung, Azimut, kWp, Intervall
 - **Hilfe & Bug melden** (unterste Karte, farblich abgesetzt): Felder „Was ist passiert / Erwartet / Nachstellen“, Log-Umfang wählbar. Jeder Knopf erstellt den Bericht automatisch: **Auf GitHub melden** (Bericht als .txt speichern, kopieren und das Bug-Formular mit vorausgefüllten Feldern öffnen), **Bericht als .txt speichern**, **Bericht kopieren**, **Nur Log herunterladen**. Der Bericht enthält Version, Edition, System, Geräte, Regelparameter und einen Log-Ausschnitt; Passwörter, Tokens und Keys sind geschwärzt, Seriennummern gekürzt, der Standort wird nicht ausgegeben. Läuft auf Pi, Windows und ESP32
+- **Netzmessung**: Shelly Pro 3EM (RPC), Zendure Smart Meter, HomeWizard, Tasmota u. a. per Vorlage; in der Android-App zusätzlich **Shelly über die Shelly-Cloud** und **Zendure D0 über das Zendure-Konto**
+- **Assistent**: startet beim ersten Öffnen, danach in den Einstellungen (`setup.html?mode=wizard` bzw. `?mode=settings` erzwingt eine Ansicht)
 - **Speichern** übernimmt nur Änderungen (Laufzeit-Zustand bleibt erhalten), dazu Export/Import/Neustart
 
 ## Schnellstart (Pi/Linux)
@@ -102,11 +106,30 @@ Jedes Release enthält `zen-one-win-x64.exe` (wird per GitHub Actions gebaut).
 
 Der Update-Knopf im Dashboard lädt später die neue exe, tauscht sie aus und startet neu.
 
+### Android (zwei Apps)
+
+Jedes Release enthält zwei APKs:
+
+- `zen-one-android.apk` — **ZEN ONE**: führt zen-one im Handy aus (Vordergrunddienst, Start immer im Modus „Nur Anzeige“). Geräte per Zendure-Cloud, HTTP oder lokalem MQTT; nur in dieser App zusätzlich die Zählertypen **Shelly über die Shelly-Cloud** und **Zendure Smart Meter D0 über die Cloud (inoffiziell)**.
+- `zen-one-wrapper.apk` — **ZEN ONE Wrapper**: zeigt das Dashboard deines Pi im Vollbild. Im Heimnetz über die LAN-Adresse, sonst über Tailscale. Der Wechsel passiert automatisch. Beim ersten Start trägst du beide Adressen ein.
+
+**Installation (die APKs kommen nicht aus dem Play Store):** Die APKs sind mit einem eigenen Schlüssel signiert, aber nicht über den Play Store veröffentlicht. Android fragt deshalb vor der Installation nach:
+
+1. APK auf dem Handy herunterladen (Browser) oder per Datei-Manager öffnen.
+2. Android fragt „Aus dieser Quelle installieren?“ → **Einstellungen** → für den Browser bzw. den Datei-Manager **„Apps aus dieser Quelle zulassen“** einschalten, zurück und **Installieren** tippen. (Je nach Hersteller heißt es „Unbekannte Apps installieren“ unter Einstellungen → Apps → Spezieller App-Zugriff.)
+3. Meldet **Google Play Protect** „App nicht verifiziert/Unsicher“: **Mehr Details → Trotzdem installieren**.
+4. Updates: neue APK über die alte installieren (gleicher Schlüssel, Daten bleiben erhalten). Bei einem Dateinamen, den das Handy schon kennt, zeigt der Datei-Manager manchmal eine zwischengespeicherte alte Kopie: Datei umbenennen oder neu herunterladen. Die installierte Version steht in der ZEN-ONE-App unter Menü → Info.
+5. Nach der Installation der App „ZEN ONE“: Menü → **Akku-Optimierung ausschalten**, damit Android den Dienst im Hintergrund nicht beendet.
+
+Das Menü beider Apps liegt hinter dem pulsierenden Punkt oben links im Dashboard (unsichtbarer Knopf). Details: [`android/README.md`](android/README.md), [`android-wrapper/README.md`](android-wrapper/README.md).
+
 ## Struktur
 
 ```
 pi/linux/        Node-Edition (src, web, tests, tools, deploy)
 esp/             ESP32-S3-Edition (Arduino-Sketch, Partitionen)
+android/         Android-App ZEN ONE (nodejs-mobile, Vordergrunddienst, WebView)
+android-wrapper/ Android-App ZEN ONE Wrapper (Vollbild-Viewer, LAN/Tailscale)
 LICENSE          MIT
 ```
 

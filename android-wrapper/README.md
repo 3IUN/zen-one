@@ -14,3 +14,7 @@ Schlanke App (ca. 1 MB), die das zen-one-Dashboard von deinem **Pi** im Vollbild
 
 Tailscale muss als App auf dem Handy laufen. Das Dashboard bleibt wie es ist: Änderungen am Pi sind sofort sichtbar.
 Build und Signierung: `.github/workflows/android-wrapper.yml` (APK `zen-one-wrapper.apk`, derselbe Schlüssel wie die andere App).
+
+## Installation
+
+Die APK ist nicht im Play Store. Installation siehe [Haupt-README → Android](../README.md#android-zwei-apps) (Quelle zulassen, ggf. Play Protect „Trotzdem installieren“).

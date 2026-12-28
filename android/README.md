@@ -11,6 +11,10 @@ als Vordergrunddienst; das Dashboard erscheint in einer WebView unter `http://12
   Dienst neu starten, Autostart.
 - **Nicht gleichzeitig regeln:** Läuft zen-one zusätzlich auf Pi oder PC mit Schreibzugriff auf dieselben Geräte, nur auf einer Seite die Regelung einschalten.
 
+## Installation
+
+Die APK ist nicht im Play Store. Installation siehe [Haupt-README → Android](../README.md#android-zwei-apps) (Quelle zulassen, ggf. Play Protect „Trotzdem installieren“). Updates: neue APK über die alte installieren.
+
 ## Technik
 
 | Teil | Ort |

@@ -52,6 +52,8 @@ Rangfolge je Gerät: **Schutz** (Zellspannungs-Schutz, Kälte-Weckruf, Kalibrier
 
 ## Konfigurator
 
+Der Konfigurator öffnet beim ersten Aufruf den **Assistenten** (Netzmessung → Geräte → MQTT → Benachrichtigungen → Regelung), danach direkt die Einstellungen. `setup.html?mode=wizard` bzw. `?mode=settings` erzwingt eine Ansicht. Die Android-App führt dieselbe Edition im Handy aus, siehe [`../../android`](../../android/README.md).
+
 `http://<host>:8080/setup.html` — Assistent (Netzmessung → Geräte inkl. Cloud-Import → MQTT optional →
 Benachrichtigungen → Regelung/Speichern) und Einstellungen (alles editierbar, Export/Import, Neustart,
 dryRun-Schalter). Die Gerätesicherheit (Zellspannungs-Schutz, Kälte-Weckruf, Auto-Kalibrierung) steht unter „Geräte“.
@@ -156,6 +158,10 @@ Umgebung:
 |---|---|---|
 | `ZENDURE_PORT` | `8080` | HTTP-Port (UI + API) |
 | `ZENDURE_DATA_DIR` | `./data` | Datenverzeichnis (`config.json`, später `history.db`, `logs/`) |
+| `ZENDURE_HOST` | alle Schnittstellen | Bind-Adresse des Servers (z. B. `127.0.0.1` = nur lokal; die Android-App setzt das) |
+| `ZENDURE_LOCAL_IPS` | – | eigene IPv4-Adressen (kommagetrennt) für den LAN-Scan, falls das System die Netzschnittstellen nicht liefert |
+| `ZENDURE_NO_UPDATE` | – | `1` = Update-Knopf aus (Android: Update über neue APK) |
+| `ZENDURE_ANDROID` | – | `1` schaltet die Android-Zählertypen frei (Shelly-Cloud, Zendure-Konto/D0); wird nur von der Android-App gesetzt |
 
 ## Tests
 
