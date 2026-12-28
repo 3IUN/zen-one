@@ -12,6 +12,7 @@ import { readGrid } from "./io/grid.ts";
 import { scanLanDevices } from "./io/lan_scan.ts";
 import type { Regulator } from "./regulator.ts";
 import { checkUpdate, runUpdate } from "./update.ts";
+import { buildDiagnostics, buildLogOnly, branchWarning, buildSource, editionLabel, GITHUB_REPO } from "./diagnostics.ts";
 import { reportCsv, reportPdf } from "./report_export.ts";
 import { APP_NAME, VERSION } from "./version.ts";
 
@@ -39,6 +40,18 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
     "Content-Length": Buffer.byteLength(data),
     "Cache-Control": "no-store",
   });
+  res.end(data);
+}
+
+function sendText(res: ServerResponse, status: number, text: string, filename?: string): void {
+  const data = Buffer.from(text, "utf8");
+  const h: Record<string, string | number> = {
+    "Content-Type": "text/plain; charset=utf-8",
+    "Content-Length": data.length,
+    "Cache-Control": "no-store",
+  };
+  if (filename) h["Content-Disposition"] = `attachment; filename="${filename}"`;
+  res.writeHead(status, h);
   res.end(data);
 }
 
@@ -158,6 +171,23 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
         dryRun: true,
         stage: "M0",
       });
+    }
+
+    if (pathname === "/api/diagnostics") {
+      const q = url.searchParams;
+      const mode = q.get("mode") === "all" ? "all" : "issues";
+      const minutes = Math.max(0, Math.min(Number(q.get("minutes") ?? 0) || 0, 10080));
+      const n = Number(q.get("n") ?? 300) || 300;
+      const onlyLog = q.get("section") === "log";
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "").replace(/^(\d{8})(\d{6})$/, "$1-$2");
+      const body = onlyLog ? buildLogOnly(regulator ?? null, mode, minutes, n) : buildDiagnostics(regulator ?? null, { mode, minutes, n });
+      const fn = `zen-one-${onlyLog ? "log" : "diagnose"}-${stamp}.${onlyLog ? "txt" : "md"}`;
+      return sendText(res, 200, body, q.get("download") === "1" ? fn : undefined);
+    }
+
+    if (pathname === "/api/buildinfo") {
+      const b = buildSource();
+      return sendJson(res, 200, { ok: true, version: VERSION, build: b, branchWarning: branchWarning(b), repo: GITHUB_REPO, edition: editionLabel() });
     }
 
     if (pathname === "/api/log") {

@@ -1,0 +1,50 @@
+name: Bug melden
+description: Etwas funktioniert nicht wie erwartet
+title: "[Bug] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Am schnellsten geht es im Konfigurator (**K** oben rechts im Dashboard): ganz unten die Karte **Hilfe & Bug melden** → *Bericht erstellen* → *Auf GitHub melden*. Der Bericht enthält Version, Edition, Geräte, Regelung und den Log-Ausschnitt (Passwörter/Tokens geschwärzt, Standort nicht enthalten). Bitte vor dem Absenden kurz durchsehen.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Steht oben rechts im Dashboard, z. B. `0.7.5`.
+    validations:
+      required: true
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Edition
+      options:
+        - Raspberry Pi / Linux (Node)
+        - Windows (EXE)
+        - ESP32
+        - Sonstiges
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: Was ist passiert?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Was hast du erwartet?
+  - type: textarea
+    id: steps
+    attributes:
+      label: Wie kann man es nachstellen? (optional)
+      description: Seit wann, was wurde zuletzt geändert oder aktualisiert?
+  - type: textarea
+    id: diagnose
+    attributes:
+      label: Diagnose-Bericht
+      description: Aus dem Konfigurator kopieren (Strg+V) oder die Datei hier hineinziehen.
+      render: markdown
+    validations:
+      required: true

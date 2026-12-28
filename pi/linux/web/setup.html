@@ -61,6 +61,14 @@
   .clist label { display:flex; gap:8px; align-items:center; color:var(--fg); }
   footer.nav { position:sticky; bottom:0; background:linear-gradient(transparent, var(--bg) 40%); padding:14px 0 4px; display:flex; gap:8px; justify-content:space-between; }
 
+  /* Hilfe & Bug melden: farblich abgesetzt */
+  #sec-bug { border-color:rgba(227,179,65,.55); background:linear-gradient(180deg, rgba(227,179,65,.10), var(--card) 70%); }
+  #sec-bug details.sec-det { background:transparent; border-color:rgba(227,179,65,.30); }
+  #sec-bug details.sec-det > summary:hover { background:rgba(227,179,65,.08); }
+  #sec-bug .ico { color:var(--warn); }
+  #sec-bug textarea { min-height:64px; font-family:inherit; font-size:13px; }
+  #bugOut { min-height:170px !important; font-family: ui-monospace, monospace !important; font-size:12px !important; }
+  #bugWarn { color:var(--warn); font-size:13px; margin:6px 0 10px; }
   details.sec-det { background:var(--card); border:1px solid var(--line); border-radius:14px; margin:0 0 14px; overflow:hidden; }
   details.sec-det > summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; user-select:none; padding:14px 18px; transition:background .15s ease; }
   details.sec-det > summary:hover { background:var(--card2); }
@@ -428,6 +436,39 @@
     <div class="msg">Forecast.Solar braucht den Standort (lat/lon) aus der Sektion „Standort“. Solcast braucht Key + Site-ID (Hobby-API).</div>
   </section>
 
+
+  <!-- 10 Hilfe & Bug melden (nur Einstellungen) -->
+  <section class="card fsec settings-only" id="sec-bug">
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V5a3 3 0 0 1 6 0v2"/><rect x="7" y="7" width="10" height="13" rx="5"/><path d="M12 11v6M4 9l3 2M20 9l-3 2M3 15h4M17 15h4M4 21l3-2M20 21l-3-2"/></svg></span> Hilfe &amp; Bug melden</h2>
+    <div class="msg" style="margin-bottom:8px">Erzeugt einen Bericht mit Version, Edition, Geräten, Regelung und Log-Ausschnitt. Passwörter, Tokens und Keys sind geschwärzt, Seriennummern gekürzt, der Standort wird nicht ausgegeben. Den Bericht kannst du direkt in ein GitHub-Issue einfügen. Bitte vor dem Posten kurz durchsehen.</div>
+    <div id="bugWarn" class="hidden"></div>
+    <label>Was ist passiert? <span style="color:var(--bad)">*</span>
+      <textarea id="bugWhat" rows="3" placeholder="z. B. Einspeisung trotz Entladung / Gerät bleibt offline / Update schlägt fehl"></textarea></label>
+    <label>Was hast du erwartet?
+      <textarea id="bugExpect" rows="2" placeholder="z. B. Gerät sollte auf 0 W regeln"></textarea></label>
+    <label>Wie kann man es nachstellen? (optional)
+      <textarea id="bugSteps" rows="2" placeholder="Seit wann, was wurde zuletzt geändert oder aktualisiert?"></textarea></label>
+    <div class="grid2">
+      <label>Log-Umfang
+        <select id="bugLog">
+          <option value="issues|0|300">nur Auffälliges (Fehler/Warnungen)</option>
+          <option value="all|15|300">alles der letzten 15 Minuten</option>
+          <option value="all|60|600">alles der letzten Stunde</option>
+          <option value="all|0|300">letzte 300 Zeilen</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <button type="button" onclick="bugBuild()">Bericht erstellen</button>
+      <button type="button" class="sec" onclick="bugCopy()">Kopieren</button>
+      <button type="button" class="sec" onclick="bugDownload()">Als Datei speichern</button>
+      <button type="button" class="sec" onclick="bugGithub()">Auf GitHub melden</button>
+      <button type="button" class="sec" onclick="bugLogDownload()">Nur Log herunterladen</button>
+    </div>
+    <div class="msg" id="bugMsg"></div>
+    <textarea id="bugOut" class="hidden" readonly></textarea>
+  </section>
+
   <footer class="nav">
     <div class="row" style="margin:0">
       <button class="sec" id="btnBack" onclick="stepBack()">Zurück</button>
@@ -457,6 +498,113 @@ let CLOUD = [];
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function num(v, d){ const n = Number(v); return Number.isFinite(n) ? n : d; }
+
+
+// ---------- Hilfe & Bug melden -------------------------------------------------
+let BUGINFO = null;
+function bugLogParams(){
+  const [mode, minutes, n] = $('bugLog').value.split('|');
+  return 'mode=' + mode + '&minutes=' + minutes + '&n=' + n;
+}
+async function bugInit(){
+  try {
+    const r = await fetch('/api/buildinfo');
+    if (!r.ok) return;
+    BUGINFO = await r.json();
+    if (BUGINFO.branchWarning) { const w = $('bugWarn'); w.textContent = '⚠ ' + BUGINFO.branchWarning; w.classList.remove('hidden'); }
+  } catch (e) {}
+}
+async function bugBuild(){
+  const what = $('bugWhat').value.trim();
+  const msg = $('bugMsg');
+  if (!what){ msg.className = 'msg err'; msg.textContent = 'Bitte kurz beschreiben, was passiert ist.'; $('bugWhat').focus(); return null; }
+  try {
+    const r = await fetch('/api/diagnostics?' + bugLogParams());
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const diag = await r.text();
+    const txt = '### Was ist passiert?\n' + what + '\n\n'
+      + '### Was habe ich erwartet?\n' + ($('bugExpect').value.trim() || '-') + '\n\n'
+      + '### Nachstellen / Hintergrund\n' + ($('bugSteps').value.trim() || '-') + '\n\n'
+      + diag;
+    const out = $('bugOut'); out.value = txt; out.classList.remove('hidden');
+    msg.className = 'msg ok'; msg.textContent = 'Bericht erstellt. Bitte kurz durchsehen, bevor du ihn postest.';
+    return txt;
+  } catch (e) { msg.className = 'msg err'; msg.textContent = 'Fehler: ' + e.message; return null; }
+}
+function bugCopyText(text){
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+  // http im LAN ist kein "secure context" -> Fallback ueber ein temporaeres Textfeld
+  return new Promise((res, rej) => {
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta); ok ? res() : rej(new Error('Kopieren nicht möglich – Text im Feld markieren und Strg+C'));
+  });
+}
+async function bugCopy(){
+  const t = $('bugOut').value || await bugBuild(); if (!t) return;
+  try { await bugCopyText(t); $('bugMsg').className = 'msg ok'; $('bugMsg').textContent = '✔ In die Zwischenablage kopiert.'; }
+  catch (e) { $('bugMsg').className = 'msg err'; $('bugMsg').textContent = e.message; $('bugOut').select(); }
+}
+function bugSave(name, text){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+async function bugDownload(){
+  const t = $('bugOut').value || await bugBuild(); if (!t) return;
+  bugSave('zen-one-bugreport-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.md', t);
+}
+function bugLogDownload(){ window.location = '/api/diagnostics?section=log&download=1&' + bugLogParams(); }
+// GitHub-Bug-Formular mit vorausgefuellten Feldern oeffnen. URLs sind auf ca. 8 KB begrenzt:
+// Der Diagnose-Text wird dafuer gekuerzt (Kopf + letzte Logzeilen); der volle Bericht liegt in der Zwischenablage.
+function bugShortDiag(diag, budget){
+  if (encodeURIComponent(diag).length <= budget) return diag;
+  const iReg = diag.indexOf('#### Regelung');
+  const iLog = diag.indexOf('#### Log');
+  const head = (iReg > 0 ? diag.slice(0, iReg) : diag.slice(0, iLog > 0 ? iLog : diag.length)).trimEnd();
+  let logLines = [];
+  if (iLog > 0) {
+    const m = diag.slice(iLog).split('\n');
+    logLines = m.filter((l, i) => i > 1 && l !== '```');
+  }
+  const note = '\n\n_(gekürzt – vollständiger Bericht aus dem Konfigurator ergänzen)_';
+  let keep = Math.min(logLines.length, 40);
+  for (;;) {
+    const body = head + (keep ? '\n\n#### Log (letzte ' + keep + ' Zeilen)\n```\n' + logLines.slice(-keep).join('\n') + '\n```' : '') + note;
+    if (encodeURIComponent(body).length <= budget || keep === 0) return body;
+    keep = Math.floor(keep * 0.7);
+  }
+}
+async function bugGithub(){
+  const t = $('bugOut').value || await bugBuild(); if (!t) return;
+  let copied = false;
+  try { await bugCopyText(t); copied = true; } catch (e) {}
+  const repo = (BUGINFO && BUGINFO.repo) || '3IUN/zen-one';
+  const what = $('bugWhat').value.trim();
+  const enc = encodeURIComponent;
+  const parts = [
+    'template=bug_report.yml',
+    'title=' + enc('[Bug] ' + what.split('\n')[0].slice(0, 80)),
+    'version=' + enc((BUGINFO && BUGINFO.version) || ''),
+    'what=' + enc(what),
+  ];
+  if (BUGINFO && BUGINFO.edition) parts.push('edition=' + enc(BUGINFO.edition));
+  const ex = $('bugExpect').value.trim(); if (ex) parts.push('expected=' + enc(ex));
+  const st = $('bugSteps').value.trim(); if (st) parts.push('steps=' + enc(st));
+  const base = 'https://github.com/' + repo + '/issues/new?' + parts.join('&');
+  const diag = t.slice(t.indexOf('### Diagnose'));
+  const budget = 7400 - base.length - 12;
+  const short = budget > 600 ? bugShortDiag(diag, budget) : '';
+  const url = base + (short ? '&diagnose=' + enc(short) : '');
+  window.open(url, '_blank', 'noopener');
+  $('bugMsg').className = 'msg ok';
+  $('bugMsg').textContent = copied
+    ? '✔ GitHub ist geöffnet, die Felder sind vorausgefüllt (Diagnose gekürzt). Den vollen Bericht hast du in der Zwischenablage (Strg+V ins Feld „Diagnose“), dann „Submit“.'
+    : 'GitHub ist geöffnet, die Felder sind vorausgefüllt (Diagnose gekürzt). Den vollen Bericht bitte mit „Kopieren“ oder „Als Datei speichern“ ergänzen.';
+}
+bugInit();
 
 // Smartmeter-Vorlagen (http_json): Abrufpfad, Feld, Vorzeichen
 const GRID_PRESETS = [
