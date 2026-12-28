@@ -101,6 +101,7 @@ function maskConfig(cfg: AppConfig): AppConfig {
   if (c.cloud?.apptoken) c.cloud.apptoken = "***";
   if (c.notify.signal.apikey) c.notify.signal.apikey = "***";
   if (c.notify.whatsapp.apikey) c.notify.whatsapp.apikey = "***";
+  if (c.forecast?.solcastKey) c.forecast.solcastKey = "***";
   return c;
 }
 
@@ -110,6 +111,7 @@ function restoreSecrets(incoming: AppConfig, previous: AppConfig): void {
   if (incoming.cloud && incoming.cloud.apptoken === "***") incoming.cloud.apptoken = previous.cloud?.apptoken ?? "";
   if (incoming.notify.signal.apikey === "***") incoming.notify.signal.apikey = previous.notify.signal.apikey;
   if (incoming.notify.whatsapp.apikey === "***") incoming.notify.whatsapp.apikey = previous.notify.whatsapp.apikey;
+  if (incoming.forecast && incoming.forecast.solcastKey === "***") incoming.forecast.solcastKey = previous.forecast?.solcastKey ?? "";
 }
 
 /**

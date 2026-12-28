@@ -166,3 +166,38 @@ test("Konfigurator-Seite wird ausgeliefert", async () => {
     assert.match(body, /api\/config/);
   });
 });
+
+test("Solcast-Key wird in /api/config maskiert und bei \"***\" beim Speichern behalten", async () => {
+  const reg = await withApp(makeCfg({ forecast: { source: "solcast", solcastKey: "GEHEIMERKEY123", solcastSite: "abc" } }), async (base) => {
+    const got = (await (await fetch(`${base}/api/config`)).json()) as { config: any };
+    assert.equal(got.config.forecast.solcastKey, "***");
+    assert.equal(got.config.forecast.solcastSite, "abc");
+    got.config.forecast.kwp = 5; // etwas anderes aendern, Key bleibt "***"
+    const put = await fetch(`${base}/api/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config: got.config }) });
+    assert.equal(put.status, 200);
+  });
+  assert.equal((reg.cfg as any).forecast.solcastKey, "GEHEIMERKEY123");
+  const reg2 = await withApp(makeCfg({ forecast: { source: "solcast", solcastKey: "ALT" } }), async (base) => {
+    const got = (await (await fetch(`${base}/api/config`)).json()) as { config: any };
+    got.config.forecast.solcastKey = "NEU12345";
+    await fetch(`${base}/api/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config: got.config }) });
+  });
+  assert.equal((reg2.cfg as any).forecast.solcastKey, "NEU12345");
+});
+
+test("GET /api/diagnostics liefert Bericht ohne Geheimnisse", async () => {
+  await withApp(makeCfg({ ui: { user: "admin", password: "UiPasswort77", auth: false }, forecast: { source: "solcast", solcastKey: "GEHEIMERKEY123" } }), async (base) => {
+    const res = await fetch(`${base}/api/diagnostics?mode=all&n=50`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get("content-type") ?? "", /text\/plain/);
+    const t = await res.text();
+    assert.match(t, /### Diagnose ZEN ONE/);
+    assert.ok(t.includes("Gerät A"));
+    assert.ok(!t.includes("GEHEIMERKEY123") && !t.includes("UiPasswort77"));
+    const dl = await fetch(`${base}/api/diagnostics?section=log&download=1`);
+    assert.match(dl.headers.get("content-disposition") ?? "", /attachment; filename="zen-one-log-.*\.txt"/);
+    const bi = (await (await fetch(`${base}/api/buildinfo`)).json()) as any;
+    assert.equal(bi.ok, true);
+    assert.equal(typeof bi.edition, "string");
+  });
+});
