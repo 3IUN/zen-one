@@ -1443,7 +1443,7 @@ function zselInit(){
 // ---------- Navigation -------------------------------------------------------
 
 function setMode(m){
-  MODE = m; STEP = (m === 'wizard' && !(CFG.connection && CFG.connection.mode)) ? 0 : 1;
+  MODE = m; STEP = m === 'wizard' ? 0 : 1;
   if (m === 'settings') collectForm();
   applyMode();
 }
@@ -1803,8 +1803,9 @@ async function restartApp(){
     zselInit();
     await refreshModeBadge();
     setInterval(refreshModeBadge, 5000);   // Cloud-Verbindungsstatus aktuell halten
-    MODE = CFG.devices.length && CFG.grid && (CFG.grid.ip || CFG.grid.url) ? 'settings' : 'wizard';
-    STEP = (MODE === 'wizard' && !(CFG.connection && CFG.connection.mode)) ? 0 : 1;
+    // Der Konfigurator startet immer im Assistenten (Schritt 0); ?mode=settings oeffnet direkt die Einstellungen
+    MODE = new URLSearchParams(location.search).get('mode') === 'settings' ? 'settings' : 'wizard';
+    STEP = MODE === 'wizard' ? 0 : 1;
     applyMode();
     var _ov = document.getElementById('loOv'); if (_ov) _ov.classList.remove('on');
   } catch(e){
