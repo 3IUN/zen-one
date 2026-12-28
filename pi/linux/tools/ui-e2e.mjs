@@ -413,34 +413,6 @@ async function mainSetup() {
     if (!(c.devices[0].maxSoc >= c.devices[0].minSoc + 5)) throw new Error("maxSoc " + c.devices[0].maxSoc + " < minSoc+5 (" + c.devices[0].minSoc + ")");
     if (!(c.regulation.hysteresis <= 40 && c.regulation.dampingFactor <= 0.8)) throw new Error("Regelwerte nicht begrenzt: hysteresis=" + c.regulation.hysteresis + " damping=" + c.regulation.dampingFactor);
   });
-  await step("Assistent Schritt 0 (Anbindung): startet dort, Cloud vorgewaehlt, Auswahl wird uebernommen und gespeichert", async () => {
-    await ev(`CFG.connection={mode:''};connTouched=false;renderAll();setMode('wizard')`);
-    const st = await ev(`({step:STEP,cloud:document.querySelector('input[name="connmode"][value="cloud"]').checked,sec0:!document.getElementById('sec0').classList.contains('hidden'),sec1:document.getElementById('sec1').classList.contains('hidden'),back:document.getElementById('btnBack').classList.contains('hidden'),hint:document.getElementById('connHint').textContent.length>20})`);
-    if (st.step !== 0 || !st.cloud || !st.sec0 || !st.sec1 || !st.back || !st.hint) throw new Error("Startzustand falsch: " + JSON.stringify(st));
-    await ev(`(()=>{const r=document.querySelector('input[name="connmode"][value="tailscale"]');r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-    await ev(`stepNext()`);
-    const st2 = await ev(`({step:STEP,mode:CFG.connection&&CFG.connection.mode})`);
-    if (st2.step !== 1) throw new Error("Weiter fuehrt nicht zu Schritt 1: " + JSON.stringify(st2));
-    await ev(`MODE='settings';applyMode()`);
-    await ev(`collectForm();CFG=collectForm()`);
-    await saveCfg();
-    const saved = await cfgApi();
-    if (!saved.connection || saved.connection.mode !== "tailscale") throw new Error("nicht gespeichert: " + JSON.stringify(saved.connection));
-    await ev(`CFG.connection={mode:''};connTouched=false;renderAll()`);
-  });
-
-  await step("Assistent Schritt 0: Bei Cloud erscheint das Token-Feld und uebernimmt den Token in die Cloud-Einstellung", async () => {
-    await ev(`CFG.connection={mode:''};connTouched=false;renderAll();setMode('wizard')`);
-    const vis = await ev(`!document.getElementById('connCloud').classList.contains('hidden')`);
-    if (!vis) throw new Error("Token-Feld bei Cloud nicht sichtbar");
-    await ev(`(()=>{const r=document.querySelector('input[name="connmode"][value="lan"]');r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-    if (await ev(`!document.getElementById('connCloud').classList.contains('hidden')`)) throw new Error("Token-Feld bei LAN sichtbar");
-    await ev(`(()=>{const r=document.querySelector('input[name="connmode"][value="cloud"]');r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}));const t=document.getElementById('conn-token');t.value='TESTTOKEN123';t.dispatchEvent(new Event('input',{bubbles:true}))})()`);
-    const r = await ev(`({tok:document.getElementById('cloud-apptoken').value,en:document.getElementById('cloud-enabled').checked,t2:document.getElementById('cloud-token').value})`);
-    if (r.tok !== "TESTTOKEN123" || !r.en || r.t2 !== "TESTTOKEN123") throw new Error("Token nicht uebernommen: " + JSON.stringify(r));
-    await ev(`document.getElementById('conn-token').value='';connTokenSync();document.getElementById('cloud-enabled').checked=false;CFG.connection={mode:''};connTouched=false;renderAll();MODE='settings';applyMode()`);
-  });
-
   await step("Zendure-Konto-Zaehler (nur Android): Option nur mit Plattform-Flag sichtbar; Passwort wird maskiert und beim Speichern behalten", async () => {
     const hidden = await ev(`document.getElementById('grid-opt-acct').hidden`);
     if (!hidden) throw new Error("Option ohne Android-Flag sichtbar");

@@ -21,10 +21,6 @@
   .tabs { display:flex; gap:8px; margin:10px 0 16px; }
   .tab { background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:999px; padding:6px 14px; cursor:pointer; font-size:13px; }
   .tab.on { background:var(--acc); color:#08131f; border-color:transparent; font-weight:700; }
-  .connopts { display:grid; gap:8px; }
-  .connopt { display:block; border:1px solid var(--line); border-radius:12px; padding:10px 12px; cursor:pointer; background:var(--card2); }
-  .connopt:has(input:checked) { border-color:var(--acc); }
-  .connopt input { width:auto; margin-right:6px; }
   .steps { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
   .steps span { font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid var(--line); color:var(--mut); }
   .steps span.on { background:var(--card2); color:var(--fg); border-color:var(--acc); }
@@ -157,24 +153,8 @@
   </div>
 
   <div class="steps" id="stepsNav">
-    <span data-s="0">Anbindung</span><span data-s="1">1 Netzmessung</span><span data-s="2">2 Geräte</span><span data-s="3">3 MQTT (optional)</span><span data-s="4">4 Benachrichtigungen</span><span data-s="5">5 Regelung &amp; Speichern</span>
+    <span data-s="1">1 Netzmessung</span><span data-s="2">2 Geräte</span><span data-s="3">3 MQTT (optional)</span><span data-s="4">4 Benachrichtigungen</span><span data-s="5">5 Regelung &amp; Speichern</span>
   </div>
-
-  <!-- 0 Anbindung -->
-  <section class="card fsec" id="sec0">
-    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.1 8.6 4.7 4.7 0 0 0 7 18z"/></svg></span> Wie sind deine Geräte angebunden?</h2>
-    <div class="connopts">
-      <label class="connopt"><input type="radio" name="connmode" value="cloud" onchange="connChosen()"> <b>Zendure-Cloud</b> <span class="sub">(Vorgabe)</span><br><span class="sub">Geräte kommen aus der Cloud. Funktioniert in jedem Netz, auch unterwegs.</span></label>
-      <label class="connopt"><input type="radio" name="connmode" value="lan" onchange="connChosen()"> <b>Lokal im Heimnetz (LAN)</b><br><span class="sub">Geräte und Zähler werden per IP im Heimnetz angesprochen.</span></label>
-      <label class="connopt"><input type="radio" name="connmode" value="tailscale" onchange="connChosen()"> <b>Lokal über Tailscale</b><br><span class="sub">Wie LAN, aber auch von unterwegs über dein Tailscale-Netz.</span></label>
-    </div>
-    <div class="sub" id="connHint" style="margin-top:10px"></div>
-    <div id="connCloud" class="hidden" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
-      <label>apptoken der Zendure-Cloud <input type="password" id="conn-token" autocomplete="off" placeholder="base64-Token aus der Zendure-App" oninput="connTokenSync()"></label>
-      <div class="row"><button class="sec" onclick="connTokenCheck()">Token prüfen</button><span class="msg" id="connTokenMsg"></span></div>
-      <div class="sub">Den Token bekommst du wie in der Zendure-Home-Assistant-Integration beschrieben: <a href="https://wiki.zendure.com/de/zendure-software/zendure-home-assistant" target="_blank" rel="noopener" style="color:var(--acc)">Zendure-Wiki</a>. Er bleibt in der Konfiguration dieses Geräts, es wird kein Passwort abgefragt. Du kannst den Schritt auch überspringen und den Token später unter „Einstellungen → Zendure-Cloud“ eintragen.</div>
-    </div>
-  </section>
 
   <!-- 1 Netzmessung -->
   <section class="card fsec" id="sec1">
@@ -781,7 +761,6 @@ function regDefaults(){
 // ---------- Rendering -------------------------------------------------------
 
 function renderAll(){
-  connRender();
   // Grid
   $('grid-type').value = CFG.grid.type;
   $('grid-ip').value = CFG.grid.ip || '';
@@ -804,7 +783,6 @@ function renderAll(){
   $('broker-host').value = CFG.broker.host || '';
   $('cloud-enabled').checked = !!(CFG.cloud && CFG.cloud.enabled);
   $('cloud-apptoken').value = (CFG.cloud && CFG.cloud.apptoken) || '';
-  if ($('conn-token')) $('conn-token').value = $('cloud-apptoken').value;
   $('broker-port').value = CFG.broker.port ?? 1883;
   $('broker-user').value = CFG.broker.user || '';
   $('broker-pass').value = CFG.broker.password || '';
@@ -945,58 +923,10 @@ function renderDevices(){
   }).join('');
 }
 
-// ---------- Anbindung (Schritt 0) ---------------------------------------------
-let connTouched = false;
-const CONN_HINTS = {
-  cloud: 'Geräte kommen aus der Zendure-Cloud (apptoken aus der Zendure-App). Das funktioniert in jedem Netz. Den Netzzähler (Shelly, Zendure Smart Meter D0/3CT u. a.) liest zen-one weiterhin lokal; das ist schneller und genauer als jeder Umweg über die Cloud. Läuft zen-one außerhalb deines Heimnetzes (z. B. Handy unterwegs), erreicht es den Zähler nur über Tailscale.',
-  lan: 'Geräte und Zähler werden per IP im Heimnetz angesprochen. Der Netzwerkscan im nächsten Schritt findet die Geräte. zen-one muss im selben Netz laufen.',
-  tailscale: 'Wie LAN, aber zen-one soll auch außerhalb des Heimnetzes arbeiten. Voraussetzung: Tailscale auf diesem Gerät und eine Subnetzroute in dein Heimnetz (oder die Tailscale-Adressen deiner Geräte). Trage danach die normalen LAN-IPs ein, sie werden über die Route erreicht.',
-};
-function connRender(){
-  const m = (CFG.connection && CFG.connection.mode) || 'cloud';
-  const r = document.querySelector('input[name="connmode"][value="' + m + '"]');
-  if (r) r.checked = true;
-  connChosen(true);
-}
-function connChosen(quiet){
-  if (quiet !== true) connTouched = true;
-  const cm = document.querySelector('input[name="connmode"]:checked');
-  const h = $('connHint');
-  if (h && cm) h.textContent = (CONN_HINTS[cm.value] || '') + (cm.value === 'cloud' && PLATFORM && PLATFORM.android ? ' In dieser App kannst du den Zendure Smart Meter D0 auch über dein Zendure-Konto lesen (Netzmessung → „Zendure Smart Meter D0 über die Cloud“, experimentell).' : '');
-  if ($('connCloud')) $('connCloud').classList.toggle('hidden', !(cm && cm.value === 'cloud'));
-}
-/** Token aus Schritt 0 in die eigentlichen Cloud-Felder uebernehmen (Cloud einschalten, wenn ein Token da ist). */
-function connTokenSync(){
-  const v = $('conn-token').value.trim();
-  $('cloud-apptoken').value = v;
-  $('cloud-token').value = v;
-  if (v) $('cloud-enabled').checked = true;
-}
-async function connTokenCheck(){
-  const v = $('conn-token').value.trim();
-  const m = $('connTokenMsg');
-  if (!v){ m.textContent = 'Token fehlt'; m.className = 'msg err'; return; }
-  if (v === '***'){ m.textContent = 'Es ist schon ein Token gespeichert.'; m.className = 'msg ok'; return; }
-  m.textContent = 'prüfe …'; m.className = 'msg';
-  try {
-    const j = await api('/api/cloud/devices', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ apptoken: v }) });
-    if (!j.ok){ m.textContent = 'Fehler: ' + j.error; m.className = 'msg err'; return; }
-    m.textContent = 'OK — ' + (j.devices || []).length + ' Gerät(e) in deiner Cloud gefunden.'; m.className = 'msg ok';
-  } catch(e){ m.textContent = 'Fehler: ' + e.message; m.className = 'msg err'; }
-}
-/** Nach Schritt 0: passende Quelle im Schritt „Geräte“ vorwählen (Cloud oder LAN-Scan). */
-function connApplyDefaults(){
-  const cm = document.querySelector('input[name="connmode"]:checked');
-  if (!cm) return;
-  const want = cm.value === 'cloud' ? 'cloud' : 'scan';
-  const r = document.querySelector('input[name="devsrc"][value="' + want + '"]');
-  if (r && !(CFG.devices || []).length){ r.checked = true; if (typeof devSrcChanged === 'function') devSrcChanged(); }
-}
-
 function applyMode(){
   for (const t of document.querySelectorAll('#tabs .tab')) t.classList.toggle('on', t.dataset.mode === MODE);
   $('stepsNav').classList.toggle('hidden', MODE !== 'wizard');
-  for (let i = 0; i <= 5; i++) $('sec' + i).classList.toggle('hidden', MODE === 'wizard' && i !== STEP);
+  for (let i = 1; i <= 5; i++) $('sec' + i).classList.toggle('hidden', MODE === 'wizard' && i !== STEP);
   document.querySelectorAll('.fsec.settings-only').forEach((el) => el.classList.toggle('hidden', MODE === 'wizard'));
   if (MODE === 'wizard') {
     const curSec = $('sec' + STEP);
@@ -1009,7 +939,7 @@ function applyMode(){
     sp.classList.toggle('done', s < STEP);
   }
   $('summaryBox').classList.toggle('hidden', !(MODE === 'wizard' && STEP === 5));
-  $('btnBack').classList.toggle('hidden', MODE !== 'wizard' || STEP === 0);
+  $('btnBack').classList.toggle('hidden', MODE !== 'wizard' || STEP === 1);
   $('btnNext').classList.toggle('hidden', MODE !== 'wizard');
   $('btnNext').textContent = STEP === 5 ? 'Fertig — Speichern & starten' : 'Weiter';
   if (MODE === 'wizard' && STEP === 5) renderSummary();
@@ -1032,8 +962,6 @@ function renderSummary(){
 
 function collectForm(){
   const c = structuredClone(CFG);
-  const cm = document.querySelector('input[name="connmode"]:checked');
-  c.connection = { mode: (connTouched || (CFG.connection && CFG.connection.mode)) && cm ? cm.value : ((CFG.connection && CFG.connection.mode) || '') };
   const gt = $('grid-type').value;
   c.grid = gt === 'http_json'
     ? { type: 'http_json', url: $('grid-url').value.trim(), field: $('grid-field').value.trim() || 'total_power', invert: $('grid-invert').checked }
@@ -1464,18 +1392,17 @@ function zselInit(){
 function zoSeen(){ try { localStorage.setItem('zo_setup_seen', '1'); } catch (e) {} }
 function setMode(m){
   if (m === 'settings') zoSeen();
-  MODE = m; STEP = m === 'wizard' ? 0 : 1;
+  MODE = m; STEP = 1;
   if (m === 'settings') collectForm();
   applyMode();
 }
 function stepNext(){
-  if (STEP === 0){ connTouched = true; zoSeen(); }
+  if (STEP === 1) zoSeen();
   collectForm();
-  if (STEP === 0) connApplyDefaults();
   if (STEP < 5){ STEP++; applyMode(); }
   else save();
 }
-function stepBack(){ collectForm(); if (STEP > 0){ STEP--; applyMode(); } }
+function stepBack(){ collectForm(); if (STEP > 1){ STEP--; applyMode(); } }
 
 // ---------- Aktionen ---------------------------------------------------------
 
@@ -1828,9 +1755,9 @@ async function restartApp(){
     // ?mode=wizard / ?mode=settings erzwingt eine Ansicht.
     const qm = new URLSearchParams(location.search).get('mode');
     let seen = false; try { seen = localStorage.getItem('zo_setup_seen') === '1'; } catch (e) {}
-    const firstOpen = !(CFG.connection && CFG.connection.mode) && !seen;
+    const firstOpen = !seen && !(CFG.devices.length && CFG.grid && (CFG.grid.ip || CFG.grid.url));
     MODE = qm === 'settings' ? 'settings' : (qm === 'wizard' || firstOpen) ? 'wizard' : 'settings';
-    STEP = MODE === 'wizard' ? 0 : 1;
+    STEP = 1;
     applyMode();
     var _ov = document.getElementById('loOv'); if (_ov) _ov.classList.remove('on');
   } catch(e){

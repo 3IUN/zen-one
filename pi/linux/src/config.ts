@@ -139,11 +139,6 @@ function num(v: unknown, fallback: number): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
-function normalizeConnection(raw: unknown): { mode: "" | "cloud" | "lan" | "tailscale" } {
-  const m = String(((raw ?? {}) as Record<string, unknown>).mode ?? "");
-  return { mode: m === "cloud" || m === "lan" || m === "tailscale" ? m : "" };
-}
-
 function normalizeGrid(raw: unknown): GridConfig {
   const g = (raw ?? {}) as Record<string, unknown>;
   if (g.type === "http_json") {
@@ -412,7 +407,6 @@ export function normalizeConfig(raw: unknown): AppConfig {
     forecast: normalizeForecast(r.forecast),
     location: normalizeLocation(r.location),
     safety: normalizeSafety(r.safety),
-    connection: normalizeConnection(r.connection),
   };
 }
 
