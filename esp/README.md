@@ -7,7 +7,7 @@ Server, ohne Pi und ohne Cloud.
 
 - Zielhardware: **ESP32-S3 mit 16 MB Flash und PSRAM (N16R8)**
 - Web-Oberfläche: das gemeinsame Dashboard/Konfigurator-UI aus `pi/linux/web` (eingebettet)
-- **Dry-Run ist fest eingebaut**: `ESP_FORCE_DRYRUN = true` — die Firmware schreibt nie an Geräte
+- **Dry-Run ist Standard** (`dryRun: true` in der Config); der Schalter „dryRun ausschalten“ im Konfigurator wirkt wie in der Node-Edition. Mit Dry-Run aus schreibt der ESP an die Geräte (Regelung per HTTP/MQTT, manuelles Laden/Entladen, geplantes Laden, Kälte-Weckruf, Kalibrierung, SOC-Grenzen, gridReverse). **Nie gleichzeitig mit einem anderen scharfen Regler (Pi/Controller) betreiben.** Der Schreibpfad ist noch nicht auf echter Hardware erprobt – bitte zuerst mit einem Gerät testen und das Log beobachten.
 
 ## Funktionen
 
@@ -39,11 +39,11 @@ Server, ohne Pi und ohne Cloud.
 **Statistik und Bericht**
 - Tagesarchiv **3650 Tage (10 Jahre)** als `/daily.json`, Tagsumsätze alle 15 Minuten in `/stats.json`
 - Bericht mit 24-h-Ring, Tageswerten, Zeitraumwahl (Tage oder Kalender von–bis, `?days=`/`?from=&to=`)
-- CSV/PDF-Export gibt es nur in der Node-Edition
+- **CSV/PDF-Export** (`/api/report/export?format=csv|pdf`, `days=` oder `from=&to=`) mit den Tageswerten, die der ESP erfasst (ohne Regelgüte/Störungen der Node-Edition); **Erweiterte Verläufe** (`/api/report/verlauf`: Sollwert, Netzsaldo, Ladestand je Gerät) für die letzten 24 h (15-min-Raster)
 
 **Watchdog und Benachrichtigungen**
 - Gerät offline, Pack-Spannung, Vollladung, Tagesübersicht, Morgen-/Abendbericht
-- Kälte-Weckruf und Kalibrierung (nur Dry-Run-Entscheidungen)
+- Kälte-Weckruf und Kalibrierung (schreiben, sobald Dry-Run aus ist)
 - Signal, WhatsApp (CallMeBot) und Webhook; Warteschlange im RAM (max. 8 Nachrichten)
 
 **MQTT**

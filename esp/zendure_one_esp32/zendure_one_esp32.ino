@@ -23,6 +23,7 @@
 #include <WiFiClientSecure.h>
 #include <Update.h>
 #include <math.h>
+#include <vector>
 #include <time.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
@@ -57,6 +58,7 @@ struct Plan;
 struct ModeState;
 
 struct SchedResolved { bool active = false; String mode = "zero"; int windowIdx = -1; };
+struct ExpRow { String date; double pv, home, gi, ge, ch, di, autarky; };
 struct RegDev;
 static bool sSunTimes(time_t now, int& rise, int& set);
 static int brkClientCount();
@@ -432,6 +434,8 @@ struct StatBucket {
   float sumPv = 0, sumGrid = 0, sumGi = 0, sumGe = 0, sumDis = 0, sumChg = 0, sumHome = 0;
   float socSum = 0, secs = 0;
   int n = 0;
+  float sumSet = 0;                    // Sollwert * Sekunden (fuer "Erweiterte Verlaeufe")
+  float dSoc[8] = {0}, dSec[8] = {0};  // SOC * Sekunden und Sekunden je Geraet
 };
 static StatBucket g_buckets[STAT_BUCKETS];
 // Tageswerte: 10 Jahre (3650 Tage) – Array liegt im PSRAM, Datei nur bei Tageswechsel
@@ -549,6 +553,10 @@ static void recordSample(time_t now, long pv, long dis, long chg, long grid, flo
   b->socSum += soc * dtSec;
   b->secs += dtSec;
   b->n++;
+  b->sumSet += (float)g_setpoint * dtSec;
+  for (int di = 0; di < nDev() && di < 8; di++) {
+    if (g_live[di].available && g_live[di].soc >= 0) { b->dSoc[di] += (float)g_live[di].soc * dtSec; b->dSec[di] += dtSec; }
+  }
   DayStat* d = dayStatFor(now);
   if (!d) return;
   d->sumPv += wPv * dtSec;
@@ -570,6 +578,9 @@ static void recordSample(time_t now, long pv, long dis, long chg, long grid, flo
       JsonObject o = ba.add<JsonObject>();
       o["ts"] = x.ts; o["pv"] = x.sumPv; o["g"] = x.sumGrid; o["gi"] = x.sumGi; o["ge"] = x.sumGe;
       o["d"] = x.sumDis; o["c"] = x.sumChg; o["h"] = x.sumHome; o["s"] = x.socSum; o["sec"] = x.secs; o["n"] = x.n;
+      o["st"] = x.sumSet;
+      JsonArray ds = o["ds"].to<JsonArray>(); JsonArray dc = o["dc"].to<JsonArray>();
+      for (int k = 0; k < 8; k++) { ds.add(x.dSoc[k]); dc.add(x.dSec[k]); }
     }
     File f = LittleFS.open("/stats.json", "w");
     if (f) { serializeJson(db, f); f.close(); }
@@ -596,6 +607,8 @@ static void loadStats() {
         x.ts = o["ts"] | 0; x.sumPv = o["pv"] | 0.0f; x.sumGrid = o["g"] | 0.0f; x.sumGi = o["gi"] | 0.0f; x.sumGe = o["ge"] | 0.0f;
         x.sumDis = o["d"] | 0.0f; x.sumChg = o["c"] | 0.0f; x.sumHome = o["h"] | 0.0f; x.socSum = o["s"] | 0.0f;
         x.secs = o["sec"] | 0.0f; x.n = o["n"] | 0;
+        x.sumSet = o["st"] | 0.0f;
+        for (int k = 0; k < 8; k++) { x.dSoc[k] = o["ds"][k] | 0.0f; x.dSec[k] = o["dc"][k] | 0.0f; }
       }
     }
     f.close();
@@ -1413,6 +1426,180 @@ static void h_report() {
   String out;
   serializeJson(d, out);
   sendJson(200, out);
+}
+
+
+// ---------------------------------------------------------------- Erweiterte Verlaeufe (/api/report/verlauf)
+// Der ESP haelt 24 h in 15-Minuten-Buckets (RAM, alle 5 min gesichert); laengere Zeitraeume liefern, was vorhanden ist.
+static bool parseDateArg(const String& s, int endOfDay, time_t& out) {
+  int y, m, d;
+  if (s.length() != 10 || sscanf(s.c_str(), "%d-%d-%d", &y, &m, &d) != 3) return false;
+  struct tm t = {};
+  t.tm_year = y - 1900; t.tm_mon = m - 1; t.tm_mday = d;
+  t.tm_hour = endOfDay ? 23 : 0; t.tm_min = endOfDay ? 59 : 0; t.tm_sec = endOfDay ? 59 : 0; t.tm_isdst = -1;
+  out = mktime(&t);
+  return true;
+}
+
+static void h_verlauf() {
+  addCors();
+  time_t now = time(nullptr);
+  time_t from = now - 86400, to = now;
+  time_t f2, t2;
+  if (parseDateArg(g_server->arg("from"), 0, f2) && parseDateArg(g_server->arg("to"), 1, t2)) { from = f2; to = t2; }
+  else if (g_server->hasArg("days")) {
+    int dd = g_server->arg("days").toInt();
+    if (dd < 1) dd = 1;
+    from = now - (time_t)dd * 86400;
+  }
+  JsonDocument d;
+  d["ok"] = true;
+  d["bucketSec"] = 900;
+  d["limitHours"] = 24;
+  JsonArray bs = d["buckets"].to<JsonArray>();
+  JsonArray ds = d["devSoc"].to<JsonArray>();
+  int nd = nDev() < 8 ? nDev() : 8;
+  JsonArray series[8];
+  for (int k = 0; k < nd; k++) series[k] = ds.add<JsonArray>();
+  uint32_t t0 = (uint32_t)(from / 900) * 900;
+  for (uint32_t t = t0; (time_t)t <= to; t += 900) {
+    StatBucket& b = g_buckets[(t / 900) % STAT_BUCKETS];
+    if (b.ts != t || b.n == 0 || b.secs <= 0) continue;
+    JsonObject o = bs.add<JsonObject>();
+    o["ts"] = b.ts;
+    o["grid"] = b.sumGrid / b.secs;
+    o["pv"] = b.sumPv / b.secs;
+    o["dis"] = b.sumDis / b.secs;
+    o["chg"] = b.sumChg / b.secs;
+    o["home"] = b.sumHome / b.secs;
+    o["soc"] = b.socSum / b.secs;
+    o["setpoint"] = b.sumSet / b.secs;
+    for (int k = 0; k < nd; k++) {
+      JsonObject p = series[k].add<JsonObject>();
+      p["ts"] = b.ts;
+      if (b.dSec[k] > 0) p["soc"] = b.dSoc[k] / b.dSec[k]; else p["soc"] = nullptr;
+    }
+  }
+  String out;
+  serializeJson(d, out);
+  sendJson(200, out);
+}
+
+// ---------------------------------------------------------------- Bericht-Export (CSV / PDF) fuer den gewaehlten Zeitraum
+
+static int collectExportRows(std::vector<ExpRow>& rows, String& labelFrom, String& labelTo) {
+  int n = g_server->hasArg("days") ? g_server->arg("days").toInt() : 30;
+  if (n < 1) n = 1;
+  if (n > MAX_DAYS) n = MAX_DAYS;
+  String argFrom = g_server->arg("from"), argTo = g_server->arg("to");
+  bool useRange = (argFrom.length() == 10 && argTo.length() == 10);
+  if (useRange && argFrom > argTo) { String t = argFrom; argFrom = argTo; argTo = t; }
+  int start = g_dayCount - n;
+  if (start < 0) start = 0;
+  for (int i = 0; g_days && i < g_dayCount; i++) {
+    DayStat& x = g_days[i];
+    if (useRange) { if (strcmp(x.date, argFrom.c_str()) < 0 || strcmp(x.date, argTo.c_str()) > 0) continue; }
+    else if (i < start) continue;
+    if (x.secs < 1) continue;
+    ExpRow r;
+    r.date = x.date;
+    r.pv = x.sumPv / 3600000.0; r.home = x.sumHome / 3600000.0; r.gi = x.sumGi / 3600000.0; r.ge = x.sumGe / 3600000.0;
+    r.ch = x.sumChg / 3600000.0; r.di = x.sumDis / 3600000.0;
+    r.autarky = r.home > 0 ? (1.0 - r.gi / r.home) * 100.0 : -1;
+    rows.push_back(r);
+  }
+  labelFrom = rows.empty() ? "" : rows.front().date;
+  labelTo = rows.empty() ? "" : rows.back().date;
+  return (int)rows.size();
+}
+
+static String n2de(double v) {
+  if (v < 0 && v > -0.0000001) v = 0;
+  String s = String(v, 2);
+  s.replace(".", ",");
+  return s;
+}
+
+static String pdfEsc(const String& in) {
+  String o;
+  for (size_t i = 0; i < in.length(); i++) {
+    char c = in[i];
+    if (c == '(' || c == ')' || c == '\\') { o += '\\'; o += c; }
+    else if ((uint8_t)c < 0x80) o += c;
+    else o += '?';
+  }
+  return o;
+}
+
+static String buildPdf(const std::vector<ExpRow>& rows, const String& lf, const String& lt) {
+  const int perPage = 44;
+  int pages = ((int)rows.size() + perPage - 1) / perPage;
+  if (pages < 1) pages = 1;
+  // Objekte: 1 Katalog, 2 Seitenbaum, 3 Schrift, dann je Seite Seite + Inhalt
+  std::vector<String> objs;
+  objs.push_back("<< /Type /Catalog /Pages 2 0 R >>");
+  String kids;
+  for (int p = 0; p < pages; p++) kids += String(4 + p * 2) + " 0 R ";
+  objs.push_back(String("<< /Type /Pages /Kids [") + kids + "] /Count " + String(pages) + " >>");
+  objs.push_back("<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>");
+  double tpv = 0, th = 0, tgi = 0, tge = 0, tch = 0, tdi = 0;
+  for (const ExpRow& r : rows) { tpv += r.pv; th += r.home; tgi += r.gi; tge += r.ge; tch += r.ch; tdi += r.di; }
+  for (int p = 0; p < pages; p++) {
+    objs.push_back(String("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ") + String(5 + p * 2) + " 0 R >>");
+    String c = "BT /F1 12 Tf 40 800 Td (ZEN ONE Bericht " + pdfEsc(lf) + " bis " + pdfEsc(lt) + ") Tj ET\n";
+    c += "BT /F1 8 Tf 40 780 Td (Datum       Solar  Haus  Bezug Einsp. Laden Entl. Autark) Tj ET\n";
+    int y = 766;
+    for (int i = p * perPage; i < (p + 1) * perPage && i < (int)rows.size(); i++) {
+      const ExpRow& r = rows[i];
+      char ln[96];
+      snprintf(ln, sizeof(ln), "%-10s %6.1f %5.1f %6.1f %5.1f %5.1f %5.1f %5s", r.date.c_str(), r.pv, r.home, r.gi, r.ge, r.ch, r.di,
+               r.autarky >= 0 ? String(r.autarky, 0).c_str() : "-");
+      c += "BT /F1 8 Tf 40 " + String(y) + " Td (" + pdfEsc(String(ln)) + ") Tj ET\n";
+      y -= 16;
+    }
+    if (p == pages - 1) {
+      char ln[110];
+      snprintf(ln, sizeof(ln), "Summe: Solar %.1f  Haus %.1f  Bezug %.1f  Einspeisung %.1f  Laden %.1f  Entladen %.1f kWh", tpv, th, tgi, tge, tch, tdi);
+      c += "BT /F1 8 Tf 40 " + String(y - 8) + " Td (" + pdfEsc(String(ln)) + ") Tj ET\n";
+    }
+    objs.push_back(String("<< /Length ") + String(c.length()) + " >>\nstream\n" + c + "endstream");
+  }
+  String out = "%PDF-1.4\n";
+  std::vector<int> off;
+  for (size_t i = 0; i < objs.size(); i++) {
+    off.push_back(out.length());
+    out += String((int)i + 1) + " 0 obj\n" + objs[i] + "\nendobj\n";
+  }
+  int xref = out.length();
+  out += "xref\n0 " + String((int)objs.size() + 1) + "\n0000000000 65535 f \n";
+  for (size_t i = 0; i < off.size(); i++) { char b[24]; snprintf(b, sizeof(b), "%010d 00000 n \n", off[i]); out += b; }
+  out += "trailer\n<< /Size " + String((int)objs.size() + 1) + " /Root 1 0 R >>\nstartxref\n" + String(xref) + "\n%%EOF\n";
+  return out;
+}
+
+static void h_export() {
+  addCors();
+  String fmt = g_server->hasArg("format") ? g_server->arg("format") : "csv";
+  fmt.toLowerCase();
+  if (fmt != "csv" && fmt != "pdf") { sendJson(400, "{\"ok\":false,\"error\":\"format=csv|pdf\"}"); return; }
+  std::vector<ExpRow> rows;
+  String lf, lt;
+  collectExportRows(rows, lf, lt);
+  String name = "zen-one-bericht-" + lf + "_" + lt;
+  g_server->sendHeader("Cache-Control", "no-store");
+  if (fmt == "csv") {
+    String o = "\xEF\xBB\xBF";   // UTF-8-BOM fuer Excel
+    o += "Datum;Solar_kWh;Haus_kWh;Netzbezug_kWh;Einspeisung_kWh;Batterie_geladen_kWh;Batterie_entladen_kWh;Autarkie_%\n";
+    for (const ExpRow& r : rows) {
+      o += r.date + ";" + n2de(r.pv) + ";" + n2de(r.home) + ";" + n2de(r.gi) + ";" + n2de(r.ge) + ";" + n2de(r.ch) + ";" + n2de(r.di) + ";" + (r.autarky >= 0 ? n2de(r.autarky) : String("")) + "\n";
+    }
+    g_server->sendHeader("Content-Disposition", "attachment; filename=\"" + name + ".csv\"");
+    g_server->send(200, "text/csv; charset=utf-8", o);
+  } else {
+    String pdf = buildPdf(rows, lf, lt);
+    g_server->sendHeader("Content-Disposition", "attachment; filename=\"" + name + ".pdf\"");
+    g_server->send(200, "application/pdf", pdf);
+  }
 }
 
 static void h_timeline() {
@@ -4096,6 +4283,8 @@ void setup() {
   g_server->on("/api/test/device", h_testdevice);
   g_server->on("/api/actions/dryrun", h_dryrun);
   g_server->on("/api/regulation/setpoint", h_setpoint);
+  g_server->on("/api/report/verlauf", h_verlauf);
+  g_server->on("/api/report/export", h_export);
   g_server->on("/api/app/restart", h_app_restart);
   g_server->on("/api/app/update", h_app_update);
   g_server->on("/api/cloud/devices", h_cloud);
