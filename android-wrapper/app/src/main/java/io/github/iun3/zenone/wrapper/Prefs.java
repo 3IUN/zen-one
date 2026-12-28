@@ -19,11 +19,6 @@ final class Prefs {
 
     static String lan(Context c) { return sp(c).getString("lan", DEFAULT_LAN); }
     static String ts(Context c) { return sp(c).getString("ts", DEFAULT_TS); }
-    /** Kompatibilitaetsmodus: WebView ohne GPU-Beschleunigung (gegen Grafikfehler auf manchen Geraeten). */
-    static boolean compat(Context c) { return sp(c).getBoolean("compat", false); }
-
-    static void setCompat(Context c, boolean on) { sp(c).edit().putBoolean("compat", on).apply(); }
-
     static String mode(Context c) { return sp(c).getString("mode", MODE_AUTO); }
 
     static void setUrls(Context c, String lan, String ts) {

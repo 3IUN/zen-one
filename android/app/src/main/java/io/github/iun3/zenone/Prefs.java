@@ -23,15 +23,6 @@ final class Prefs {
         sp(c).edit().putString("profile", p).apply();
     }
 
-    /** Kompatibilitaetsmodus: WebView ohne GPU-Beschleunigung (gegen Grafikfehler auf manchen Geraeten). */
-    static boolean compat(Context c) {
-        return sp(c).getBoolean("compat", false);
-    }
-
-    static void setCompat(Context c, boolean on) {
-        sp(c).edit().putBoolean("compat", on).apply();
-    }
-
     static boolean autostart(Context c) {
         return sp(c).getBoolean("autostart", true);
     }
