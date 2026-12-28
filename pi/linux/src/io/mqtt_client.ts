@@ -22,6 +22,10 @@ export interface MqttClientOptions {
   protocolLevel?: 3 | 4;
   /** false = persistente Session (Standard true) */
   cleanSession?: boolean;
+  /** Ping-Abstand in ms (Standard keepalive/2, mindestens 5000) */
+  pingIntervalMs?: number;
+  /** Kommt so lange nichts vom Broker (auch keine PINGRESP), gilt die Verbindung als tot und wird neu aufgebaut (Standard 1,5 x keepalive) */
+  rxTimeoutMs?: number;
 }
 
 export function encodeVarint(n: number): Buffer {
@@ -148,6 +152,7 @@ export class MqttClient extends EventEmitter {
   private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private attempts = 0;
+  private lastRx = 0;
   private packetId = 0;
   private topics = new Set<string>();
 
@@ -218,6 +223,8 @@ export class MqttClient extends EventEmitter {
       return;
     }
     this.sock = sock;
+    sock.setKeepAlive(true, 15000);   // auch das Betriebssystem soll tote Verbindungen erkennen
+    this.lastRx = Date.now();
     this.connectTimer = setTimeout(() => {
       if (!this.connected) {
         this.emit("error", new Error("MQTT CONNACK-Timeout"));
@@ -245,6 +252,7 @@ export class MqttClient extends EventEmitter {
   }
 
   private onData(chunk: Buffer): void {
+    this.lastRx = Date.now();
     this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
     let parsed;
     try {
@@ -291,15 +299,24 @@ export class MqttClient extends EventEmitter {
   private startPing(): void {
     if (this.pingTimer) clearInterval(this.pingTimer);
     const ka = this.opts.keepalive ?? 30;
+    const every = this.opts.pingIntervalMs ?? Math.max(5000, Math.floor((ka * 1000) / 2));
+    const rxTimeout = this.opts.rxTimeoutMs ?? Math.floor(ka * 1500);
+    this.lastRx = Date.now();
     this.pingTimer = setInterval(() => {
-      if (this.connected && this.sock) {
-        try {
-          this.sock.write(PINGREQ);
-        } catch {
-          /* close folgt */
-        }
+      if (!this.connected || !this.sock) return;
+      // Wächter: Der Broker antwortet auf jeden Ping. Kommt lange gar nichts, ist die Verbindung still gestorben
+      // (Netzwechsel, Energiesparmodus, NAT-Timeout) und würde sonst ewig als "verbunden" gelten.
+      if (Date.now() - this.lastRx > rxTimeout) {
+        this.emit("error", new Error(`MQTT keine Antwort seit ${Math.round((Date.now() - this.lastRx) / 1000)} s – Verbindung wird neu aufgebaut`));
+        this.sock.destroy();
+        return;
       }
-    }, Math.max(5000, Math.floor((ka * 1000) / 2)));
+      try {
+        this.sock.write(PINGREQ);
+      } catch {
+        /* close folgt */
+      }
+    }, every);
     this.pingTimer.unref?.();
   }
 

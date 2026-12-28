@@ -299,3 +299,33 @@ test("Cloud: abgelehnte Subscriptions (SUBACK 0x80) werden gemeldet und loesen d
   assert.equal(t.clients[0].stopped, false);
   s.hub.stop(); t.hub.stop();
 });
+
+test("Cloud: verbunden, aber lange keine Nachricht -> Verbindung wird neu aufgebaut; mit Nachrichten bleibt sie bestehen", async () => {
+  const c = dev({ id: "c", via: "cloud" });
+  const mk = () => {
+    const s = setup([c], { enabled: true, apptoken: "TOK" });
+    (s.hub as any).opts.cloudQuietMs = 80;
+    return s;
+  };
+  // still -> Neuaufbau
+  let s = mk();
+  s.hub.start(); await sleep(30);
+  assert.equal(s.clients.length, 1);
+  s.clients[0].up();
+  await sleep(120);
+  (s.hub as any).applyCloud();
+  assert.equal(s.clients[0].stopped, true, "stille Verbindung muss gestoppt werden");
+  assert.ok(s.logs.some((l) => /keine Nachricht/.test(l)), s.logs.join(" | "));
+  await sleep(30);
+  (s.hub as any).applyCloud(); await sleep(30);
+  assert.equal(s.clients.length, 2, "danach neuer Client");
+  s.hub.stop();
+  // mit Nachrichten -> bleibt
+  s = mk();
+  s.hub.start(); await sleep(30);
+  s.clients[0].up();
+  for (let i = 0; i < 4; i++) { await sleep(40); s.clients[0].emit("message", "/prodc/devc/properties/report", JSON.stringify({ properties: { electricLevel: 50 } })); (s.hub as any).applyCloud(); }
+  assert.equal(s.clients[0].stopped, false, "aktive Verbindung bleibt");
+  assert.equal(s.clients.length, 1);
+  s.hub.stop();
+});

@@ -57,6 +57,8 @@ export interface MqttHubOptions {
   connected?: () => boolean;
   /** Report älter als das gilt als offline (ms) */
   staleMs?: number;
+  /** Cloud ohne jede Nachricht so lange (ms) -> Verbindung neu aufbauen (Standard 240000) */
+  cloudQuietMs?: number;
   /** Zendure-Cloud (nur fuer Geraete mit via "cloud") */
   cloud?: () => CloudConfig | undefined;
   /** Zugangsdaten des Cloud-Brokers abrufen (Standard: Zendure-API; fuer Tests ersetzbar) */
@@ -107,6 +109,8 @@ export class MqttHub {
    *  true: Suffix "-zo" (Notausweg, falls der Broker die Original-ID ablehnt). Wird bei abgelehnten Abos umgeschaltet. */
   private cloudOwnId = false;
   private cloudRejects = 0;
+  private cloudLastMsg = 0;
+  private cloudStartedAt = 0;
   /** deviceKey -> online laut Cloud-API (Stand des letzten Abrufs) */
   private cloudOnline: Record<string, boolean> = {};
   private cloudOnlineAt = 0;
@@ -248,6 +252,14 @@ export class MqttHub {
           .catch(() => { /* Statusanzeige ist optional */ })
           .finally(() => { this.cloudBusy = false; });
       }
+      // Verbunden, aber seit Minuten keine einzige Cloud-Nachricht (alle 60 s kommt eine getAll-Antwort): Verbindung ist tot -> neu aufbauen
+      const quietSince = Math.max(this.cloudLastMsg, this.cloudStartedAt);
+      if (this.cloudClient.isConnected && Date.now() - quietSince > (this.opts.cloudQuietMs ?? 240000)) {
+        this.opts.log(`Zendure-Cloud: seit ${Math.round((Date.now() - quietSince) / 1000)} s keine Nachricht – Verbindung wird neu aufgebaut`);
+        this.stopCloud("keine Nachrichten");
+        this.cloudRetryAt = 0;
+        return;
+      }
       // neue Geraete -> zusaetzliche Topics abonnieren
       const sk = this.subscribeTopics("cloud").join("|");
       if (this.cloudClient.isConnected && sk !== this.cloudSubKey) {
@@ -311,10 +323,13 @@ export class MqttHub {
         });
         cl.on("message", (topic: string, payload: string) => {
           this.cloudRejects = 0;
+          this.cloudLastMsg = Date.now();
           try { this.handleMessage(topic, payload, "cloud"); }
           catch (e) { this.opts.log(`Zendure-Cloud Nachricht Fehler (${topic}): ${e instanceof Error ? e.message : String(e)}`); }
         });
         this.cloudClient = cl;
+        this.cloudStartedAt = Date.now();
+        this.cloudLastMsg = 0;
         this.opts.log(`Zendure-Cloud verbinde ${info.host}:${info.port} …`);
         cl.start();
       })
