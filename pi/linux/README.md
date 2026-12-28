@@ -93,7 +93,7 @@ Optionale UI-Auth: `ui.password` setzen (Basic Auth, `ui.user` Default `admin`);
 | Element | Wirkung |
 |---|---|
 | **ZEN ONE** (Titelzeile) | Klappt die Bereiche unter dem Energiefluss ein/aus (Statistik, Tageswerte, Berichte, Log …) |
-| **Temperatur** (z. B. „5,3 °C“) | Wetteranimation im Hintergrund an/aus (Sonne/Mond, Wolken, Nebel, Regen/Schnee, Blitze) |
+| **Temperatur** (z. B. „5,3 °C“) | Wetteranimation im Hintergrund: aus → low (weniger Sterne, Wolken und Tropfen, ohne Funkeln; schont schwache Grafikchips) → voll (Sonne/Mond, Wolken, Nebel, Regen/Schnee, Blitze) |
 | **⛶** | Kiosk-Modus: Vollbild + Bildschirm wachhalten (auf Alexa/Silk ist dieser Tap nötig) |
 | **K** | Konfigurator (Einstellungen) öffnen |
 | **Update** (erscheint nur bei neuem Release) | Lädt das neueste GitHub-Release und startet neu. Ohne Git-Checkout (z. B. als ZIP installiert) lädt der Knopf das Release-Archiv und ersetzt die Programmdateien; `data/` (Konfiguration, Verlauf) bleibt unberührt. Startet kein Dienstmanager (systemd) den Prozess neu, erscheint der Hinweis, ZEN ONE von Hand neu zu starten. |
