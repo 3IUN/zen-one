@@ -26,6 +26,7 @@ const LIVE_MAX_AGE_MS = 8000;      // MQTT-Wert gilt so lange als aktuell
 const POLL_MIN_MS = 5000;          // HTTP-Abfrage des Zaehlers hoechstens alle 5 s
 const POLL_MAX_AGE_MS = 20000;     // aelter als das wird der Wert nicht mehr benutzt
 const LOGIN_RETRY_MS = 60000;      // nach fehlgeschlagenem Login mindestens so lange warten (Konto/App schonen)
+const RELOGIN_MIN_MS = 300000;     // Neu-Login nach abgelehnter Sitzung hoechstens alle 5 min (sonst streiten sich App und zen-one um die eine Sitzung des Kontos)
 
 export class ZendureAuthError extends Error {}
 
@@ -78,6 +79,7 @@ export class ZendureAccountMeter {
   private polled: { w: number; at: number } | null = null;
   private pollBusy: Promise<number> | null = null;
   private loginRetryAt = 0;
+  private reloginAt = 0;
   private lastError = "";
 
   private readonly account: string;
@@ -150,7 +152,11 @@ export class ZendureAccountMeter {
       return await fn(s);
     } catch (e) {
       if (!(e instanceof ZendureAuthError)) throw e;
-      this.session = null;                       // Sitzung abgelaufen: einmal neu anmelden
+      this.session = null;                       // Sitzung abgelehnt (abgelaufen oder vom Konto in der Zendure-App verdraengt)
+      if (Date.now() - this.reloginAt < RELOGIN_MIN_MS) {
+        throw new Error("Zendure-Konto: Sitzung abgelehnt (Konto wird gerade in der Zendure-App benutzt?). Nächster Login in wenigen Minuten");
+      }
+      this.reloginAt = Date.now();
       const s2 = await this.login(timeoutMs);
       return await fn(s2);
     }

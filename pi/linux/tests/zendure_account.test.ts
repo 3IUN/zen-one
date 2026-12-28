@@ -93,3 +93,20 @@ test("Konto-Zaehler: falsches Passwort -> klare Meldung, kein Login-Dauerfeuer",
   assert.equal(f.stats().logins, 1, "zweiter Versuch darf nicht sofort wieder einloggen");
   f.srv.close();
 });
+
+test("Konto-Zaehler: wiederholt abgelehnte Sitzung -> kein Login-Pingpong (hoechstens ein Neu-Login je 5 min)", async () => {
+  const f = fakeCloud({ sessionDies: true });
+  await new Promise<void>((r) => f.srv.listen(0, "127.0.0.1", () => r()));
+  const port = (f.srv.address() as { port: number }).port;
+  const m = new ZendureAccountMeter("a@b.de", "geheim", { base: `http://127.0.0.1:${port}/v2/`, useMqtt: false });
+  assert.equal(await m.read(), 1234.5);          // 401 -> Neu-Login (2. Login), dann ok
+  assert.equal(f.stats().logins, 2);
+  (m as unknown as { polled: null }).polled = null;
+  (m as unknown as { session: null }).session = null;   // wie nach Verdraengung: naechster Zugriff loggt zuerst ein
+  // Sitzung wird erneut abgelehnt (Token des Fake-Servers passt nicht): kein weiterer Login innerhalb von 5 min
+  (m as unknown as { session: { token: string; base: string; iotUrl: string; iotUser: string; iotPasswordEnc: string } }).session =
+    { token: "ALT", base: `http://127.0.0.1:${port}/v2/`, iotUrl: "", iotUser: "", iotPasswordEnc: "" };
+  await assert.rejects(() => m.read(), /Sitzung abgelehnt/);
+  assert.equal(f.stats().logins, 2);
+  f.srv.close();
+});
