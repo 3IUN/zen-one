@@ -11,6 +11,8 @@ als Vordergrunddienst; das Dashboard erscheint in einer WebView unter `http://12
   Dienst neu starten, Autostart.
 - **Nicht gleichzeitig regeln:** Läuft zen-one zusätzlich auf Pi oder PC mit Schreibzugriff auf dieselben Geräte, nur auf einer Seite die Regelung einschalten.
 
+> ⚠️ **Nur eine App mit Cloud-Zugang!** Pro Zendure-Konto ist nur **eine** Cloud-Verbindung gleichzeitig möglich. Läuft die Cloud zusätzlich auf Pi, PC, Home Assistant oder einem zweiten Handy, gehen die Geräte **offline**.
+
 ## Installation
 
 Die APK ist nicht im Play Store. Installation siehe [Haupt-README → Android](../README.md#android-zwei-apps) (Quelle zulassen, ggf. Play Protect „Trotzdem installieren“). Updates: neue APK über die alte installieren.

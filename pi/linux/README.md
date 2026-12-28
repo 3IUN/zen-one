@@ -103,6 +103,8 @@ Optionale UI-Auth: `ui.password` setzen (Basic Auth, `ui.user` Default `admin`);
 
 Saison-Deko am Logo: Weihnachtsmütze (20.11.–30.12.), Feuerwerk (31.12. + 1.1.), Hasenohren + Ei (Ostern).
 
+> ⚠️ **Zendure-Cloud nur an einer Stelle!** Pro Zendure-Konto ist nur **eine** Cloud-Verbindung gleichzeitig möglich. Läuft die Cloud zugleich in zen-one auf dem Pi, am PC, in der Android-App oder in Home Assistant, werfen sich die Verbindungen hinaus und Geräte erscheinen **offline**.
+
 ## MQTT-Geräte
 
 Eigener MQTT-Client (ohne npm): Broker in `broker` (`host`, `port`, `user`, `password`, `userId`, optional `tls`),
