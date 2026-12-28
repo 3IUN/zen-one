@@ -70,7 +70,7 @@ jobs:
         env:
           ZEN_KEYSTORE_PASSWORD: ${{ secrets.ZEN_KEYSTORE_PASSWORD }}
           ZEN_KEY_ALIAS: zenone
-        run: gradle --no-daemon assembleRelease -PzenVersionName=${{ steps.ver.outputs.name }} -PzenVersionCode=${{ steps.ver.outputs.code }}
+        run: gradle --no-daemon --stacktrace assembleRelease -PzenVersionName=${{ steps.ver.outputs.name }} -PzenVersionCode=${{ steps.ver.outputs.code }}
 
       - name: APK umbenennen und pruefen
         run: |
