@@ -158,6 +158,7 @@ function gitAuthArgs(token: string): string[] {
  * Es wird nur aktualisiert, wenn ein neueres Release als die lokale Version existiert.
  */
 export async function runUpdate(): Promise<{ changed: boolean; message: string; tag?: string; restart?: boolean }> {
+  if (process.env.ZENDURE_NO_UPDATE === "1") return { changed: false, message: "Update über die App: neue APK von GitHub installieren." };
   const info = await checkUpdate();
   if (!info.remote || !info.releaseTag) throw new Error("keine Release-Information von GitHub");
   if (!info.updateAvailable) return { changed: false, message: "aktuell" };

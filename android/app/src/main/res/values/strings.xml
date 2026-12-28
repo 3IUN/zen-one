@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">ZEN ONE</string>
+    <string name="notif_channel">Regelung</string>
+    <string name="notif_title">ZEN ONE läuft</string>
+</resources>

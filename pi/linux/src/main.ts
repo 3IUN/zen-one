@@ -107,7 +107,9 @@ server.on("listening", () => {
 });
 
 function tryListen(): void {
-  server.listen(port);
+  // ZENDURE_HOST: z. B. 127.0.0.1 (Android-App: nur lokal erreichbar); ohne Angabe wie bisher auf allen Schnittstellen
+  if (process.env.ZENDURE_HOST) server.listen(port, process.env.ZENDURE_HOST);
+  else server.listen(port);
 }
 
 // Nach einem Windows-exe-Update kann der alte Prozess den Port noch kurz halten → erneut versuchen.

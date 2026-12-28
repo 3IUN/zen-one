@@ -36,7 +36,13 @@ function isPrivateIPv4(ip: string): boolean {
 
 function candidateIps(): string[] {
   const set = new Set<string>();
-  for (const list of Object.values(networkInterfaces())) {
+  // Android (nodejs-mobile) darf Netzwerkschnittstellen nicht immer lesen: eigene IPs dann per ZENDURE_LOCAL_IPS (kommagetrennt)
+  let ifaces: ReturnType<typeof networkInterfaces> = {};
+  try { ifaces = networkInterfaces(); } catch { /* keine Berechtigung */ }
+  for (const ip of String(process.env.ZENDURE_LOCAL_IPS ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
+    ifaces[`env-${ip}`] = [{ address: ip, family: "IPv4", internal: false } as never];
+  }
+  for (const list of Object.values(ifaces)) {
     for (const a of list ?? []) {
       if (a.family !== "IPv4" || a.internal) continue;
       if (!isPrivateIPv4(a.address)) continue;

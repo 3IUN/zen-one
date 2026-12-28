@@ -1,0 +1,9 @@
+build/
+.gradle/
+local.properties
+app/build/
+app/libnode/
+app/src/main/assets/nodejs-project/
+*.keystore
+*.p12
+*.jks

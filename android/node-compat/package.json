@@ -1,0 +1,6 @@
+{
+  "name": "zen-one-android-node",
+  "private": true,
+  "description": "Build-Helfer fuer die Android-App: sql.js als Ersatz fuer node:sqlite (nodejs-mobile ist Node 18)",
+  "devDependencies": { "sql.js": "1.12.0" }
+}
