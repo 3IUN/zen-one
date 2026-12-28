@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'io.github.iun3.zenone.wrapper'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "io.github.iun3.zenone.wrapper"
+        minSdk 24
+        targetSdk 34
+        versionCode = Integer.parseInt((project.findProperty("zenVersionCode") ?: "1").toString())
+        versionName = (project.findProperty("zenVersionName") ?: "0.0.0").toString()
+        // Optionale Standardadressen nur fuer private Builds (Umgebungsvariablen); oeffentliche Builds bleiben leer.
+        buildConfigField "String", "DEFAULT_LAN", "\"" + (System.getenv("WRAPPER_DEFAULT_LAN") ?: "") + "\""
+        buildConfigField "String", "DEFAULT_TS", "\"" + (System.getenv("WRAPPER_DEFAULT_TS") ?: "") + "\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            def ks = System.getenv("ZEN_KEYSTORE_FILE")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("ZEN_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ZEN_KEY_ALIAS") ?: "zenone"
+                keyPassword System.getenv("ZEN_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv("ZEN_KEYSTORE_FILE")) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
