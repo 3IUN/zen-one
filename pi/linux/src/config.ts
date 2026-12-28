@@ -149,6 +149,9 @@ function normalizeGrid(raw: unknown): GridConfig {
       invert: g.invert === true,
     };
   }
+  if (g.type === "shelly_cloud") {
+    return { type: "shelly_cloud", server: String(g.server ?? "").trim(), authKey: String(g.authKey ?? ""), deviceId: String(g.deviceId ?? "").trim(), emId: num(g.emId, 0), invert: g.invert === true };
+  }
   if (g.type === "zendure_account") {
     return { type: "zendure_account", account: String(g.account ?? "").trim(), password: String(g.password ?? ""), invert: g.invert === true };
   }

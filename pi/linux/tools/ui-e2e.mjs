@@ -424,6 +424,13 @@ async function mainSetup() {
     if (r2.password !== "***" || r2.invert !== true) throw new Error("Passwort nicht behalten: " + JSON.stringify(r2));
     const t = await ev(`fetch('/api/test/grid',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({grid:{type:'zendure_account',account:'x@y.de',password:'***',invert:false}})}).then(r=>r.json())`);
     if (t.ok || !/nur in der Android-App/.test(t.error || "")) throw new Error("Test ausserhalb Android muss ablehnen: " + JSON.stringify(t));
+    const r3 = JSON.parse(await put({ type: "shelly_cloud", server: "srv.shelly.cloud", authKey: "geheimKEY", deviceId: "abc", emId: 0, invert: false }));
+    if (r3.type !== "shelly_cloud" || r3.authKey !== "***" || r3.server !== "srv.shelly.cloud") throw new Error("Shelly-Cloud Maskierung: " + JSON.stringify(r3));
+    const r4 = JSON.parse(await put({ type: "shelly_cloud", server: "srv.shelly.cloud", authKey: "***", deviceId: "abc", emId: 0, invert: true }));
+    if (r4.authKey !== "***" || r4.invert !== true) throw new Error("Shelly-Cloud Schluessel nicht behalten: " + JSON.stringify(r4));
+    const t2 = await ev(`fetch('/api/test/grid',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({grid:{type:'shelly_cloud',server:'x',authKey:'***',deviceId:'a',emId:0,invert:false}})}).then(r=>r.json())`);
+    if (t2.ok || !/nur in der Android-App/.test(t2.error || "")) throw new Error("Shelly-Cloud ausserhalb Android muss ablehnen: " + JSON.stringify(t2));
+    if (!(await ev(`document.getElementById('grid-opt-scloud').hidden`))) throw new Error("Shelly-Cloud-Option ohne Android sichtbar");
     await put(orig.grid);
     await ev(`load()`);
   });

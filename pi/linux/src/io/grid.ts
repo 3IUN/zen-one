@@ -1,11 +1,13 @@
 import type { GridConfig } from "../core/types.ts";
 import { fetchJson, getPath } from "./http.ts";
 import { accountMeter, accountMeterEnabled } from "./zendure_account.ts";
+import { readShellyCloud } from "./shelly_cloud.ts";
 
 /**
  * Liest die Netzleistung in W (Bezug positiv, Einspeisung negativ).
  *  - shelly3em: Shelly Pro 3EM per RPC  GET /rpc/EM.GetStatus?id=<emId>  → total_act_power
  *  - http_json: beliebiger Zähler; Wert per Feld-Pfad, optional invertiert
+ *  - shelly_cloud: Shelly über die Shelly-Cloud-Control-API (nur Android-App, nur lesend, Cloud-Verzögerung)
  *  - zendure_account: Zendure Smart Meter D0 über die Zendure-Cloud (nur Android-App, inoffiziell)
  */
 export async function readGrid(cfg: GridConfig, timeoutMs = 3000): Promise<number> {
@@ -15,6 +17,11 @@ export async function readGrid(cfg: GridConfig, timeoutMs = 3000): Promise<numbe
     const v = Number(j?.total_act_power);
     if (!Number.isFinite(v)) throw new Error("total_act_power fehlt in EM.GetStatus");
     return v;
+  }
+  if (cfg.type === "shelly_cloud") {
+    if (!accountMeterEnabled()) throw new Error("Shelly-Cloud-Zähler gibt es nur in der Android-App");
+    const w = await readShellyCloud(cfg, Math.max(timeoutMs, 8000));
+    return cfg.invert ? -w : w;
   }
   if (cfg.type === "zendure_account") {
     if (!accountMeterEnabled()) throw new Error("Zendure-Konto-Zähler gibt es nur in der Android-App");

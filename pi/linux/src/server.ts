@@ -101,6 +101,7 @@ function maskConfig(cfg: AppConfig): AppConfig {
   if (c.broker.password) c.broker.password = "***";
   if (c.cloud?.apptoken) c.cloud.apptoken = "***";
   if (c.grid.type === "zendure_account" && c.grid.password) c.grid.password = "***";
+  if (c.grid.type === "shelly_cloud" && c.grid.authKey) c.grid.authKey = "***";
   if (c.notify.signal.apikey) c.notify.signal.apikey = "***";
   if (c.notify.whatsapp.apikey) c.notify.whatsapp.apikey = "***";
   if (c.forecast?.solcastKey) c.forecast.solcastKey = "***";
@@ -111,6 +112,7 @@ function restoreSecrets(incoming: AppConfig, previous: AppConfig): void {
   if (incoming.ui.password === "***") incoming.ui.password = previous.ui.password;
   if (incoming.broker.password === "***") incoming.broker.password = previous.broker.password;
   if (incoming.cloud && incoming.cloud.apptoken === "***") incoming.cloud.apptoken = previous.cloud?.apptoken ?? "";
+  if (incoming.grid.type === "shelly_cloud" && incoming.grid.authKey === "***") incoming.grid.authKey = previous.grid.type === "shelly_cloud" ? previous.grid.authKey : "";
   if (incoming.grid.type === "zendure_account" && incoming.grid.password === "***") incoming.grid.password = previous.grid.type === "zendure_account" ? previous.grid.password : "";
   if (incoming.notify.signal.apikey === "***") incoming.notify.signal.apikey = previous.notify.signal.apikey;
   if (incoming.notify.whatsapp.apikey === "***") incoming.notify.whatsapp.apikey = previous.notify.whatsapp.apikey;
@@ -483,6 +485,10 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       const body = await readJsonBody(req);
       try {
         const grid = normalizeConfig({ ...(regulator?.cfg ?? {}), grid: body?.grid ?? regulator?.cfg.grid }).grid;
+        if (grid.type === "shelly_cloud" && grid.authKey === "***") {
+          const prev = regulator?.cfg.grid;
+          grid.authKey = prev && prev.type === "shelly_cloud" ? prev.authKey : "";
+        }
         if (grid.type === "zendure_account" && grid.password === "***") {
           const prev = regulator?.cfg.grid;
           grid.password = prev && prev.type === "zendure_account" ? prev.password : "";

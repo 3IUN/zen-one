@@ -37,3 +37,10 @@ Auf Pi, Windows und ESP ist der Typ nicht verfügbar (der Server lehnt ihn ohne 
 - **Lokal ist besser:** Im Heimnetz liefert der D0 den Wert lokal im 1-Sekunden-Takt; die Cloud-Variante ist für unterwegs gedacht.
 - Das Protokoll ist dem Projekt [Ebenhoeh80/zendure_cloud](https://github.com/Ebenhoeh80/zendure_cloud) (Apache License 2.0) nachempfunden; Code: `pi/linux/src/io/zendure_account.ts`.
 
+## Shelly über die Shelly-Cloud (nur Android)
+
+Unter *Netzmessung* gibt es außerdem „Shelly (3EM u. a.) über die Shelly-Cloud“. Eingetragen werden Server, Autorisierungsschlüssel
+(Shelly-App → Benutzereinstellungen → Autorisierungs-Cloud-Schlüssel) und Geräte-ID. Es wird die offizielle
+[Cloud-Control-API](https://shelly-api-docs.shelly.cloud/cloud-control-api/) nur lesend genutzt. Die Cloud erlaubt etwa einen Abruf pro Sekunde
+und liefert den Wert mit einigen Sekunden Verzögerung; lokal im Heimnetz regelt zen-one genauer. Auf Pi, Windows und ESP bleiben die Zähler lokal.
+
