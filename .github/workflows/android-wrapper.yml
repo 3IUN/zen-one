@@ -50,9 +50,9 @@ jobs:
         env:
           ZEN_KEYSTORE_PASSWORD: ${{ secrets.ZEN_KEYSTORE_PASSWORD }}
           ZEN_KEY_ALIAS: zenone
-          # Standardadressen nur bei manuellem (privatem) Lauf, nie in Release-Builds
-          WRAPPER_DEFAULT_LAN: ${{ github.event_name == 'workflow_dispatch' && secrets.WRAPPER_DEFAULT_LAN || '' }}
-          WRAPPER_DEFAULT_TS: ${{ github.event_name == 'workflow_dispatch' && secrets.WRAPPER_DEFAULT_TS || '' }}
+          # Standardadressen nur bei manuellem (privatem) Lauf ohne Release-Tag, nie in Release-Builds
+          WRAPPER_DEFAULT_LAN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag == '' && secrets.WRAPPER_DEFAULT_LAN || '' }}
+          WRAPPER_DEFAULT_TS: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag == '' && secrets.WRAPPER_DEFAULT_TS || '' }}
         run: gradle --no-daemon --stacktrace assembleRelease -PzenVersionName=${{ steps.ver.outputs.name }} -PzenVersionCode=${{ steps.ver.outputs.code }}
 
       - name: APK umbenennen und pruefen
