@@ -605,9 +605,10 @@ class ZoFlow extends HTMLElement {
       gridNode.classList.add('on');
       gridNode.querySelector('.tag').textContent = grid >= 0 ? 'Bezug' : 'Einspeisung';
     } else {
-      this._setNum('.node.grid', 0);
+      // innerhalb ±20 W: echten Netzwert zeigen (nicht 0), Kachel ruhig, Hinweis "Ausgeglichen"
+      this._setNum('.node.grid', gridOk ? Math.abs(grid) : 0);
       gridNode.classList.remove('on');
-      gridNode.querySelector('.tag').textContent = gridOk ? 'Inaktiv' : 'Offline';
+      gridNode.querySelector('.tag').textContent = gridOk ? 'Ausgeglichen' : 'Offline';
     }
     const soll = Math.round(Number(st.setpoint ?? 0));
     gridNode.querySelector('.sub').innerHTML =
@@ -1448,7 +1449,7 @@ class ZoFlow extends HTMLElement {
       const sp = Math.round(Number(st.setpoint ?? 0));
       html += `<div class="ctl-soc">
         <span class="ctl-soc-l">Sollwert</span>
-        <input class="ctl-soc-r ctl-soc-sp" type="range" min="-500" max="500" value="${sp}" step="1" aria-label="Sollwert in Watt">
+        <input class="ctl-soc-r ctl-soc-sp" type="range" min="-500" max="500" value="${sp}" step="10" aria-label="Sollwert in Watt">
         <b class="ctl-soc-v ctl-soc-sp-v">${sp} W</b>
       </div>`;
       html += '<div class="ctl-hint ctl-soc-hint">Sollwert −500…500 W · 10er-Schritte bis ±100, danach 50er · wird übernommen, wenn der Wert 5 s lang steht</div>';
