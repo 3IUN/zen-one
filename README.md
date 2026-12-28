@@ -77,6 +77,7 @@ Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** a
 - **Watchdog & Tagesübersicht**: Intervall, Offline-Alarm, voll/entladeReset, Pack-Spannungen, Temperaturen (auch **Kälte-Warnung**), Tagesübersicht (Uhrzeit), Abendbericht
 - **Kalibrierung** (regelmäßige Vollladung) und **Kälte-Weckruf**: siehe Gerätesicherheit
 - **PV-Prognose**: Forecast.Solar / Solcast / aus, Neigung, Azimut, kWp, Intervall
+- **Hilfe & Bug melden** (unterste Karte, farblich abgesetzt): Felder „Was ist passiert / Erwartet / Nachstellen“, Log-Umfang wählbar. Jeder Knopf erstellt den Bericht automatisch: **Auf GitHub melden** (Bericht als .txt speichern, kopieren und das Bug-Formular mit vorausgefüllten Feldern öffnen), **Bericht als .txt speichern**, **Bericht kopieren**, **Nur Log herunterladen**. Der Bericht enthält Version, Edition, System, Geräte, Regelparameter und einen Log-Ausschnitt; Passwörter, Tokens und Keys sind geschwärzt, Seriennummern gekürzt, der Standort wird nicht ausgegeben. Läuft auf Pi, Windows und ESP32
 - **Speichern** übernimmt nur Änderungen (Laufzeit-Zustand bleibt erhalten), dazu Export/Import/Neustart
 
 ## Schnellstart (Pi/Linux)

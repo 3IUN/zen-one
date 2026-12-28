@@ -25,6 +25,7 @@
 #include <math.h>
 #include <time.h>
 #include <esp_heap_caps.h>
+#include <esp_system.h>
 #include <sys/time.h>
 #include "web_assets.h"  // erzeugt von esp/tools/gen_web_assets.py (Web-UI eingebettet)
 
@@ -42,7 +43,7 @@
 #define ZO_OTA_PASSWORD "zendure-ota"
 #endif
 #ifndef ZO_VERSION
-#define ZO_VERSION "0.7.5"
+#define ZO_VERSION "0.7.6"
 #endif
 
 static const char* APP_NAME = "zendure-one";
@@ -1123,6 +1124,123 @@ static void h_state() {
   addCors();
   g_lastStateReqMs = millis();
   sendJson(200, g_stateJson);
+}
+
+
+// ---------------------------------------------------------------- Diagnose (/api/diagnostics, /api/buildinfo)
+// Bericht fuer Fehlermeldungen (Markdown). Keine Zugangsdaten: es wird nur Version/System/Status, die Regelparameter
+// und der Log-Ausschnitt ausgegeben; Seriennummern werden auf die letzten 4 Zeichen gekuerzt.
+static String diagMask(String t) {
+  for (int i = 0; i < MAX_DEV; i++) {
+    const String& sn = g_live[i].serial;
+    if (sn.length() > 6) t.replace(sn, String("***") + sn.substring(sn.length() - 4));
+  }
+  return t;
+}
+
+static bool diagInteresting(const String& line) {
+  String l = line;
+  l.toLowerCase();
+  static const char* K[] = {"fehler", "error", "warn", "exception", "timeout", "offline", "nicht erreichbar", "getrennt",
+                            "disconnect", "verweiger", "refused", "abgelehnt", "fehlgeschlagen", "schutz", "watchdog",
+                            "uebersprungen", "neustart", "startet", "veraltet", "503", "502"};
+  for (const char* k : K) if (l.indexOf(k) >= 0) return true;
+  return false;
+}
+
+// Logzeilen chronologisch einsammeln; mode "issues" = nur Auffaelliges (+ 1 Zeile Kontext davor)
+static String diagLog(bool all, int n) {
+  const String* ls[LOG_LINES];
+  int cnt = 0;
+  for (int i = 0; i < LOG_LINES; i++) {
+    int k = (g_logIdx + i) % LOG_LINES;
+    if (g_log[k].length() > 0) ls[cnt++] = &g_log[k];
+  }
+  bool keep[LOG_LINES];
+  for (int i = 0; i < cnt; i++) keep[i] = all;
+  if (!all) {
+    for (int i = 0; i < cnt; i++) if (diagInteresting(*ls[i])) { keep[i] = true; if (i > 0) keep[i - 1] = true; }
+  }
+  int sel = 0;
+  for (int i = 0; i < cnt; i++) if (keep[i]) sel++;
+  int skip = sel > n ? sel - n : 0;
+  String out;
+  for (int i = 0; i < cnt; i++) {
+    if (!keep[i]) continue;
+    if (skip > 0) { skip--; continue; }
+    out += *ls[i];
+    out += "\n";
+  }
+  return diagMask(out);
+}
+
+static void h_diag() {
+  addCors();
+  bool all = g_server->arg("mode") == "all";
+  bool onlyLog = g_server->arg("section") == "log";
+  int n = g_server->hasArg("n") ? g_server->arg("n").toInt() : 300;
+  if (n < 10) n = 10;
+  if (n > LOG_LINES) n = LOG_LINES;
+  String o;
+  o.reserve(6000);
+  if (onlyLog) {
+    o = diagLog(all, n);
+  } else {
+    o += "### Diagnose ZEN ONE (ESP32)\n\n";
+    o += String("- Version: `") + ZO_VERSION + "` (ESP32-Firmware)\n";
+    o += String("- Chip: ") + ESP.getChipModel() + " rev " + String(ESP.getChipRevision()) + ", " + String(ESP.getCpuFreqMHz()) + " MHz, Flash "
+         + String(ESP.getFlashChipSize() / 1048576) + " MB, Firmware " + String(ESP.getSketchSize() / 1024) + " KB\n";
+    o += String("- Speicher: Heap frei ") + String(ESP.getFreeHeap() / 1024) + " KB (min " + String(ESP.getMinFreeHeap() / 1024) + " KB, groesster Block "
+         + String(ESP.getMaxAllocHeap() / 1024) + " KB)";
+    if (ESP.getPsramSize() > 0) o += String(", PSRAM frei ") + String(ESP.getFreePsram() / 1024) + " KB";
+    o += "\n";
+    unsigned long up = millis() / 1000UL;
+    o += String("- Laeuft seit: ") + String(up / 86400UL) + "d " + String((up % 86400UL) / 3600UL) + "h " + String((up % 3600UL) / 60UL) + "m, Neustartgrund "
+         + String((int)esp_reset_reason()) + "\n";
+    o += String("- WLAN: ") + (WiFi.status() == WL_CONNECTED ? "verbunden" : "NICHT verbunden") + ", Signal " + String(WiFi.RSSI()) + " dBm\n";
+    time_t nowT = time(nullptr);
+    o += String("- Zeit: ") + (nowT > 1700000000 ? "per NTP synchronisiert" : "NICHT synchronisiert") + "\n";
+    o += String("- Betrieb: ") + ((g_cfg["dryRun"] | true) ? "**dryRun (schreibt nicht)**" : "scharf") + ", Sollwert "
+         + String((int)(g_cfg["regulation"]["setpoint"] | 40)) + " W, Takt " + String((int)(g_cfg["regulation"]["intervalMs"] | 4500))
+         + " ms, Zyklus #" + String((unsigned long)g_cycleId) + "\n";
+    o += String("- Netz: ") + (g_gridOnline ? "online" : "OFFLINE") + ", " + String((int)g_gridPower) + " W\n";
+    o += String("- Standort gesetzt: ") + (g_cfg["location"].is<JsonObject>() ? "ja" : "nein") + "\n";
+    o += "\n#### Geraete\n";
+    int idx = 0;
+    for (JsonObject d : g_cfg["devices"].as<JsonArray>()) {
+      const DevLive& lv = (idx < MAX_DEV) ? g_live[idx] : DevLive();
+      String sn = lv.serial;
+      o += String("- **") + (const char*)(d["label"] | d["id"] | "?") + "**: " + (lv.available ? "online" : "OFFLINE") + ", SOC " + String(lv.soc)
+           + " %, SN " + (sn.length() > 4 ? String("***") + sn.substring(sn.length() - 4) : String("?")) + ", Ziel " + String((int)lv.target)
+           + " W, Solar " + String((int)lv.solarPower) + " W, Haus " + String((int)lv.outputHomePower) + " W, Netz-Eingang "
+           + String((int)lv.gridInputPower) + " W, RSSI " + String((int)lv.rssi) + "\n";
+      idx++;
+    }
+    if (idx == 0) o += "(keine konfiguriert)\n";
+    o += "\n#### Regelung (Auszug aus der Config)\n```json\n";
+    String reg;
+    serializeJson(g_cfg["regulation"], reg);
+    o += reg;
+    o += "\n```\n";
+    String lg = diagLog(all, n);
+    int lines = 0;
+    for (size_t i = 0; i < lg.length(); i++) if (lg[i] == '\n') lines++;
+    o += String("\n#### Log (") + (all ? "letzte Zeilen" : "nur Auffaelliges") + ", " + String(lines) + " Zeilen)\n```\n";
+    o += lg.length() ? lg : String("(keine passenden Zeilen)\n");
+    o += "```\n";
+  }
+  g_server->sendHeader("Cache-Control", "no-store");
+  if (g_server->arg("download") == "1") {
+    g_server->sendHeader("Content-Disposition", onlyLog ? "attachment; filename=\"zen-one-log.txt\"" : "attachment; filename=\"zen-one-diagnose.md\"");
+  }
+  g_server->send(200, "text/plain; charset=utf-8", o);
+}
+
+static void h_buildinfo() {
+  addCors();
+  String o = String("{\"ok\":true,\"version\":\"") + ZO_VERSION + "\",\"build\":{\"source\":\"esp32\",\"branch\":\"\",\"commit\":\"\",\"date\":\"\",\"dirty\":false},"
+             "\"branchWarning\":\"\",\"repo\":\"3IUN/zen-one\",\"edition\":\"ESP32\"}";
+  sendJson(200, o);
 }
 
 static void h_config() {
@@ -3706,6 +3824,8 @@ void setup() {
   g_server->on("/wifi", HTTP_GET, h_wifi_form);
   g_server->on("/api/wifi", h_wifi_save);
   g_server->on("/api/log", h_log);
+  g_server->on("/api/diagnostics", h_diag);
+  g_server->on("/api/buildinfo", h_buildinfo);
   g_server->on("/api/stats", h_stats);
   g_server->on("/api/report", h_report);
   g_server->on("/api/schedule/timeline", h_timeline);

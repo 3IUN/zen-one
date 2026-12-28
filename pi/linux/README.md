@@ -63,6 +63,8 @@ dryRun-Schalter). Die Gerätesicherheit (Zellspannungs-Schutz, Kälte-Weckruf, A
 | `GET /api/state` | Momentanwerte (Netz, PV, Batterie, SOC, Geräte, Sollwerte) |
 | `GET /api/events` | SSE-Livestream (Snapshot bei jedem Zyklus) |
 | `GET /api/log?since=N` | Log-Ringpuffer |
+| `GET /api/diagnostics` | Diagnosebericht (Markdown, Geheimnisse geschwärzt) – Parameter `mode=issues\|all`, `minutes=N`, `n=Zeilen`, `section=log`, `download=1` |
+| `GET /api/buildinfo` | Version, Edition, Git-Branch/Commit (falls vorhanden) |
 | `GET/PUT /api/config` | Config lesen (Geheimnisse maskiert mit `***`) / schreiben |
 | `POST /api/actions/dryrun` | `{ "value": true\|false }` |
 | `POST /api/test/grid` · `POST /api/test/device` | Verbindungstest Netzmessung / Gerät |
