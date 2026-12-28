@@ -39,7 +39,7 @@ Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** a
 ### Dashboard (Energiefluss) — `/`
 
 **Energiefluss-Karte**
-- Solar, Netz, Haus (Kreis) und alle Speicher als Kacheln; die Linien zeigen die Richtung (Solar gelb, Bezug rot, Einspeisung grün, Entladen blau, Laden türkis)
+- Solar, Netz, Haus (Kreis) und alle Speicher als Kacheln; die Netzkachel zeigt immer den echten Netzwert (im Bereich ±20 W mit dem Hinweis „Ausgeglichen“); die Linien zeigen die Richtung (Solar gelb, Bezug rot, Einspeisung grün, Entladen blau, Laden türkis)
 - Jede Geräte-Kachel: Leistung, Zustand (Ladung/Entladung/Inaktiv), Ladestand mit min/max-Marken, verfügbare Energie bis minSoc, **„100 %: vor X Tagen“** (letzte Vollladung – grün < 7 Tage, amber ≤ 20, rot > 20; Tippen zeigt das Datum)
 - Kreis in der Mitte: Verbrauch, Autarkie-Pille, Anteile Solar/Batterie/Netz
 - Kopfzeile: Uhr, Temperatur (**Tippen: Wetteranimation an/aus**), **ZEN ONE** (**Tippen: Bereiche unten ein-/ausklappen**), Version/Build, **Update** (nur wenn ein neues Release da ist), **⛶** (Kiosk/Vollbild + Wachhalter), **K** (Konfigurator)
