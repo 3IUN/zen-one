@@ -41,7 +41,7 @@ function devCfg(over: Record<string, unknown> = {}) {
         gridOffMode: 0,
       },
     ],
-    location: { lat: 52.611608, lon: 13.4377954 },
+    location: { lat: 52.52, lon: 13.405 },
     ...over,
   });
 }
@@ -125,7 +125,7 @@ test("Morgenbericht: SOC/Temp/Spannung, Entladung seit Sonnenuntergang, PV-Progn
 
   // erster energy-Aufruf = Sonnenuntergang gestern bis jetzt
   const y = new Date(2026, 11, 20, 0, 0, 0);
-  const st = sunTimes(y, { lat: 52.611608, lon: 13.4377954 })!;
+  const st = sunTimes(y, { lat: 52.52, lon: 13.405 })!;
   const expectSunset = Math.floor(y.getTime() / 1000) + st.sunset * 60;
   assert.equal(calls[0][0], expectSunset);
   assert.equal(calls[0][1], Math.floor(now.getTime() / 1000));

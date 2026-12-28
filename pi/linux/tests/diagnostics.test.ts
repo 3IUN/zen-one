@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { branchWarning, logExcerpt, redact, secretValues } from "../src/diagnostics.ts";
 
 const cfg: any = {
-  devices: [{ id: "a", sn: "EEB4AEP1P042273" }],
+  devices: [{ id: "a", sn: "EEB4AEP1P000001" }],
   broker: { host: "1.2.3.4", user: "u", password: "BrokerPW999" },
   ui: { user: "admin", password: "GeheimPW123", auth: true },
   cloud: { appToken: "TOKENabcdef123456", enabled: true },
@@ -17,10 +17,10 @@ test("secretValues sammelt Passwoerter/Tokens/Keys", () => {
 });
 
 test("redact schwaerzt Geheimnisse und kuerzt Seriennummern", () => {
-  const t = redact("login GeheimPW123 token TOKENabcdef123456 sn EEB4AEP1P042273 pack JO2AEP1P0404268", cfg, ["JO2AEP1P0404268"]);
+  const t = redact("login GeheimPW123 token TOKENabcdef123456 sn EEB4AEP1P000001 pack JO2AEP1P0400002", cfg, ["JO2AEP1P0400002"]);
   assert.ok(!t.includes("GeheimPW123") && !t.includes("TOKENabcdef123456"));
-  assert.ok(!t.includes("EEB4AEP1P042273") && t.includes("***2273"));
-  assert.ok(t.includes("***4268"));
+  assert.ok(!t.includes("EEB4AEP1P000001") && t.includes("***0001"));
+  assert.ok(t.includes("***0002"));
 });
 
 test("logExcerpt: nur Auffaelliges mit Kontextzeile, Begrenzung, Minutenfilter", () => {
