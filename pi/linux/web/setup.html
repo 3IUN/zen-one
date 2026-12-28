@@ -433,6 +433,10 @@
       <label>Solcast API-Key <input type="password" id="fc-solcast-key"></label>
       <label>Solcast Site-ID <input type="text" id="fc-solcast-site"></label>
     </div>
+    <div class="row" id="fc-solcast-help" style="margin:2px 0 8px">
+      <button type="button" class="sec" onclick="window.open('https://solcast.com/free-rooftop-solar-forecasting','_blank','noopener')">☀ Kostenlosen Solcast-API-Key besorgen</button>
+      <span class="msg">Konto anlegen und „My home PV system only“ wählen. API-Key und Site-ID stehen danach im Solcast-Konto.</span>
+    </div>
     <div class="msg">Forecast.Solar braucht den Standort (lat/lon) aus der Sektion „Standort“. Solcast braucht Key + Site-ID (Hobby-API).</div>
   </section>
 
@@ -498,6 +502,13 @@ function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function num(v, d){ const n = Number(v); return Number.isFinite(n) ? n : d; }
 
+
+// Solcast-Hilfeknopf nur zeigen, solange noch kein API-Key eingetragen ist
+function solcastHelpSync(){
+  const k = $('fc-solcast-key'), h = $('fc-solcast-help');
+  if (k && h) h.classList.toggle('hidden', k.value.trim() !== '');
+}
+$('fc-solcast-key').addEventListener('input', solcastHelpSync);
 
 // ---------- Hilfe & Bug melden -------------------------------------------------
 let BUGINFO = null;
@@ -794,6 +805,7 @@ function renderAll(){
   $('fc-kwp').value = fc.kwp ?? 0;
   $('fc-solcast-key').value = fc.solcastKey || '';
   $('fc-solcast-site').value = fc.solcastSite || '';
+  solcastHelpSync();
   const cb = CFG.calib || {};
   $('cal-enabled').checked = cb.enabled === true;
   $('cal-start').value = cb.start || '01:00';

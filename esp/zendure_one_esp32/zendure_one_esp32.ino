@@ -159,7 +159,7 @@ static String maskedConfig() {
   if (copy["broker"]["password"].is<const char*>()) copy["broker"]["password"] = "***";
   if (copy["notify"]["signal"]["apikey"].is<const char*>()) copy["notify"]["signal"]["apikey"] = "***";
   if (copy["notify"]["whatsapp"]["apikey"].is<const char*>()) copy["notify"]["whatsapp"]["apikey"] = "***";
-  if (copy["forecast"]["solcastKey"].is<const char*>()) copy["forecast"]["solcastKey"] = "***";
+  if (copy["forecast"]["solcastKey"].is<const char*>() && strlen(copy["forecast"]["solcastKey"].as<const char*>()) > 0) copy["forecast"]["solcastKey"] = "***";
   if (copy["cloud"]["appToken"].is<const char*>()) copy["cloud"]["appToken"] = "***";
   if (copy["update"]["token"].is<const char*>()) copy["update"]["token"] = "***";
   if (copy["wifi"]["pass"].is<const char*>()) copy["wifi"]["pass"] = "***";
