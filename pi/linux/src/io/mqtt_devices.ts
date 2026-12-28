@@ -110,6 +110,8 @@ export class MqttHub {
   private cloudOwnId = false;
   private cloudRejects = 0;
   private cloudLastMsg = 0;
+  private cloudCloses: number[] = [];
+  private cloudConflictLogAt = 0;
   private cloudStartedAt = 0;
   /** deviceKey -> online laut Cloud-API (Stand des letzten Abrufs) */
   private cloudOnline: Record<string, boolean> = {};
@@ -204,14 +206,16 @@ export class MqttHub {
   // ---- Zendure-Cloud ------------------------------------------------------------
 
   /** Status fuer Konfigurator/Dashboard. */
-  cloudStatus(): { enabled: boolean; devices: number; connected: boolean; error: string; notInCloud: string[] } {
+  cloudStatus(): { enabled: boolean; devices: number; connected: boolean; error: string; notInCloud: string[]; conflict: boolean } {
     const c = this.opts.cloud?.();
     const n = this.opts.devices().filter((d) => d.transport === "mqtt" && d.via === "cloud").length;
     // Cloud-Geraete ohne Meldung, die die Cloud als offline fuehrt: sie sind nicht mit der Cloud verbunden (z. B. nur lokal)
     const notInCloud = this.opts.devices()
       .filter((d) => d.transport === "mqtt" && d.via === "cloud" && this.cloudOnline[String(d.deviceId || "")] === false && !this.hasReport(d))
       .map((d) => d.label);
-    return { enabled: !!(c && c.enabled && c.apptoken), devices: n, connected: !!this.cloudClient?.isConnected, error: this.cloudErr, notInCloud };
+    // 3 oder mehr Trennungen in 3 Minuten: fast immer hängt dasselbe Zendure-Konto noch an einer anderen Stelle (die Cloud erlaubt nur eine Verbindung je Konto)
+    const conflict = this.cloudCloses.filter((t) => Date.now() - t < 180000).length >= 3;
+    return { enabled: !!(c && c.enabled && c.apptoken), devices: n, connected: !!this.cloudClient?.isConnected, error: this.cloudErr, notInCloud, conflict };
   }
 
   private hasReport(dc: DeviceConfig): boolean {
@@ -308,7 +312,16 @@ export class MqttHub {
           this.cloudRetryAt = Date.now() + (this.cloudRejects >= 2 ? 300000 : 3000);
           this.opts.log(`Zendure-Cloud: Abo abgelehnt (${was}) – ${this.cloudRejects >= 2 ? "beide Varianten abgelehnt, nächster Versuch in 5 min" : "versuche die andere Client-ID"}`);
         });
-        cl.on("close", () => this.opts.log("Zendure-Cloud getrennt — Reconnect läuft"));
+        cl.on("close", () => {
+          this.opts.log("Zendure-Cloud getrennt — Reconnect läuft");
+          const now = Date.now();
+          this.cloudCloses = this.cloudCloses.filter((t) => now - t < 600000);
+          this.cloudCloses.push(now);
+          if (this.cloudStatus().conflict && now - this.cloudConflictLogAt > 600000) {
+            this.cloudConflictLogAt = now;
+            this.opts.log("Zendure-Cloud: Verbindung wird immer wieder getrennt – hängt dasselbe Zendure-Konto noch an einem anderen Gerät (Pi, PC, Handy, Home Assistant)? Pro Konto ist nur eine Cloud-Verbindung gleichzeitig möglich.");
+          }
+        });
         cl.on("error", (e: unknown) => {
           const m = e instanceof Error ? e.message : String(e);
           this.cloudErr = m;

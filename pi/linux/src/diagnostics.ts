@@ -145,7 +145,7 @@ export function buildDiagnostics(regulator: Regulator | null, opts: { mode?: "is
     o.push(`- Betrieb: ${snap.dryRun ? "**dryRun (schreibt nicht)**" : "scharf"}, Takt ${snap.intervalMs} ms, Sollwert ${snap.setpoint} W, Zyklus #${snap.cycleId}`);
     o.push(`- Netz: ${snap.grid?.online ? "online" : "OFFLINE"}${snap.grid?.power != null ? `, ${Math.round(snap.grid.power)} W` : ""}`);
     const c = snap.cloud;
-    if (c) o.push(`- Cloud-MQTT: ${c.enabled ? (c.connected ? "verbunden" : "NICHT verbunden") : "aus"}${c.error ? `, Fehler: ${c.error}` : ""}${c.notInCloud?.length ? `, nicht in der Cloud: ${c.notInCloud.join(", ")}` : ""}`);
+    if (c) o.push(`- Cloud-MQTT: ${c.enabled ? (c.connected ? "verbunden" : "NICHT verbunden") : "aus"}${c.error ? `, Fehler: ${c.error}` : ""}${c.notInCloud?.length ? `, nicht in der Cloud: ${c.notInCloud.join(", ")}` : ""}${c.conflict ? ", VERBINDUNG WIRD STÄNDIG GETRENNT (Konto an anderer Stelle aktiv?)" : ""}`);
     o.push(`- Standort gesetzt: ${cfg?.location ? "ja" : "nein"}, Wetter: ${snap.weather ? snap.weather.label : "keins"}, Prognose: ${snap.forecast ? "ja" : "nein"}${snap.forecastError ? ` (Fehler: ${snap.forecastError})` : ""}`);
     o.push("", "#### Geraete");
     for (const d of snap.devices ?? []) {

@@ -329,3 +329,16 @@ test("Cloud: verbunden, aber lange keine Nachricht -> Verbindung wird neu aufgeb
   assert.equal(s.clients.length, 1);
   s.hub.stop();
 });
+
+test("Cloud: staendige Trennungen (zwei Programme mit demselben Konto) werden als Konflikt gemeldet", async () => {
+  const s = setup([dev({ id: "c", via: "cloud" })], { enabled: true, apptoken: "TOK" });
+  s.hub.start(); await sleep(30);
+  const c = s.clients[0];
+  assert.equal(s.hub.cloudStatus().conflict, false);
+  for (let i = 0; i < 2; i++) { c.up(); c.emit("close"); }
+  assert.equal(s.hub.cloudStatus().conflict, false, "2 Trennungen sind noch kein Konflikt");
+  c.up(); c.emit("close");
+  assert.equal(s.hub.cloudStatus().conflict, true, "3 Trennungen in kurzer Zeit = Konflikt");
+  assert.ok(s.logs.some((l) => /immer wieder getrennt/.test(l)), s.logs.join(" | "));
+  s.hub.stop();
+});

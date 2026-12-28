@@ -120,6 +120,7 @@ Jedes Release enthält zwei APKs:
 3. Meldet **Google Play Protect** „App nicht verifiziert/Unsicher“: **Mehr Details → Trotzdem installieren**.
 4. Updates: neue APK über die alte installieren (gleicher Schlüssel, Daten bleiben erhalten). Bei einem Dateinamen, den das Handy schon kennt, zeigt der Datei-Manager manchmal eine zwischengespeicherte alte Kopie: Datei umbenennen oder neu herunterladen. Die installierte Version steht in der ZEN-ONE-App unter Menü → Info.
 5. Nach der Installation der App „ZEN ONE“: Menü → **Akku-Optimierung ausschalten**, damit Android den Dienst im Hintergrund nicht beendet.
+6. **Zendure-Cloud nur an einer Stelle:** Pro Zendure-Konto ist nur eine Cloud-Verbindung gleichzeitig möglich. Läuft die Cloud zugleich auf dem Pi, am PC, in Home Assistant und in der App, werfen sich die Verbindungen gegenseitig hinaus und Geräte erscheinen offline. zen-one meldet das als „Verbindung wird immer wieder getrennt“.
 
 Das Menü beider Apps liegt hinter dem pulsierenden Punkt oben links im Dashboard (unsichtbarer Knopf). Details: [`android/README.md`](android/README.md), [`android-wrapper/README.md`](android-wrapper/README.md).
 

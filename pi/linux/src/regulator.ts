@@ -112,7 +112,7 @@ export interface Snapshot {
   forecastError: string | null;
   weather: WeatherData | null;
   /** Zendure-Cloud (MQTT): null = nicht konfiguriert */
-  cloud: { enabled: boolean; devices: number; connected: boolean; error: string; notInCloud?: string[] } | null;
+  cloud: { enabled: boolean; devices: number; connected: boolean; error: string; notInCloud?: string[]; conflict?: boolean } | null;
   sun: { sunrise: number; sunset: number; lat?: number; lon?: number } | null;
   schedule: { enabled: boolean; windowId: string | null; mode: ScheduleMode };
   regulation: {
@@ -179,7 +179,7 @@ export interface RegulatorExtras {
   /** Konfigurationsänderungen aus der Regelung heraus sichern (z. B. Monats-MinSoc am 1.) */
   saveConfig?: (cfg: AppConfig) => void;
   /** Status der Zendure-Cloud-Verbindung (aus dem MQTT-Hub) */
-  cloudStatus?: () => { enabled: boolean; devices: number; connected: boolean; error: string; notInCloud?: string[] };
+  cloudStatus?: () => { enabled: boolean; devices: number; connected: boolean; error: string; notInCloud?: string[]; conflict?: boolean };
 }
 
 /** PV eines Geräts: eigene MPPT-Leistung + Off-Grid-Einspeisung (negativer gridOffPower → positiv gezählt). */
