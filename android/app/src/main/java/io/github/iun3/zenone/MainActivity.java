@@ -20,6 +20,10 @@ import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.Menu;
+import android.view.WindowManager;
+import android.widget.PopupMenu;
+import android.widget.ImageButton;
+import android.view.Gravity;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
@@ -66,10 +70,15 @@ public class MainActivity extends Activity {
         status.setText("ZEN ONE startet …");
         root.addView(status, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
-        if (getActionBar() != null) {
-            getActionBar().setTitle("ZEN ONE");
-            getActionBar().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0E1116));
-        }
+        // Menue-Knopf (klein, halbtransparent, unten rechts), da es keine Leiste oben gibt
+        ImageButton mb = new ImageButton(this);
+        mb.setImageResource(android.R.drawable.ic_menu_more);
+        mb.setBackgroundColor(0x00000000);
+        mb.setAlpha(0.35f);
+        int sz = (int) (44 * getResources().getDisplayMetrics().density);
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(sz, sz, Gravity.BOTTOM | Gravity.END);
+        root.addView(mb, mlp);
+        mb.setOnClickListener(v -> showMenu(v));
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -123,6 +132,20 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
         startNodeService();
         waitForServer();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemBars();
+    }
+
+    /** Vollbild: Statusleiste und Navigationsleiste ausblenden (Wischen vom Rand zeigt sie kurz). */
+    @SuppressWarnings("deprecation")
+    private void hideSystemBars() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
     private void startNodeService() {
@@ -227,6 +250,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        hideSystemBars();
         startNodeService();   // falls Android den Dienst beendet hat
         if (!ready) waitForServer();
     }
@@ -238,22 +262,17 @@ public class MainActivity extends Activity {
     }
 
     // ---- Menue ---------------------------------------------------------------------------------
-    @Override
-    public boolean onCreateOptionsMenu(Menu m) {
+    private void showMenu(View anchor) {
+        PopupMenu pm = new PopupMenu(this, anchor);
+        Menu m = pm.getMenu();
         m.add(0, 1, 0, "Neu laden");
         m.add(0, 2, 1, "Verbindung / Status");
         m.add(0, 3, 2, "Akku-Optimierung ausschalten");
         m.add(0, 4, 3, "Dienst neu starten");
         m.add(0, 5, 4, "Autostart beim Hochfahren: " + (Prefs.autostart(this) ? "an" : "aus"));
         m.add(0, 6, 5, "Info");
-        return true;
-    }
-
-    @Override
-    public boolean onPrepareOptionsMenu(Menu m) {
-        MenuItem a = m.findItem(5);
-        if (a != null) a.setTitle("Autostart beim Hochfahren: " + (Prefs.autostart(this) ? "an" : "aus"));
-        return super.onPrepareOptionsMenu(m);
+        pm.setOnMenuItemClickListener(this::onOptionsItemSelected);
+        pm.show();
     }
 
     @Override
