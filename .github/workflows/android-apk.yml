@@ -53,7 +53,8 @@ jobs:
         id: ver
         run: |
           V=$(node -p "require('./pi/linux/package.json').version")
-          C=$(node -e "const [a,b,c]=process.argv[1].split('.').map(Number);console.log(a*10000+b*100+c)" "$V")
+          # versionCode = Release-Nummer * 1000 + Lauf-Nummer: jede Build-Version ist neuer als die vorige (Update ueber die alte APK)
+          C=$(node -e "const [a,b,c]=process.argv[1].split('.').map(Number);console.log((a*10000+b*100+c)*1000+(Number(process.argv[2])%1000))" "$V" "${{ github.run_number }}")
           echo "name=$V" >> "$GITHUB_OUTPUT"; echo "code=$C" >> "$GITHUB_OUTPUT"
 
       - uses: gradle/actions/setup-gradle@v4
