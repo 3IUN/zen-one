@@ -5,12 +5,16 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir, platform, release, arch } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { AppConfig } from "./core/types.ts";
 import type { Regulator } from "./regulator.ts";
 import { VERSION } from "./version.ts";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+// Projektwurzel (pi/linux) ohne import.meta (funktioniert auch gebuendelt als CJS/EXE).
+const ROOT = (() => {
+  const fromArgv = process.argv[1] ? join(dirname(process.argv[1]), "..") : "";
+  if (fromArgv && existsSync(join(fromArgv, "package.json"))) return fromArgv;
+  return process.cwd();
+})();
 export const GITHUB_REPO = "3IUN/zen-one";
 const STARTED_AT = Date.now();
 
