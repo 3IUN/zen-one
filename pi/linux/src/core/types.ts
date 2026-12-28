@@ -248,6 +248,8 @@ export interface AppConfig {
   forecast: ForecastConfig;
   location: LocationConfig | null;
   safety?: SafetyConfig;
+  /** Anbindungsart laut Assistent (Schritt 0): Vorgabe fuer neue Geraete und Hinweise; "" = noch nicht gewaehlt */
+  connection?: { mode: "" | "cloud" | "lan" | "tailscale" };
 }
 
 /** Abgeleitete Laufzeit-Parameter (nicht in der Config-Datei). */
