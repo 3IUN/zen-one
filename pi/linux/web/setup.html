@@ -440,7 +440,7 @@
   <!-- 10 Hilfe & Bug melden (nur Einstellungen) -->
   <section class="card fsec settings-only" id="sec-bug">
     <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V5a3 3 0 0 1 6 0v2"/><rect x="7" y="7" width="10" height="13" rx="5"/><path d="M12 11v6M4 9l3 2M20 9l-3 2M3 15h4M17 15h4M4 21l3-2M20 21l-3-2"/></svg></span> Hilfe &amp; Bug melden</h2>
-    <div class="msg" style="margin-bottom:8px">Erzeugt einen Bericht mit Version, Edition, Geräten, Regelung und Log-Ausschnitt. Passwörter, Tokens und Keys sind geschwärzt, Seriennummern gekürzt, der Standort wird nicht ausgegeben. Den Bericht kannst du direkt in ein GitHub-Issue einfügen. Bitte vor dem Posten kurz durchsehen.</div>
+    <div class="msg" style="margin-bottom:8px">Erzeugt einen Bericht mit Version, Edition, Geräten, Regelung und Log-Ausschnitt. Passwörter, Tokens und Keys sind geschwärzt, Seriennummern gekürzt, der Standort wird nicht ausgegeben. Er wird beim Klick auf einen der Knöpfe automatisch erstellt (Datei, Zwischenablage oder GitHub). Bitte vor dem Posten kurz durchsehen.</div>
     <div id="bugWarn" class="hidden"></div>
     <label>Was ist passiert? <span style="color:var(--bad)">*</span>
       <textarea id="bugWhat" rows="3" placeholder="z. B. Einspeisung trotz Entladung / Gerät bleibt offline / Update schlägt fehl"></textarea></label>
@@ -459,10 +459,9 @@
       </label>
     </div>
     <div class="row">
-      <button type="button" onclick="bugBuild()">Bericht erstellen</button>
-      <button type="button" class="sec" onclick="bugCopy()">Kopieren</button>
-      <button type="button" class="sec" onclick="bugDownload()">Als Datei speichern</button>
-      <button type="button" class="sec" onclick="bugGithub()">Auf GitHub melden</button>
+      <button type="button" onclick="bugGithub()">Auf GitHub melden</button>
+      <button type="button" class="sec" onclick="bugDownload()">Bericht als .txt speichern</button>
+      <button type="button" class="sec" onclick="bugCopy()">Bericht kopieren</button>
       <button type="button" class="sec" onclick="bugLogDownload()">Nur Log herunterladen</button>
     </div>
     <div class="msg" id="bugMsg"></div>
@@ -527,7 +526,7 @@ async function bugBuild(){
       + '### Nachstellen / Hintergrund\n' + ($('bugSteps').value.trim() || '-') + '\n\n'
       + diag;
     const out = $('bugOut'); out.value = txt; out.classList.remove('hidden');
-    msg.className = 'msg ok'; msg.textContent = 'Bericht erstellt. Bitte kurz durchsehen, bevor du ihn postest.';
+    msg.className = 'msg ok'; msg.textContent = 'Bericht erstellt (unten zur Kontrolle).';
     return txt;
   } catch (e) { msg.className = 'msg err'; msg.textContent = 'Fehler: ' + e.message; return null; }
 }
@@ -542,7 +541,7 @@ function bugCopyText(text){
   });
 }
 async function bugCopy(){
-  const t = $('bugOut').value || await bugBuild(); if (!t) return;
+  const t = await bugBuild(); if (!t) return;
   try { await bugCopyText(t); $('bugMsg').className = 'msg ok'; $('bugMsg').textContent = '✔ In die Zwischenablage kopiert.'; }
   catch (e) { $('bugMsg').className = 'msg err'; $('bugMsg').textContent = e.message; $('bugOut').select(); }
 }
@@ -553,9 +552,11 @@ function bugSave(name, text){
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 async function bugDownload(){
-  const t = $('bugOut').value || await bugBuild(); if (!t) return;
-  bugSave('zen-one-bugreport-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.md', t);
+  const t = await bugBuild(); if (!t) return;
+  bugSave(bugFileName(), t);
+  $('bugMsg').className = 'msg ok'; $('bugMsg').textContent = '✔ Bericht als Textdatei gespeichert (Downloads).';
 }
+function bugFileName(){ const d = new Date(), p = (n) => String(n).padStart(2, '0'); return 'zen-one-bugreport-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.txt'; }
 function bugLogDownload(){ window.location = '/api/diagnostics?section=log&download=1&' + bugLogParams(); }
 // GitHub-Bug-Formular mit vorausgefuellten Feldern oeffnen. URLs sind auf ca. 8 KB begrenzt:
 // Der Diagnose-Text wird dafuer gekuerzt (Kopf + letzte Logzeilen); der volle Bericht liegt in der Zwischenablage.
@@ -578,9 +579,13 @@ function bugShortDiag(diag, budget){
   }
 }
 async function bugGithub(){
-  const t = $('bugOut').value || await bugBuild(); if (!t) return;
+  // Tab sofort oeffnen (Popup-Blocker), URL folgt nach dem Erstellen des Berichts
+  const w = window.open('', '_blank');
+  const t = await bugBuild();
+  if (!t) { if (w) w.close(); return; }
   let copied = false;
   try { await bugCopyText(t); copied = true; } catch (e) {}
+  bugSave(bugFileName(), t);
   const repo = (BUGINFO && BUGINFO.repo) || '3IUN/zen-one';
   const what = $('bugWhat').value.trim();
   const enc = encodeURIComponent;
@@ -598,11 +603,10 @@ async function bugGithub(){
   const budget = 7400 - base.length - 12;
   const short = budget > 600 ? bugShortDiag(diag, budget) : '';
   const url = base + (short ? '&diagnose=' + enc(short) : '');
-  window.open(url, '_blank', 'noopener');
+  if (w) { try { w.opener = null; } catch (e) {} w.location.href = url; } else { window.open(url, '_blank', 'noopener'); }
   $('bugMsg').className = 'msg ok';
-  $('bugMsg').textContent = copied
-    ? '✔ GitHub ist geöffnet, die Felder sind vorausgefüllt (Diagnose gekürzt). Den vollen Bericht hast du in der Zwischenablage (Strg+V ins Feld „Diagnose“), dann „Submit“.'
-    : 'GitHub ist geöffnet, die Felder sind vorausgefüllt (Diagnose gekürzt). Den vollen Bericht bitte mit „Kopieren“ oder „Als Datei speichern“ ergänzen.';
+  $('bugMsg').textContent = 'GitHub ist geöffnet, die Felder sind vorausgefüllt. Der volle Bericht wurde als Textdatei gespeichert'
+    + (copied ? ' und kopiert' : '') + ': im Feld „Diagnose“ mit Strg+A, Strg+V ersetzen (oder die .txt-Datei in das Feld ziehen), dann „Submit“.';
 }
 bugInit();
 
