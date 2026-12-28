@@ -31,8 +31,8 @@ const STARS = [
 ];
 
 /** Zeichnet den Sternenhimmel für Standort + Zeit (statisch, einmalig pro Aufruf; Panorama Richtung Süden: Osten links, Westen rechts). */
-function drawStarfield(cStatic, cTwink, lat, lon, when) {
-  const dpr = Math.min(2, (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1);
+function drawStarfield(cStatic, cTwink, lat, lon, when, low) {
+  const dpr = low ? 1 : Math.min(2, (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1);
   const cw = cStatic.clientWidth, ch = cStatic.clientHeight;
   if (!cw || !ch) return false;
   const W = Math.round(cw * dpr), H = Math.round(ch * dpr);
@@ -60,14 +60,14 @@ function drawStarfield(cStatic, cTwink, lat, lon, when) {
     const g = ctxs[idx % 3 === 0 ? 1 : 0];
     g.globalAlpha = a;
     g.fillStyle = mag < 1.3 ? '#fff6e4' : (mag < 2.4 ? '#eef2ff' : '#dfe7ff');
-    if (mag < 1.6) { g.shadowColor = 'rgba(200,220,255,.9)'; g.shadowBlur = 5 * dpr; } else g.shadowBlur = 0;
+    if (mag < 1.6 && !low) { g.shadowColor = 'rgba(200,220,255,.9)'; g.shadowBlur = 5 * dpr; } else g.shadowBlur = 0;
     g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill();
   };
   for (let i = 0, n = 0; i < STARS.length; i += 3, n++) place(STARS[i], STARS[i + 1], STARS[i + 2], n);
   // schwache Hintergrundsterne (feste Zufallsverteilung auf der Himmelskugel)
   let seed = 20261227;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-  for (let n = 0; n < 650; n++) {
+  for (let n = 0; n < (low ? 170 : 650); n++) {
     const ra = rnd() * 24, dec = Math.asin(rnd() * 2 - 1) / rad, mag = 3.3 + rnd() * 1.6;
     place(ra, dec, mag, n + 1);
   }
@@ -207,6 +207,11 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .wx-demo.on{display:inline-block}
 .temp{margin-left:10px;font-size:.7em;color:rgb(var(--mut));font-weight:600;letter-spacing:.01em;font-variant-numeric:tabular-nums;cursor:pointer}
 .wrap.wx-off .sky{display:none}
+.wrap.wx-low .sky-stars canvas.tw{animation:none;opacity:1}
+.wrap.wx-low .sky-sun::after{display:none}
+.wrap.wx-low .sky-sun::before{inset:-30px}
+.wrap.wx-low .sky-fog.on{animation:none}
+.wrap.wx-low .sky-stars{transition:none}
 .temp:empty{display:none}
 .mix{display:flex;flex-direction:column;align-items:center;font-size:.7em;color:rgb(var(--mut));margin-top:44px;transform:translateY(56px)}
 .mix-row{display:flex;flex-wrap:wrap;justify-content:center}
@@ -355,6 +360,12 @@ class ZoFlow extends HTMLElement {
     this._anim = {};
     this._wxKey = null;
     this._cloudKey = null;
+    if (this._wxLevel === undefined) {
+      this._wxLevel = 2; // 0 = aus, 1 = low, 2 = voll
+      try { const sv = localStorage.getItem('zo_wx'); if (sv === '0' || sv === '1' || sv === '2') this._wxLevel = Number(sv); } catch (e) { /* egal */ }
+      try { const m = /[?&]wxlevel=([012])/i.exec(location.search); if (m) this._wxLevel = Number(m[1]); } catch (e) { /* egal */ }
+      this._wxOff = this._wxLevel === 0;
+    }
     if (this._raf) { cancelAnimationFrame(this._raf); this._raf = null; }
     const st = this._st;
     const devices = st.devices || [];
@@ -405,7 +416,7 @@ class ZoFlow extends HTMLElement {
         </div>
         <div class="content">
         <header>
-          <div class="title"><span class="live"></span><span class="clock"></span><span class="temp" title="Klick: Wetteranimation an/aus"></span><span class="brand" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden" onclick="toggleBelow()"><svg class="fireworks" viewBox="0 0 124 82" aria-hidden="true"><g transform="translate(25,27)"><g class="fw fw1"><g stroke="#f6c453" stroke-width="2.2" stroke-linecap="round"><path d="M7 0H19"/><path d="M-7 0H-19"/><path d="M0 7V19"/><path d="M0-7V-19"/><path d="M5 5L13.4 13.4"/><path d="M-5 5L-13.4 13.4"/><path d="M5-5L13.4-13.4"/><path d="M-5-5L-13.4-13.4"/></g><circle r="2.6" fill="#fff" opacity=".92"/><g fill="#f6c453"><circle cx="22.5" cy="0" r="1.7"/><circle cx="-22.5" cy="0" r="1.7"/><circle cx="0" cy="22.5" r="1.7"/><circle cx="0" cy="-22.5" r="1.7"/></g></g></g><g transform="translate(97,22)"><g class="fw fw2"><g stroke="#f472b6" stroke-width="2.2" stroke-linecap="round"><path d="M7 0H19"/><path d="M-7 0H-19"/><path d="M0 7V19"/><path d="M0-7V-19"/><path d="M5 5L13.4 13.4"/><path d="M-5 5L-13.4 13.4"/><path d="M5-5L13.4-13.4"/><path d="M-5-5L-13.4-13.4"/></g><circle r="2.6" fill="#fff" opacity=".92"/><g fill="#f472b6"><circle cx="22.5" cy="0" r="1.7"/><circle cx="-22.5" cy="0" r="1.7"/><circle cx="0" cy="22.5" r="1.7"/><circle cx="0" cy="-22.5" r="1.7"/></g></g></g><g transform="translate(19,63)"><g class="fw fw3"><g stroke="#67e8f9" stroke-width="2.2" stroke-linecap="round"><path d="M7 0H19"/><path d="M-7 0H-19"/><path d="M0 7V19"/><path d="M0-7V-19"/><path d="M5 5L13.4 13.4"/><path d="M-5 5L-13.4 13.4"/><path d="M5-5L13.4-13.4"/><path d="M-5-5L-13.4-13.4"/></g><circle r="2.6" fill="#fff" opacity=".92"/><g fill="#67e8f9"><circle cx="22.5" cy="0" r="1.7"/><circle cx="-22.5" cy="0" r="1.7"/><circle cx="0" cy="22.5" r="1.7"/><circle cx="0" cy="-22.5" r="1.7"/></g></g></g><g transform="translate(103,61)"><g class="fw fw4"><g stroke="#a3e635" stroke-width="2.2" stroke-linecap="round"><path d="M7 0H19"/><path d="M-7 0H-19"/><path d="M0 7V19"/><path d="M0-7V-19"/><path d="M5 5L13.4 13.4"/><path d="M-5 5L-13.4 13.4"/><path d="M5-5L13.4-13.4"/><path d="M-5-5L-13.4-13.4"/></g><circle r="2.6" fill="#fff" opacity=".92"/><g fill="#a3e635"><circle cx="22.5" cy="0" r="1.7"/><circle cx="-22.5" cy="0" r="1.7"/><circle cx="0" cy="22.5" r="1.7"/><circle cx="0" cy="-22.5" r="1.7"/></g></g></g></svg><span class="brand-z">Z<svg class="ears" viewBox="0 0 32 34" aria-hidden="true"><g transform="rotate(-14 10 20)"><ellipse cx="10" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="10" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g><g transform="rotate(12 22 20)"><ellipse cx="22" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="22" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g></svg><svg class="egg" viewBox="0 0 14 18" aria-hidden="true"><ellipse cx="7" cy="9.5" rx="6.2" ry="8" fill="#f7d6e0"/><path d="M2.2 8 Q4 6 6 8 T10 8 T12.6 7.6" stroke="#7ee787" stroke-width="1.6" fill="none"/><path d="M1.6 12 Q4 10 6.5 12 T11.8 12" stroke="#f6c453" stroke-width="1.6" fill="none"/></svg></span>EN <span class="brand-o">O<svg class="hat" viewBox="0 0 40 30" aria-hidden="true"><path d="M3 24 L13 7 Q20 1 29 5 Q36 9 34 21 Z" fill="#d63a3a"/><path d="M11 12 Q18 7 26 9" stroke="#f3f3f3" stroke-width="3" fill="none" opacity=".85"/><rect x="1" y="20" width="35" height="8" rx="4" fill="#f7f7f7"/><circle cx="31" cy="4" r="4" fill="#f7f7f7"/></svg></span>NE</span><span class="wx-demo"></span></div>
+          <div class="title"><span class="live"></span><span class="clock"></span><span class="temp" title="Klick: Wetter aus / low / voll"></span><span class="brand" title="Klick: Bereiche unter dem Energiefluss ein-/ausblenden" onclick="toggleBelow()"><svg class="fireworks" viewBox="0 0 124 82" aria-hidden="true"><g transform="translate(25,27)"><g class="fw fw1"><g stroke="#f6c453" stroke-width="2.2" stroke-linecap="round"><path d="M7 0H19"/><path d="M-7 0H-19"/><path d="M0 7V19"/><path d="M0-7V-19"/><path d="M5 5L13.4 13.4"/><path d="M-5 5L-13.4 13.4"/><path d="M5-5L13.4-13.4"/><path d="M-5-5L-13.4-13.4"/></g><circle r="2.6" fill="#fff" opacity=".92"/><g fill="#f6c453"><circle cx="22.5" cy="0" r="1.7"/><circle cx="-22.5" cy="0" r="1.7"/><circle cx="0" cy="22.5" r="1.7"/><circle cx="0" cy="-22.5" r="1.7"/></g></g></g><g transform="translate(97,22)"><g class="fw fw2"><g stroke="#f472b6" stroke-width="2.2" stroke-linecap="round"><path d="M7 0H19"/><path d="M-7 0H-19"/><path d="M0 7V19"/><path d="M0-7V-19"/><path d="M5 5L13.4 13.4"/><path d="M-5 5L-13.4 13.4"/><path d="M5-5L13.4-13.4"/><path d="M-5-5L-13.4-13.4"/></g><circle r="2.6" fill="#fff" opacity=".92"/><g fill="#f472b6"><circle cx="22.5" cy="0" r="1.7"/><circle cx="-22.5" cy="0" r="1.7"/><circle cx="0" cy="22.5" r="1.7"/><circle cx="0" cy="-22.5" r="1.7"/></g></g></g><g transform="translate(19,63)"><g class="fw fw3"><g stroke="#67e8f9" stroke-width="2.2" stroke-linecap="round"><path d="M7 0H19"/><path d="M-7 0H-19"/><path d="M0 7V19"/><path d="M0-7V-19"/><path d="M5 5L13.4 13.4"/><path d="M-5 5L-13.4 13.4"/><path d="M5-5L13.4-13.4"/><path d="M-5-5L-13.4-13.4"/></g><circle r="2.6" fill="#fff" opacity=".92"/><g fill="#67e8f9"><circle cx="22.5" cy="0" r="1.7"/><circle cx="-22.5" cy="0" r="1.7"/><circle cx="0" cy="22.5" r="1.7"/><circle cx="0" cy="-22.5" r="1.7"/></g></g></g><g transform="translate(103,61)"><g class="fw fw4"><g stroke="#a3e635" stroke-width="2.2" stroke-linecap="round"><path d="M7 0H19"/><path d="M-7 0H-19"/><path d="M0 7V19"/><path d="M0-7V-19"/><path d="M5 5L13.4 13.4"/><path d="M-5 5L-13.4 13.4"/><path d="M5-5L13.4-13.4"/><path d="M-5-5L-13.4-13.4"/></g><circle r="2.6" fill="#fff" opacity=".92"/><g fill="#a3e635"><circle cx="22.5" cy="0" r="1.7"/><circle cx="-22.5" cy="0" r="1.7"/><circle cx="0" cy="22.5" r="1.7"/><circle cx="0" cy="-22.5" r="1.7"/></g></g></g></svg><span class="brand-z">Z<svg class="ears" viewBox="0 0 32 34" aria-hidden="true"><g transform="rotate(-14 10 20)"><ellipse cx="10" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="10" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g><g transform="rotate(12 22 20)"><ellipse cx="22" cy="19" rx="4.8" ry="15" fill="#f2f2f2"/><ellipse cx="22" cy="21" rx="2.4" ry="10.5" fill="#f3a9c0"/></g></svg><svg class="egg" viewBox="0 0 14 18" aria-hidden="true"><ellipse cx="7" cy="9.5" rx="6.2" ry="8" fill="#f7d6e0"/><path d="M2.2 8 Q4 6 6 8 T10 8 T12.6 7.6" stroke="#7ee787" stroke-width="1.6" fill="none"/><path d="M1.6 12 Q4 10 6.5 12 T11.8 12" stroke="#f6c453" stroke-width="1.6" fill="none"/></svg></span>EN <span class="brand-o">O<svg class="hat" viewBox="0 0 40 30" aria-hidden="true"><path d="M3 24 L13 7 Q20 1 29 5 Q36 9 34 21 Z" fill="#d63a3a"/><path d="M11 12 Q18 7 26 9" stroke="#f3f3f3" stroke-width="3" fill="none" opacity=".85"/><rect x="1" y="20" width="35" height="8" rx="4" fill="#f7f7f7"/><circle cx="31" cy="4" r="4" fill="#f7f7f7"/></svg></span>NE</span><span class="wx-demo"></span></div>
           <slot name="appbar"></slot>
         </header>
         <div class="stage">
@@ -466,11 +477,12 @@ class ZoFlow extends HTMLElement {
       </dialog>`;
 
     this._built = true;
+    { const w0 = this._$('.wrap'); if (w0) { w0.classList.toggle('wx-low', this._wxLevel === 1); w0.classList.toggle('wx-off', this._wxLevel === 0); } }
 
     // Klicks: Kacheln/Hub → Detail-Fenster
     this._$$('.node').forEach((el) => el.addEventListener('click', () => this._openDetail(el.dataset.k)));
     const tempEl = this._$('.temp');
-    if (tempEl) tempEl.addEventListener('click', (e) => { e.stopPropagation(); this._setWxOff(!this._wxOff); });
+    if (tempEl) tempEl.addEventListener('click', (e) => { e.stopPropagation(); this._setWxLevel((this._wxLevel + 1) % 3, true); });
     this._$$('.full-line').forEach((el) => el.addEventListener('click', (e) => {
       e.stopPropagation();
       const i = Number(el.dataset.full);
@@ -829,9 +841,9 @@ class ZoFlow extends HTMLElement {
     const lon = sun && Number.isFinite(sun.lon) ? sun.lon : 13.4;
     const cs = box.querySelector('canvas.st'), ct = box.querySelector('canvas.tw');
     const bucket = Math.floor(Date.now() / 300000);
-    const key = [lat, lon, bucket, cs.clientWidth, cs.clientHeight].join('|');
+    const key = [lat, lon, bucket, cs.clientWidth, cs.clientHeight, this._wxLevel].join('|');
     if (this._starKey === key) return;
-    if (drawStarfield(cs, ct, lat, lon, Date.now())) this._starKey = key;
+    if (drawStarfield(cs, ct, lat, lon, Date.now(), this._wxLevel === 1)) this._starKey = key;
   }
 
   _updateSky() {
@@ -919,7 +931,7 @@ class ZoFlow extends HTMLElement {
   _applyWeather(wx) {
     // Demo-Schleife (?wxloop=1): alle 20 s der nächste Wetter-Effekt
     if (!this._wxLoop && typeof location !== 'undefined') {
-      try { this._wxLoop = /wxloop/i.test(location.href); } catch (e) { this._wxLoop = false; }
+      try { this._wxLoop = /wxloop/i.test(location.href); const dm = /wxloop=(\d+)/i.exec(location.href); this._wxLoopMs = dm ? Math.max(1, Number(dm[1])) * 1000 : 20000; } catch (e) { this._wxLoop = false; }
       this._wxIdx = 0;
     }
     if (this._wxLoop) {
@@ -932,7 +944,7 @@ class ZoFlow extends HTMLElement {
           this._wxKey = null;
           this._applyWeather(this._st && this._st.weather);
           this._updateSky();
-        }, 20000);
+        }, this._wxLoopMs || 20000);
       }
       const k = this._wxIdx % total;
       this._demoDay = k < LOOP.length;
@@ -943,14 +955,14 @@ class ZoFlow extends HTMLElement {
     if (lbl) {
       if (this._wxLoop) {
         const names = { clear: 'Klar', partly: 'Teilweise bewölkt', cloudy: 'Bewölkt', fog: 'Nebel', rain: 'Regen', snow: 'Schnee', storm: 'Gewitter' };
-        lbl.textContent = 'Demo: ' + (names[eff] || eff) + ' · ' + (this._demoDay ? 'Tag' : 'Nacht');
+        lbl.textContent = 'Demo: ' + (names[eff] || eff) + ' · ' + (this._demoDay ? 'Tag' : 'Nacht') + ' · ' + ['Aus', 'Low', 'Voll'][this._wxLevel];
         lbl.classList.add('on');
       } else {
         lbl.classList.remove('on');
       }
     }
     const cloud = wx ? Math.max(0, Math.min(100, Number(wx.cloudCover) || 0)) : 0;
-    const key = eff;
+    const key = eff + ':' + this._wxLevel;
     if (this._wxKey === key) return;
     this._wxKey = key;
     const cloudsEl = this._$('.sky-clouds');
@@ -961,8 +973,9 @@ class ZoFlow extends HTMLElement {
     // Wolken: leicht bewölkt = wenige, bedeckt/Regen = mehr
     // Bei Wechsel: alte Schicht 6 s ausblenden, neue Schicht darüber 6 s einblenden
     const showClouds = ['partly', 'cloudy', 'rain', 'snow', 'storm', 'fog'].includes(eff);
+    const low = this._wxLevel === 1;
     const n = eff === 'partly' ? 3 : 6;
-    const cloudKey = showClouds ? eff + ':' + n : 'none';
+    const cloudKey = showClouds ? eff + ':' + n + ':' + this._wxLevel : 'none';
     if (this._cloudKey !== cloudKey) {
       this._cloudKey = cloudKey;
       for (const old of [...cloudsEl.children]) {
@@ -996,7 +1009,8 @@ class ZoFlow extends HTMLElement {
         }
         const layer = document.createElement('div');
         layer.className = 'layer';
-        const use = eff === 'cloudy' ? shapes : shapes.slice(0, n);
+        let use = eff === 'cloudy' ? shapes : shapes.slice(0, n);
+        if (low) use = use.filter((_, i2) => i2 % 2 === 0);
         const cv = document.createElement('canvas');
         layer.appendChild(cv);
         this._cloudDraw(layer, cv, use.map((c) => ({ top: parseFloat(c.top) / 100, w: parseFloat(c.w) / 100, h: parseFloat(c.h) / 100, dur: parseFloat(c.dur), delay: parseFloat(c.delay), op: Math.min(0.95, Number(c.op) * dim) })));
@@ -1010,7 +1024,7 @@ class ZoFlow extends HTMLElement {
     const needCanvas = ['rain', 'snow', 'storm'].includes(eff);
     canvas.classList.toggle('on', needCanvas);
     this._wx = { effect: eff, cloud, parts: null, nextFlash: 0 };
-    if (needCanvas) {
+    if (needCanvas && this._wxLevel !== 0) {
       this._wxResize();
       this._wxRun();
     } else {
@@ -1031,11 +1045,12 @@ class ZoFlow extends HTMLElement {
     const frame = (now) => {
       if (!layer.isConnected) return;
       requestAnimationFrame(frame);
-      if (this._wxOff || document.hidden || now - last < 66) return;
+      if (this._wxOff || document.hidden || now - last < (this._wxLevel === 1 ? 140 : 66)) return;
       last = now;
       const cw = cv.clientWidth, ch = cv.clientHeight;
       if (!cw || !ch) return;
-      const bw = Math.max(1, Math.round(cw / 2)), bh = Math.max(1, Math.round(ch / 2));
+      const rs = this._wxLevel === 1 ? 3 : 2;
+      const bw = Math.max(1, Math.round(cw / rs)), bh = Math.max(1, Math.round(ch / rs));
       if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
       g.clearRect(0, 0, bw, bh);
       const sec = (now - t0) / 1000;
@@ -1069,6 +1084,27 @@ class ZoFlow extends HTMLElement {
     }
   }
 
+  /** Wetter-Stufe: 0 = aus, 1 = low (wenig Effekte, schonend für schwache GPUs), 2 = voll. */
+  _setWxLevel(level, save) {
+    this._wxLevel = level;
+    if (save) { try { localStorage.setItem('zo_wx', String(level)); } catch (e) { /* egal */ } }
+    const wrapEl = this._$('.wrap');
+    if (wrapEl) wrapEl.classList.toggle('wx-low', level === 1);
+    this._starKey = null;
+    this._wxKey = null;
+    this._setWxOff(level === 0);
+    if (level !== 0) { this._updateSky(); this._applyWeather(this._st && this._st.weather); }
+    if (save) {
+      const lbl = this._$('.wx-demo');
+      if (lbl && !this._wxLoop) {
+        lbl.textContent = 'Wetter: ' + ['aus', 'low', 'voll'][level];
+        lbl.classList.add('on');
+        clearTimeout(this._wxLblT);
+        this._wxLblT = setTimeout(() => lbl.classList.remove('on'), 2000);
+      }
+    }
+  }
+
   /** Wetteranimation (Hintergrund: Sonne/Mond, Wolken, Nebel, Regen/Schnee, Blitze) an/aus. */
   _setWxOff(off) {
     this._wxOff = !!off;
@@ -1088,6 +1124,8 @@ class ZoFlow extends HTMLElement {
     const loop = (ts) => {
       this._wxRaf = 0;
       if (!this._wx || !['rain', 'snow', 'storm'].includes(this._wx.effect)) return;
+      if (this._wxLevel === 1 && this._wxLast && ts - this._wxLast < 45) { this._wxRaf = requestAnimationFrame(loop); return; }
+      this._wxLast = ts;
       this._wxDraw(ts);
       this._wxRaf = requestAnimationFrame(loop);
     };
@@ -1110,8 +1148,9 @@ class ZoFlow extends HTMLElement {
 
     if (!state.parts) {
       state.parts = { drops: [], flakes: [] };
-      const nRain = eff === 'storm' ? 150 : 100;
-      const nSnow = 85;
+      const lowp = this._wxLevel === 1;
+      const nRain = Math.round((eff === 'storm' ? 150 : 100) * (lowp ? 0.4 : 1));
+      const nSnow = lowp ? 35 : 85;
       if (eff === 'rain' || eff === 'storm') {
         for (let i = 0; i < nRain; i++) {
           state.parts.drops.push({
