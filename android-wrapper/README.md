@@ -10,7 +10,7 @@ Schlanke App (ca. 1 MB), die das zen-one-Dashboard von deinem **Pi** im Vollbild
   LAN hat Vorrang. Geprüft wird bei jedem Netzwechsel und alle 15 Sekunden. Ein Aussetzer führt nicht sofort zum Wechsel.
   Dadurch braucht sie keine Standort-Berechtigung (kein SSID-Auslesen) und erkennt Fremdnetze mit gleichem Adressbereich.
 - Ist nichts erreichbar, zeigt sie den Grund (z. B. „Tailscale-VPN nicht aktiv“), mit Knöpfen für „Erneut versuchen“, „Tailscale öffnen“ und „Einstellungen“.
-- Das Menü (⋮ unten rechts): Neu laden, Verbindung/Status (Modus Automatisch, nur LAN oder nur Tailscale), Einstellungen (beide Adressen), Info.
+- Das Menü (unsichtbarer Knopf genau über dem pulsierenden Punkt oben links): Neu laden, Verbindung/Status (Modus Automatisch, nur LAN oder nur Tailscale), Einstellungen (beide Adressen), Info.
 
 Tailscale muss als App auf dem Handy laufen. Das Dashboard bleibt wie es ist: Änderungen am Pi sind sofort sichtbar.
 Build und Signierung: `.github/workflows/android-wrapper.yml` (APK `zen-one-wrapper.apk`, derselbe Schlüssel wie die andere App).

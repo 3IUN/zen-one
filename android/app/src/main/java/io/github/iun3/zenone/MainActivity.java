@@ -70,13 +70,15 @@ public class MainActivity extends Activity {
         status.setText("ZEN ONE startet …");
         root.addView(status, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
-        // Menue-Knopf (klein, halbtransparent, unten rechts), da es keine Leiste oben gibt
+        // Menue-Knopf: unsichtbar, genau ueber dem pulsierenden Punkt oben links im Dashboard (Mitte ca. 35 dp / 57,5 dp)
         ImageButton mb = new ImageButton(this);
-        mb.setImageResource(android.R.drawable.ic_menu_more);
         mb.setBackgroundColor(0x00000000);
-        mb.setAlpha(0.35f);
-        int sz = (int) (44 * getResources().getDisplayMetrics().density);
-        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(sz, sz, Gravity.BOTTOM | Gravity.END);
+        mb.setContentDescription("Menü");
+        float dp = getResources().getDisplayMetrics().density;
+        int sz = (int) (44 * dp);
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(sz, sz, Gravity.TOP | Gravity.START);
+        mlp.leftMargin = (int) ((35 - 22) * dp);
+        mlp.topMargin = (int) ((57.5f - 22) * dp);
         root.addView(mb, mlp);
         mb.setOnClickListener(v -> showMenu(v));
 
