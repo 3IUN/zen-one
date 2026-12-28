@@ -10,8 +10,8 @@ android {
         applicationId "io.github.iun3.zenone"
         minSdk 26
         targetSdk 34
-        versionCode (project.findProperty("zenVersionCode") ?: "1").toInteger()
-        versionName (project.findProperty("zenVersionName") ?: "0.0.0")
+        versionCode = Integer.parseInt((project.findProperty("zenVersionCode") ?: "1").toString())
+        versionName = (project.findProperty("zenVersionName") ?: "0.0.0").toString()
         externalNativeBuild {
             cmake { arguments "-DANDROID_STL=c++_shared" }
         }
