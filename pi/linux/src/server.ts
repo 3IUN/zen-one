@@ -8,6 +8,7 @@ import { sunTimes, timelineSegments } from "./core/schedule.ts";
 import type { AppConfig } from "./core/types.ts";
 import { cloudDeviceList } from "./io/cloud.ts";
 import { readDeviceReport } from "./io/device_http.ts";
+import { accountMeterEnabled } from "./io/zendure_account.ts";
 import { readGrid } from "./io/grid.ts";
 import { scanLanDevices } from "./io/lan_scan.ts";
 import type { Regulator } from "./regulator.ts";
@@ -99,6 +100,7 @@ function maskConfig(cfg: AppConfig): AppConfig {
   if (c.ui.password) c.ui.password = "***";
   if (c.broker.password) c.broker.password = "***";
   if (c.cloud?.apptoken) c.cloud.apptoken = "***";
+  if (c.grid.type === "zendure_account" && c.grid.password) c.grid.password = "***";
   if (c.notify.signal.apikey) c.notify.signal.apikey = "***";
   if (c.notify.whatsapp.apikey) c.notify.whatsapp.apikey = "***";
   if (c.forecast?.solcastKey) c.forecast.solcastKey = "***";
@@ -109,6 +111,7 @@ function restoreSecrets(incoming: AppConfig, previous: AppConfig): void {
   if (incoming.ui.password === "***") incoming.ui.password = previous.ui.password;
   if (incoming.broker.password === "***") incoming.broker.password = previous.broker.password;
   if (incoming.cloud && incoming.cloud.apptoken === "***") incoming.cloud.apptoken = previous.cloud?.apptoken ?? "";
+  if (incoming.grid.type === "zendure_account" && incoming.grid.password === "***") incoming.grid.password = previous.grid.type === "zendure_account" ? previous.grid.password : "";
   if (incoming.notify.signal.apikey === "***") incoming.notify.signal.apikey = previous.notify.signal.apikey;
   if (incoming.notify.whatsapp.apikey === "***") incoming.notify.whatsapp.apikey = previous.notify.whatsapp.apikey;
   if (incoming.forecast && incoming.forecast.solcastKey === "***") incoming.forecast.solcastKey = previous.forecast?.solcastKey ?? "";
@@ -383,7 +386,7 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
     if (pathname === "/api/config") {
       if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
       if (req.method === "GET") {
-        return sendJson(res, 200, { ok: true, config: maskConfig(regulator.cfg) });
+        return sendJson(res, 200, { ok: true, config: maskConfig(regulator.cfg), platform: { android: accountMeterEnabled() } });
       }
       if (req.method === "PUT" || req.method === "POST") {
         const body = await readJsonBody(req);
@@ -395,7 +398,7 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
         restoreSecrets(next, regulator.cfg);
         saveConfig(next);
         regulator.updateConfig(prepare(next));
-        return sendJson(res, 200, { ok: true, config: maskConfig(regulator.cfg) });
+        return sendJson(res, 200, { ok: true, config: maskConfig(regulator.cfg), platform: { android: accountMeterEnabled() } });
       }
       return sendJson(res, 405, { ok: false, error: "method not allowed" });
     }
@@ -480,6 +483,10 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       const body = await readJsonBody(req);
       try {
         const grid = normalizeConfig({ ...(regulator?.cfg ?? {}), grid: body?.grid ?? regulator?.cfg.grid }).grid;
+        if (grid.type === "zendure_account" && grid.password === "***") {
+          const prev = regulator?.cfg.grid;
+          grid.password = prev && prev.type === "zendure_account" ? prev.password : "";
+        }
         const power = await readGrid(grid, 4000);
         return sendJson(res, 200, { ok: true, power: Math.round(power * 10) / 10 });
       } catch (e) {

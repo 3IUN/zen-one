@@ -154,6 +154,9 @@ function normalizeGrid(raw: unknown): GridConfig {
       invert: g.invert === true,
     };
   }
+  if (g.type === "zendure_account") {
+    return { type: "zendure_account", account: String(g.account ?? "").trim(), password: String(g.password ?? ""), invert: g.invert === true };
+  }
   return { type: "shelly3em", ip: String(g.ip ?? ""), emId: num(g.emId, 0) };
 }
 

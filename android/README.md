@@ -25,3 +25,15 @@ Plattform-Schalter in zen-one (Umgebungsvariablen, ändern nichts an Pi/Windows/
 
 Verlauf/Statistik liegt in der App (sql.js, wird jede Minute in die Datei geschrieben).
 Updates: neue APK von GitHub (Releases) über die alte installieren; die Signatur bleibt gleich.
+
+## Zendure Smart Meter D0 über die Cloud (nur Android, experimentell)
+
+Nur in dieser App gibt es unter *Netzmessung* den Zählertyp „Zendure Smart Meter D0 über die Cloud (Konto, inoffiziell)“.
+Er liest den Zähler über das Zendure-Konto (E-Mail und Passwort), nur lesend: Login → Geräteliste → Zählerwert, dazu live per MQTT.
+Auf Pi, Windows und ESP ist der Typ nicht verfügbar (der Server lehnt ihn ohne `ZENDURE_ANDROID=1` ab).
+
+- **Inoffiziell:** Die Zendure-App-Schnittstelle ist nicht dokumentiert und kann sich jederzeit ändern.
+- **Zweitkonto empfohlen:** Beim Login mit dem Hauptkonto wird die Zendure-App auf dem Handy abgemeldet. Am besten ein zweites Zendure-Konto anlegen und die Anlage dafür freigeben.
+- **Lokal ist besser:** Im Heimnetz liefert der D0 den Wert lokal im 1-Sekunden-Takt; die Cloud-Variante ist für unterwegs gedacht.
+- Das Protokoll ist dem Projekt [Ebenhoeh80/zendure_cloud](https://github.com/Ebenhoeh80/zendure_cloud) (Apache License 2.0) nachempfunden; Code: `pi/linux/src/io/zendure_account.ts`.
+

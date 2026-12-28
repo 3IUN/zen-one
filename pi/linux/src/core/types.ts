@@ -35,7 +35,9 @@ export interface DeviceConfig {
 
 export type GridConfig =
   | { type: "shelly3em"; ip: string; emId: number }
-  | { type: "http_json"; url: string; field: string; invert: boolean };
+  | { type: "http_json"; url: string; field: string; invert: boolean }
+  /** nur Android-App: Zendure Smart Meter D0 ueber das Zendure-Konto (inoffiziell, nur lesend) */
+  | { type: "zendure_account"; account: string; password: string; invert: boolean };
 
 export interface Band {
   concentrateBelow: number;

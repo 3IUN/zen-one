@@ -183,6 +183,7 @@
       <select id="grid-type" onchange="gridTypeChanged()">
         <option value="shelly3em">Shelly Pro 3EM (RPC)</option>
         <option value="http_json">beliebiger Zähler (http_json)</option>
+        <option value="zendure_account" id="grid-opt-acct" hidden disabled>Zendure Smart Meter D0 über die Cloud (Konto, inoffiziell)</option>
       </select>
     </label>
     <div id="grid-shelly" class="grid2">
@@ -198,6 +199,12 @@
       <label>Feld (Punkt-Pfad) <input type="text" id="grid-field" value="total_power"></label>
       <label class="chk"><input type="checkbox" id="grid-invert"> Vorzeichen umkehren</label>
       <div class="sub" id="grid-preset-hint" style="grid-column:1 / -1"></div>
+    </div>
+    <div id="grid-acct" class="grid2 hidden">
+      <label>Zendure-Konto (E-Mail) <input type="text" id="grid-acct-user" autocomplete="off" placeholder="zweitkonto@beispiel.de"></label>
+      <label>Passwort <input type="password" id="grid-acct-pass" autocomplete="off"></label>
+      <label class="chk"><input type="checkbox" id="grid-acct-invert"> Vorzeichen umkehren</label>
+      <div class="sub" style="grid-column:1 / -1">Experimentell und <b>inoffiziell</b>: Das Protokoll der Zendure-App ist nicht dokumentiert und kann sich jederzeit ändern. Nur lesend. Empfohlen: ein <b>zweites Zendure-Konto</b>, dem du die Anlage freigibst. Meldest du dich mit dem Hauptkonto an, wird die Zendure-App auf deinem Handy abgemeldet. Zugangsdaten bleiben in dieser App auf dem Gerät. Positiv = Bezug aus dem Netz, falls der Wert nach dem Test anders herum ist, „Vorzeichen umkehren“ setzen. Lokal im Heimnetz ist der D0 genauer und schneller (1 s).</div>
     </div>
     <div class="row"><button class="sec" onclick="testGrid()">Testen</button><span class="msg" id="gridTest"></span></div>
   </section>
@@ -709,8 +716,14 @@ async function api(path, opts){
   return j;
 }
 
+let PLATFORM = {};
 async function load(){
-  CFG = (await api('/api/config')).config;
+  const r = await api('/api/config');
+  CFG = r.config;
+  PLATFORM = r.platform || {};
+  // Konto-Zähler (D0 über die Cloud) gibt es nur in der Android-App
+  const o = $('grid-opt-acct');
+  if (o){ const on = !!PLATFORM.android || CFG.grid.type === 'zendure_account'; o.hidden = !on; o.disabled = !on; }
   renderAll();
 }
 
@@ -776,6 +789,9 @@ function renderAll(){
   $('grid-url').value = CFG.grid.url || '';
   $('grid-field').value = CFG.grid.field || 'total_power';
   $('grid-invert').checked = !!CFG.grid.invert;
+  $('grid-acct-user').value = CFG.grid.type === 'zendure_account' ? (CFG.grid.account || '') : '';
+  $('grid-acct-pass').value = CFG.grid.type === 'zendure_account' ? (CFG.grid.password || '') : '';
+  $('grid-acct-invert').checked = CFG.grid.type === 'zendure_account' && !!CFG.grid.invert;
   fillGridPresetSelect();
   $('grid-json-host').value = CFG.grid.type === 'http_json' ? gridHostFromUrl(CFG.grid.url) : '';
   $('grid-preset').value = CFG.grid.type === 'http_json' ? detectGridPreset(CFG.grid.url, CFG.grid.field) : 'custom';
@@ -875,6 +891,7 @@ function gridTypeChanged(){
   const t = $('grid-type').value;
   $('grid-shelly').classList.toggle('hidden', t !== 'shelly3em');
   $('grid-json').classList.toggle('hidden', t !== 'http_json');
+  $('grid-acct').classList.toggle('hidden', t !== 'zendure_account');
 }
 
 function renderDevices(){
@@ -945,7 +962,7 @@ function connChosen(quiet){
   if (quiet !== true) connTouched = true;
   const cm = document.querySelector('input[name="connmode"]:checked');
   const h = $('connHint');
-  if (h && cm) h.textContent = CONN_HINTS[cm.value] || '';
+  if (h && cm) h.textContent = (CONN_HINTS[cm.value] || '') + (cm.value === 'cloud' && PLATFORM && PLATFORM.android ? ' In dieser App kannst du den Zendure Smart Meter D0 auch über dein Zendure-Konto lesen (Netzmessung → „Zendure Smart Meter D0 über die Cloud“, experimentell).' : '');
   if ($('connCloud')) $('connCloud').classList.toggle('hidden', !(cm && cm.value === 'cloud'));
 }
 /** Token aus Schritt 0 in die eigentlichen Cloud-Felder uebernehmen (Cloud einschalten, wenn ein Token da ist). */
@@ -1002,7 +1019,7 @@ function renderSummary(){
   if (!CFG) return;
   const c = collectForm();
   const lines = [];
-  lines.push('Netzmessung: ' + (c.grid.type === 'shelly3em' ? `Shelly 3EM @ ${c.grid.ip} (EM ${c.grid.emId})` : `http_json ${c.grid.url} [${c.grid.field}]`));
+  lines.push('Netzmessung: ' + (c.grid.type === 'shelly3em' ? `Shelly 3EM @ ${c.grid.ip} (EM ${c.grid.emId})` : c.grid.type === 'zendure_account' ? 'Zendure Smart Meter D0 über das Zendure-Konto (Cloud)' : `http_json ${c.grid.url} [${c.grid.field}]`));
   lines.push('Geräte: ' + c.devices.length);
   for (const d of c.devices) lines.push(`  · ${d.label} — ${d.transport === 'mqtt' ? `MQTT ${d.prodkey || '?'}/${d.deviceId || '?'}` : d.ip} · SOC ${d.minSoc}–${d.maxSoc}% · max ${d.maxOutput}/${d.maxInputPower} W · entladen ${d.dischargeAllowed ? 'ja' : 'nein'} · laden ${d.reverse ? 'ja' : 'nein'}`);
   lines.push('MQTT-Broker: ' + (c.broker.host ? `${c.broker.host}:${c.broker.port}` : (c.localBroker && c.localBroker.enabled !== false ? `eigener lokaler Broker (Port ${c.localBroker.port || 1883})` : '(nicht gesetzt)')));
@@ -1020,7 +1037,9 @@ function collectForm(){
   const gt = $('grid-type').value;
   c.grid = gt === 'http_json'
     ? { type: 'http_json', url: $('grid-url').value.trim(), field: $('grid-field').value.trim() || 'total_power', invert: $('grid-invert').checked }
-    : { type: 'shelly3em', ip: $('grid-ip').value.trim(), emId: num($('grid-emid').value, 0) };
+    : gt === 'zendure_account'
+      ? { type: 'zendure_account', account: $('grid-acct-user').value.trim(), password: $('grid-acct-pass').value, invert: $('grid-acct-invert').checked }
+      : { type: 'shelly3em', ip: $('grid-ip').value.trim(), emId: num($('grid-emid').value, 0) };
 
   const prevDevById = new Map((CFG.devices || []).map((d) => [d.id, d]));
   c.devices = [...document.querySelectorAll('#devList .dev')].map((row, i) => {

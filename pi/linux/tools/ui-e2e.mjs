@@ -441,6 +441,21 @@ async function mainSetup() {
     await ev(`document.getElementById('conn-token').value='';connTokenSync();document.getElementById('cloud-enabled').checked=false;CFG.connection={mode:''};connTouched=false;renderAll();MODE='settings';applyMode()`);
   });
 
+  await step("Zendure-Konto-Zaehler (nur Android): Option nur mit Plattform-Flag sichtbar; Passwort wird maskiert und beim Speichern behalten", async () => {
+    const hidden = await ev(`document.getElementById('grid-opt-acct').hidden`);
+    if (!hidden) throw new Error("Option ohne Android-Flag sichtbar");
+    const orig = await cfgApi();
+    const put = (g) => ev(`fetch('/api/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:Object.assign(${JSON.stringify(orig)},{grid:${JSON.stringify(g)}})})}).then(r=>r.json()).then(j=>JSON.stringify(j.config.grid))`);
+    const r1 = JSON.parse(await put({ type: "zendure_account", account: "x@y.de", password: "geheim123", invert: false }));
+    if (r1.type !== "zendure_account" || r1.password !== "***" || r1.account !== "x@y.de") throw new Error("Maskierung/Normalisierung: " + JSON.stringify(r1));
+    const r2 = JSON.parse(await put({ type: "zendure_account", account: "x@y.de", password: "***", invert: true }));
+    if (r2.password !== "***" || r2.invert !== true) throw new Error("Passwort nicht behalten: " + JSON.stringify(r2));
+    const t = await ev(`fetch('/api/test/grid',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({grid:{type:'zendure_account',account:'x@y.de',password:'***',invert:false}})}).then(r=>r.json())`);
+    if (t.ok || !/nur in der Android-App/.test(t.error || "")) throw new Error("Test ausserhalb Android muss ablehnen: " + JSON.stringify(t));
+    await put(orig.grid);
+    await ev(`load()`);
+  });
+
   await step("Keine JavaScript-Fehler im Konfigurator", async () => { if (pageErrors.length) throw new Error(pageErrors.slice(0, 3).join(" | ")); });
 }
 

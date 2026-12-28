@@ -136,6 +136,7 @@ public class NodeService extends Service {
             Os.setenv("ZENDURE_DATA_DIR", data.getAbsolutePath(), true);
             Os.setenv("ZENDURE_NO_BROWSER", "1", true);
             Os.setenv("ZENDURE_NO_UPDATE", "1", true);
+            Os.setenv("ZENDURE_ANDROID", "1", true);   // schaltet den Zendure-Konto-Zaehler (D0 ueber die Cloud) frei
             Os.setenv("TZ", TimeZone.getDefault().getID(), true);
             Os.setenv("TMPDIR", getCacheDir().getAbsolutePath(), true);
             Os.setenv("HOME", getFilesDir().getAbsolutePath(), true);
