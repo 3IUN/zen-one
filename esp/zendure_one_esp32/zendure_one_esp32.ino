@@ -233,6 +233,7 @@ struct RegDev {
   int minSoc = 10, maxSoc = 100, maxOutput = 2400, maxInputPower = 2400;
   int inputLimit = 0, gridOffMode = 0;
   bool dischargeAllowed = true, reverse = true;
+  bool participates = true;   // false = "Nur Anzeige": nicht regeln, Leistung nicht in die Ist-Summe
 };
 static RegDev g_rd[MAX_RDEV];
 static RegDev g_eff[MAX_RDEV];
@@ -411,6 +412,7 @@ static void loadRegConfig() {
     if (rd.inputLimit > rd.maxInputPower) rd.inputLimit = rd.maxInputPower;
     rd.dischargeAllowed = d["dischargeAllowed"] | true;
     rd.reverse = d["reverse"] | true;
+    rd.participates = d["participates"] | true;
     rd.gridOffMode = cfgInt(d["gridOffMode"], 0);
     rd.transport = d["transport"] | "http";
     rd.prodkey = d["prodkey"] | "";
@@ -936,6 +938,7 @@ static void buildSnapshot() {
     o["maxInputPower"] = d["maxInputPower"] | 2400;
     o["dischargeAllowed"] = d["dischargeAllowed"] | true;
     o["reverse"] = d["reverse"] | true;
+    o["participates"] = d["participates"] | true;
     o["inputLimit"] = d["inputLimit"] | 0;
     o["manualActive"] = false;
     o["coldKick"] = false;
@@ -1266,6 +1269,10 @@ static void h_config() {
     if (String(cfgIn["ui"]["password"] | "") == "***") cfgIn["ui"]["password"] = g_cfg["ui"]["password"] | "";
     if (String(cfgIn["broker"]["password"] | "") == "***") cfgIn["broker"]["password"] = g_cfg["broker"]["password"] | "";
     if (String(cfgIn["update"]["token"] | "") == "***") cfgIn["update"]["token"] = g_cfg["update"]["token"] | "";
+    if (String(cfgIn["notify"]["signal"]["apikey"] | "") == "***") cfgIn["notify"]["signal"]["apikey"] = g_cfg["notify"]["signal"]["apikey"] | "";
+    if (String(cfgIn["notify"]["whatsapp"]["apikey"] | "") == "***") cfgIn["notify"]["whatsapp"]["apikey"] = g_cfg["notify"]["whatsapp"]["apikey"] | "";
+    if (String(cfgIn["forecast"]["solcastKey"] | "") == "***") cfgIn["forecast"]["solcastKey"] = g_cfg["forecast"]["solcastKey"] | "";
+    if (String(cfgIn["cloud"]["apptoken"] | "") == "***") cfgIn["cloud"]["apptoken"] = g_cfg["cloud"]["apptoken"] | "";
     // WLAN-Zugang nicht verlieren, wenn die Oberflaeche (noch) keine wifi-Sektion mitsendet
     if (cfgIn["wifi"].is<JsonObject>()) {
       if (String(cfgIn["wifi"]["pass"] | "") == "***") cfgIn["wifi"]["pass"] = g_cfg["wifi"]["pass"] | "";
@@ -1505,6 +1512,26 @@ static void h_dryrun() {
   String out;
   serializeJson(d, out);
   sendJson(200, out);
+}
+
+// Netz-Sollwert (Schieberegler im Netz-Popup): wie /api/regulation/setpoint der Node-Edition
+static void h_setpoint() {
+  addCors();
+  if (g_server->method() == HTTP_OPTIONS) { g_server->send(204); return; }
+  if (g_server->method() != HTTP_POST && g_server->method() != HTTP_PUT) { sendJson(405, "{\"ok\":false,\"error\":\"method not allowed\"}"); return; }
+  JsonDocument in;
+  if (deserializeJson(in, g_server->arg("plain")) || !in["setpoint"].is<JsonVariant>() || !(in["setpoint"].is<int>() || in["setpoint"].is<float>() || in["setpoint"].is<double>())) {
+    sendJson(400, "{\"ok\":false,\"error\":\"setpoint (Zahl) erwartet\"}");
+    return;
+  }
+  int v = (int)lroundf(in["setpoint"].as<float>());
+  if (v < -1000) v = -1000;
+  if (v > 1000) v = 1000;
+  g_cfg["regulation"]["setpoint"] = v;
+  g_setpoint = v;   // sofort wirksam (loadRegConfig liest ihn beim naechsten Laden ohnehin aus der Config)
+  File f = LittleFS.open("/config.json", "w");
+  if (f) { serializeJsonPretty(g_cfg, f); f.close(); }
+  sendJson(200, String("{\"ok\":true,\"setpoint\":") + String(v) + "}");
 }
 
 static void h_app_restart() {
@@ -1791,7 +1818,7 @@ static void computeDischargeWeights(int weight[], bool active[], const bool bypa
       if (st.socLimit == 2 || st.soc <= c.minSoc) st.dischargeLocked = true;
       else if (st.soc >= c.minSoc + dischargeResetMarginFor(i)) st.dischargeLocked = false;
     }
-    if (!st.available || st.soc < 0 || !c.dischargeAllowed || st.socLimit == 2 || st.dischargeLocked ||
+    if (!st.available || st.soc < 0 || !c.participates || !c.dischargeAllowed || st.socLimit == 2 || st.dischargeLocked ||
         st.socStatus == 1 || (bypass && bypass[i])) {
       weight[i] = 0;
       active[i] = false;
@@ -1809,7 +1836,7 @@ static void evaluateChargeCapacity(int weight[], bool active[]) {
     DevLive& st = g_live[i];
     RegDev& c = g_eff[i];
     if (st.socLimit == 1 || st.socStatus == 1) { weight[i] = 0; active[i] = false; continue; }
-    if (!st.available || st.soc < 0 || !c.reverse) { weight[i] = 0; active[i] = false; continue; }
+    if (!st.available || st.soc < 0 || !c.participates || !c.reverse) { weight[i] = 0; active[i] = false; continue; }
     int s = c.maxSoc - st.soc;
     if (s < 0) s = 0;
     weight[i] = s;
@@ -1956,6 +1983,7 @@ static void applyBypassExcessCorrection(int h[]) {
   int excess = 0;
   for (int i = 0; i < nDev(); i++) {
     DevLive& st = g_live[i];
+    if (!g_eff[i].participates) continue;
     if (st.available && st.socLimit == 1) {
       int n = (int)lroundf(st.zenPower) - h[i];
       if (n > 0) excess += n;
@@ -2005,6 +2033,7 @@ static void applyOutputs(const int targets[]) {
     RegDev& c = g_eff[i];
     DevLive& st = g_live[i];
     st.target = targets[i];
+    if (!c.participates) continue;   // "Nur Anzeige": keine Plan-/Schreiblogik fuer dieses Geraet
     if (!c.dischargeAllowed && !c.reverse && c.inputLimit > 0) {
       logLine(String("  ") + c.label + ": manuelles Laden aktiv (" + String(c.inputLimit) + " W) - Regelung pausiert");
       continue;
@@ -2095,7 +2124,8 @@ static void calculate() {
     if (!st.available) continue;
     bool dup = false;
     for (int j = 0; j < i; j++) if (g_eff[j].ip == c.ip && g_live[j].available) dup = true;
-    if (!dup) {
+    // "Nur Anzeige": wird nicht geregelt, ihre Leistung gehoert nicht in die Ist-Summe (sonst wird z. B. ein Insel-Hub doppelt gezaehlt)
+    if (!dup && c.participates) {
       sumZen += (int)lroundf(st.zenPower);
       if (c.reverse && st.socLimit != 1) sumRev += (int)lroundf(st.zenPower);
       if (st.socLimit != 1 && st.zenPower > g_dischargeStopPower) anyDischargingNow = true;
@@ -2133,7 +2163,7 @@ static void calculate() {
   int d = (int)lroundf(g_smCh);
 
   bool anyReverse = false;
-  for (int i = 0; i < nDev(); i++) if (g_eff[i].reverse) anyReverse = true;
+  for (int i = 0; i < nDev(); i++) if (g_eff[i].reverse && g_eff[i].participates) anyReverse = true;
 
   int g[MAX_RDEV], h[MAX_RDEV], C[MAX_RDEV];
   bool bypass[MAX_RDEV];
@@ -2653,6 +2683,47 @@ static String wxLabel(int c) {
   return "Bewölkt";
 }
 
+// GET mit Statuscode, optionalem Bearer-Token und Fehlertext (Antwortkoerper bei Nicht-200, gekuerzt)
+static int httpsGetEx(const String& url, String& out, uint16_t timeoutMs, const char* bearer, String* errText) {
+  HTTPClient http;
+  WiFiClientSecure sc;
+  sc.setInsecure();
+  if (!http.begin(sc, url)) return -1;
+  http.setTimeout(timeoutMs);
+  http.addHeader("Accept", "application/json");
+  if (bearer && bearer[0]) http.addHeader("Authorization", String("Bearer ") + bearer);
+  int code = http.GET();
+  if (code == 200) {
+    out = http.getString();
+  } else if (code > 0 && errText) {
+    String b = http.getString();
+    JsonDocument d;
+    String m;
+    if (!deserializeJson(d, b)) {
+      m = d["message"]["text"] | (d["result"].is<const char*>() ? (const char*)d["result"] : (d["response_status"]["message"] | ""));
+    }
+    if (!m.length()) m = b;
+    m.replace("\r", " "); m.replace("\n", " "); m.trim();
+    if (m.length() > 140) m = m.substring(0, 137) + "...";
+    *errText = m;
+  }
+  http.end();
+  return code;
+}
+
+// ISO-8601-UTC ("2026-12-28T10:30:00.0000000Z") -> time_t
+static time_t isoUtcToTime(const char* s) {
+  int y, mo, d, h, mi, sec = 0;
+  if (sscanf(s, "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &sec) < 5) return 0;
+  y -= mo <= 2;
+  long era = (y >= 0 ? y : y - 399) / 400;
+  unsigned yoe = (unsigned)(y - era * 400);
+  unsigned doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  long days = era * 146097L + (long)doe - 719468L;
+  return (time_t)(days * 86400L + h * 3600L + mi * 60L + sec);
+}
+
 static bool httpsGetBody(const String& url, String& out, uint16_t timeoutMs = 6000) {
   HTTPClient http;
   WiFiClientSecure sc;
@@ -2702,11 +2773,48 @@ static void fetchForecastIfDue(time_t now) {
   int intervalMin = fc ? cfgInt(fc["intervalMin"], 60) : 60;
   if (intervalMin < 15) intervalMin = 15;
   if (g_fcAt && (now - (time_t)g_fcAt) < (long)intervalMin * 60L) return;
-  if (src != "forecastsolar") {
-    g_fcErr = "Solcast auf dem ESP nicht verfügbar";
+  if (src == "solcast") {
+    String key = fc["solcastKey"] | "";
+    String site = fc["solcastSite"] | "";
     g_fcAt = (uint32_t)now;
+    if (!key.length()) { g_fcErr = "Solcast API-Key fehlt"; return; }
+    if (!site.length()) { g_fcErr = "Solcast Site-ID fehlt"; return; }
+    String body, et;
+    String url = "https://api.solcast.com.au/rooftop_sites/" + site + "/forecasts?format=json&hours=72";
+    int code = httpsGetEx(url, body, 12000, key.c_str(), &et);
+    if (code != 200) {
+      g_fcErr = code < 0 ? String("Solcast nicht erreichbar") : String("Solcast HTTP ") + String(code) + (et.length() ? ": " + et : "");
+      return;
+    }
+    JsonDocument filter;
+    filter["forecasts"][0]["period_end"] = true;
+    filter["forecasts"][0]["pv_estimate"] = true;
+    JsonDocument d;
+    if (deserializeJson(d, body, DeserializationOption::Filter(filter))) { g_fcErr = "Solcast-Antwort unlesbar"; return; }
+    body = "";
+    String today = dateKey(now), tmw = dateKey(now + 86400);
+    float tk = 0, tmk = 0;
+    bool seenT = false, seenTm = false;
+    long bestDist = 1L << 30;
+    int nowW = -1;
+    for (JsonObject f : d["forecasts"].as<JsonArray>()) {
+      const char* pes = f["period_end"] | "";
+      time_t pe = isoUtcToTime(pes);
+      if (!pe || !f["pv_estimate"].is<float>()) continue;
+      float kw = f["pv_estimate"].as<float>();
+      String dk = dateKey(pe);
+      if (dk == today) { tk += kw * 0.5f; seenT = true; }
+      else if (dk == tmw) { tmk += kw * 0.5f; seenTm = true; }
+      long dist = labs((long)(pe - now));
+      if (dist < bestDist && dist <= 45 * 60) { bestDist = dist; nowW = (int)lroundf(kw * 1000.0f); }
+    }
+    if (seenT) g_fcToday = tk;
+    if (seenTm) g_fcTom = tmk;
+    g_fcNow = nowW;
+    g_fcErr = "";
     return;
   }
+  if (src != "forecastsolar") return;
   JsonObject loc = g_cfg["location"].as<JsonObject>();
   if (!loc) return;
   float lat = loc["lat"] | NAN, lon = loc["lon"] | NAN;
@@ -2719,9 +2827,10 @@ static void fetchForecastIfDue(time_t now) {
   }
   g_fcAt = (uint32_t)now;
   String url = "https://api.forecast.solar/estimate/" + String(lat, 4) + "/" + String(lon, 4) + "/" + String(tilt) + "/" + String(az) + "/" + String(kwp, 2);
-  String body;
-  if (!httpsGetBody(url, body, 8000)) {
-    g_fcErr = "Forecast.Solar nicht erreichbar";
+  String body, et;
+  int code = httpsGetEx(url, body, 8000, nullptr, &et);
+  if (code != 200) {
+    g_fcErr = code < 0 ? String("Forecast.Solar nicht erreichbar") : String("Forecast.Solar HTTP ") + String(code) + (et.length() ? ": " + et : "");
     return;
   }
   JsonDocument d;
@@ -2745,7 +2854,21 @@ static void fetchForecastIfDue(time_t now) {
   }
   if (t >= 0) g_fcToday = t;
   if (tom >= 0) g_fcTom = tom;
-  g_fcNow = -1;
+  // "jetzt": juengster Wert der Leistungskurve (Ortszeit) bis jetzt+60 s, wie in der Pi-Version
+  float nowW = -1;
+  time_t bestT = 0;
+  JsonObject watts = res["watts"].as<JsonObject>();
+  if (watts) {
+    for (JsonPair kv : watts) {
+      int y, mo, dd, hh, mi, ss = 0;
+      if (sscanf(kv.key().c_str(), "%d-%d-%d %d:%d:%d", &y, &mo, &dd, &hh, &mi, &ss) < 5) continue;
+      struct tm tmv = {};
+      tmv.tm_year = y - 1900; tmv.tm_mon = mo - 1; tmv.tm_mday = dd; tmv.tm_hour = hh; tmv.tm_min = mi; tmv.tm_sec = ss; tmv.tm_isdst = -1;
+      time_t tt = mktime(&tmv);
+      if (tt <= now + 60 && tt > bestT && (kv.value().is<float>() || kv.value().is<int>())) { bestT = tt; nowW = kv.value().as<float>(); }
+    }
+  }
+  g_fcNow = nowW >= 0 ? roundf(nowW) : -1;
   g_fcErr = "";
 }
 
@@ -3832,6 +3955,7 @@ void setup() {
   g_server->on("/api/test/grid", h_testgrid);
   g_server->on("/api/test/device", h_testdevice);
   g_server->on("/api/actions/dryrun", h_dryrun);
+  g_server->on("/api/regulation/setpoint", h_setpoint);
   g_server->on("/api/app/restart", h_app_restart);
   g_server->on("/api/app/update", h_app_update);
   g_server->on("/api/cloud/devices", h_cloud);

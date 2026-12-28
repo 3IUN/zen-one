@@ -149,7 +149,7 @@ arduino-cli upload --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM
 
 ## Hinweise
 
-- **Solcast** ist auf dem ESP nicht verfügbar (Prognose per Forecast.Solar, Rest siehe Node-Edition).
+- **PV-Prognose**: Forecast.Solar und **Solcast** (Hobby-API, 72 h) wie in der Node-Edition; Fehler werden im Klartext angezeigt (z. B. „Forecast.Solar HTTP 422: … kWp == 0“). Der Netz-Sollwert-Schieberegler (`/api/regulation/setpoint`) und „Nur Anzeige“ (`participates:false`: nicht regeln, Leistung nicht in der Ist-Summe) funktionieren wie in der Node-Edition.
 - Lokale `secrets.h` (nicht im Repo) oder `-DZO_WIFI_SSID`/`-DZO_WIFI_PASS` wirken nur als
   Fallback für WLAN und werden beim Start einmalig in die Config übernommen.
 - Das Repo ist öffentlich — keine Zugangsdaten, IPs oder Koordinaten ins Image oder in Doku schreiben.
