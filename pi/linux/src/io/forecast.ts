@@ -96,6 +96,20 @@ export function parseSolcast(j: any, now: Date = new Date()): Pick<ForecastData,
   };
 }
 
+/** Fehlertext aus einer HTTP-Fehlerantwort (z. B. Forecast.Solar 422: "kWp == 0", "No PVGIS database ...") kurz zusammenfassen. */
+export async function httpErrorDetail(res: Response): Promise<string> {
+  let text = "";
+  try { text = (await res.text()).trim(); } catch { /* egal */ }
+  if (!text) return "";
+  try {
+    const j = JSON.parse(text);
+    const m = j?.message?.text ?? j?.result?.message ?? j?.response_status?.message ?? (typeof j?.result === "string" ? j.result : "") ?? "";
+    if (typeof m === "string" && m) text = m;
+  } catch { /* kein JSON: Rohtext */ }
+  text = text.replace(/\s+/g, " ").trim();
+  return text.length > 160 ? text.slice(0, 157) + "..." : text;
+}
+
 export async function fetchForecast(
   cfg: ForecastConfig,
   loc: LocationConfig | null,
@@ -107,7 +121,7 @@ export async function fetchForecast(
     const url =
       `https://api.forecast.solar/estimate/${loc.lat}/${loc.lon}/${cfg.tilt}/${cfg.azimuth}/${cfg.kwp}`;
     const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { Accept: "application/json" } });
-    if (!res.ok) throw new Error(`Forecast.Solar HTTP ${res.status}`);
+    if (!res.ok) { const d = await httpErrorDetail(res); throw new Error(`Forecast.Solar HTTP ${res.status}${d ? ": " + d : ""}${res.status === 422 && cfg.kwp <= 0 ? " (Anlagengröße kWp ist 0)" : ""}`); }
     const j = await res.json();
     const p = parseForecastSolar(j, now);
     return { source: "forecastsolar", ...p, updated_at: Date.now() };
@@ -120,7 +134,7 @@ export async function fetchForecast(
       signal: AbortSignal.timeout(timeoutMs),
       headers: { Accept: "application/json", Authorization: `Bearer ${cfg.solcastKey}` },
     });
-    if (!res.ok) throw new Error(`Solcast HTTP ${res.status}`);
+    if (!res.ok) { const d = await httpErrorDetail(res); throw new Error(`Solcast HTTP ${res.status}${d ? ": " + d : ""}`); }
     const j = await res.json();
     const p = parseSolcast(j, now);
     return { source: "solcast", ...p, updated_at: Date.now() };

@@ -32,3 +32,27 @@ test("parseSolcast: 30-min-Slots zu kWh summieren, jetzt-Wert", () => {
   assert.ok(p.tomorrow_kwh !== null);
   assert.equal(p.now_w, null); // kein Slot in der Nähe von 12:20
 });
+
+import { fetchForecast, httpErrorDetail } from "../src/io/forecast.ts";
+
+test("httpErrorDetail liest den Grund aus Forecast.Solar-/Solcast-Antworten", async () => {
+  const r1 = new Response(JSON.stringify({ result: "No PVGIS database available for 52.6, 13.4", message: { code: 601, text: "No PVGIS database available for 52.6, 13.4 (3324789)" } }), { status: 422 });
+  assert.match(await httpErrorDetail(r1), /No PVGIS database available/);
+  const r2 = new Response("422 Unprocessable Entity, invalid location, invalid plane definition or kWp == 0", { status: 422 });
+  assert.match(await httpErrorDetail(r2), /kWp == 0/);
+  const r3 = new Response("", { status: 500 });
+  assert.equal(await httpErrorDetail(r3), "");
+});
+
+test("fetchForecast: HTTP-Fehler enthaelt Klartext, bei kWp 0 mit Hinweis", async () => {
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async () => new Response("422 Unprocessable Entity, invalid location, invalid plane definition or kWp == 0", { status: 422 })) as typeof fetch;
+  try {
+    await assert.rejects(
+      fetchForecast({ source: "forecastsolar", intervalMin: 60, tilt: 30, azimuth: 0, kwp: 0, solcastKey: "", solcastSite: "" } as any, { lat: 52.5, lon: 13.4 } as any),
+      (e: Error) => /HTTP 422/.test(e.message) && /kWp == 0/.test(e.message) && /Anlagengröße kWp ist 0/.test(e.message),
+    );
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
