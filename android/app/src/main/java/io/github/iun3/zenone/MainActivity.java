@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
         root.addView(mb, mlp);
         mb.setOnClickListener(v -> showMenu(v));
 
+        applyCompat();
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         web.addJavascriptInterface(new ZenDl(this), "ZenDl");
@@ -278,7 +279,8 @@ public class MainActivity extends Activity {
         m.add(0, 3, 2, "Akku-Optimierung ausschalten");
         m.add(0, 4, 3, "Dienst neu starten");
         m.add(0, 5, 4, "Autostart beim Hochfahren: " + (Prefs.autostart(this) ? "an" : "aus"));
-        m.add(0, 6, 5, "Info");
+        m.add(0, 7, 5, "Grafik: " + (Prefs.compat(this) ? "kompatibel (ohne GPU)" : "schnell (GPU)") + " – umschalten");
+        m.add(0, 6, 6, "Info");
         pm.setOnMenuItemClickListener(this::onOptionsItemSelected);
         pm.show();
     }
@@ -302,6 +304,12 @@ public class MainActivity extends Activity {
                 Prefs.setAutostart(this, !Prefs.autostart(this));
                 Toast.makeText(this, "Autostart " + (Prefs.autostart(this) ? "an" : "aus"), Toast.LENGTH_SHORT).show();
                 return true;
+            case 7:
+                Prefs.setCompat(this, !Prefs.compat(this));
+                applyCompat();
+                web.reload();
+                Toast.makeText(this, "Grafik: " + (Prefs.compat(this) ? "kompatibel (ohne GPU)" : "schnell (GPU)"), Toast.LENGTH_SHORT).show();
+                return true;
             case 6:
                 new AlertDialog.Builder(this)
                         .setTitle("ZEN ONE")
@@ -313,6 +321,11 @@ public class MainActivity extends Activity {
             default:
                 return super.onOptionsItemSelected(it);
         }
+    }
+
+    /** Gegen Grafikfehler (flackernde Fremdpixel an Kachelraendern auf manchen Tablets): WebView ohne GPU-Beschleunigung. */
+    private void applyCompat() {
+        web.setLayerType(Prefs.compat(this) ? View.LAYER_TYPE_SOFTWARE : View.LAYER_TYPE_NONE, null);
     }
 
     private void restartService() {

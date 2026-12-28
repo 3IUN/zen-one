@@ -117,6 +117,7 @@ public class MainActivity extends Activity {
         mb.setOnClickListener(this::showMenu);
         setContentView(root);
 
+        applyCompat();
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         web.addJavascriptInterface(new ZenDl(this), "ZenDl");
@@ -379,17 +380,24 @@ public class MainActivity extends Activity {
         m.add(0, 1, 0, "Neu laden");
         m.add(0, 2, 1, "Verbindung / Status");
         m.add(0, 3, 2, "Einstellungen");
-        m.add(0, 4, 3, "Info");
+        m.add(0, 5, 3, "Grafik: " + (Prefs.compat(this) ? "kompatibel (ohne GPU)" : "schnell (GPU)") + " – umschalten");
+        m.add(0, 4, 4, "Info");
         pm.setOnMenuItemClickListener(it -> {
             switch (it.getItemId()) {
                 case 1: if (route == Route.NONE) evaluate(); else web.reload(); return true;
                 case 2: showStatus(); return true;
                 case 3: showSettings(); return true;
                 case 4: showInfo(); return true;
+                case 5: Prefs.setCompat(this, !Prefs.compat(this)); applyCompat(); web.reload(); Toast.makeText(this, "Grafik: " + (Prefs.compat(this) ? "kompatibel (ohne GPU)" : "schnell (GPU)"), Toast.LENGTH_SHORT).show(); return true;
                 default: return false;
             }
         });
         pm.show();
+    }
+
+    /** Gegen Grafikfehler (flackernde Fremdpixel an Kachelraendern auf manchen Tablets): WebView ohne GPU-Beschleunigung. */
+    private void applyCompat() {
+        web.setLayerType(Prefs.compat(this) ? View.LAYER_TYPE_SOFTWARE : View.LAYER_TYPE_NONE, null);
     }
 
     private String routeName() {
