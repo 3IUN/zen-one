@@ -225,7 +225,7 @@ static unsigned long g_restartAt = 0;
 static String g_stateJson = "{}";
 
 // ---------------------------------------------------------------- Regelkern: Zustand/Config
-static const bool ESP_FORCE_DRYRUN = true;   // immer Dry-Run: schreibt nie ans Gerät
+static const bool ESP_FORCE_DRYRUN = false;  // false: Schreiben moeglich, wenn dryRun in der Config aus ist (Standard: an) - wie in der Node-Edition
 #define MAX_RDEV 8
 struct RegDev {
   String id, label, ip;
@@ -242,6 +242,9 @@ static int g_fixedCurrent = 0;
 static int g_chargeLimit[MAX_RDEV];
 static String g_lastSchedKey = "";
 static int g_ndev = 0;
+static int g_manualDisW[MAX_RDEV];   // manuelles Entladen je Geraet (W, 0 = aus), nur RAM wie in der Node-Edition
+static int g_holdKey[MAX_RDEV];      // zuletzt geschriebener Halte-Zustand: >0 Laden (W), <0 manuelles Entladen (-W), 0 = Regelung
+static String g_socSyncKey[MAX_RDEV];
 
 static int g_wxCode = -1;
 static int g_wxCloud = 0, g_wxIsDay = 1;
@@ -940,7 +943,8 @@ static void buildSnapshot() {
     o["reverse"] = d["reverse"] | true;
     o["participates"] = d["participates"] | true;
     o["inputLimit"] = d["inputLimit"] | 0;
-    o["manualActive"] = false;
+    o["manualActive"] = (!(d["dischargeAllowed"] | true) && !(d["reverse"] | true) && (d["inputLimit"] | 0) > 0);
+    o["manualDischargeW"] = (idx < MAX_RDEV) ? g_manualDisW[idx] : 0;
     o["coldKick"] = false;
     o["capacityKwh"] = d["capacityKwh"] | 0;
     o["gridOffModeConfig"] = d["gridOffMode"] | 0;
@@ -1008,6 +1012,7 @@ static void runCycle() {
   applyMonthlyMinSoc(nowT2);
   applySchedulePlan(nowT2);
   if (nDev() > 0) {
+    syncSocLimits();
     calculate();
   } else {
     logLine("Netzsaldo: " + String(g_gridPower) + " W | Ist-Summe: 0 W | Regelsignal: 0 W | Ladekorrektur: 0 W");
@@ -1818,7 +1823,7 @@ static void computeDischargeWeights(int weight[], bool active[], const bool bypa
       if (st.socLimit == 2 || st.soc <= c.minSoc) st.dischargeLocked = true;
       else if (st.soc >= c.minSoc + dischargeResetMarginFor(i)) st.dischargeLocked = false;
     }
-    if (!st.available || st.soc < 0 || !c.participates || !c.dischargeAllowed || st.socLimit == 2 || st.dischargeLocked ||
+    if (!st.available || st.soc < 0 || !c.participates || g_manualDisW[i] > 0 || !c.dischargeAllowed || st.socLimit == 2 || st.dischargeLocked ||
         st.socStatus == 1 || (bypass && bypass[i])) {
       weight[i] = 0;
       active[i] = false;
@@ -1836,7 +1841,7 @@ static void evaluateChargeCapacity(int weight[], bool active[]) {
     DevLive& st = g_live[i];
     RegDev& c = g_eff[i];
     if (st.socLimit == 1 || st.socStatus == 1) { weight[i] = 0; active[i] = false; continue; }
-    if (!st.available || st.soc < 0 || !c.participates || !c.reverse) { weight[i] = 0; active[i] = false; continue; }
+    if (!st.available || st.soc < 0 || !c.participates || g_manualDisW[i] > 0 || !c.reverse) { weight[i] = 0; active[i] = false; continue; }
     int s = c.maxSoc - st.soc;
     if (s < 0) s = 0;
     weight[i] = s;
@@ -2027,6 +2032,40 @@ static void resolveStandbySmartMode(Plan& p, int idx) {
   if (st.standbyHoldCount >= STANDBY_HOLD_CYCLES) p.smartMode = 0;
 }
 
+// ---- Schreiben ans Geraet (wie writeDeviceProps der Node-Edition): HTTP (zenSDK) oder MQTT ----
+static bool httpWriteProps(int i, const String& propsJson) {
+  String sn = g_live[i].serial;
+  if (!sn.length() || !g_eff[i].ip.length()) return false;
+  String body = String("{\"sn\":\"") + sn + "\",\"properties\":" + propsJson + "}";
+  int code = 0;
+  return httpCall("http://" + g_eff[i].ip + "/properties/write", "POST", body, code);
+}
+
+// beliebige Properties schreiben (gridReverse, minSoc/socSet, ...)
+static bool writePropsRaw(int i, const String& propsJson) {
+  if (g_eff[i].transport == "mqtt") {
+    if (!g_mqConn) return false;
+    JsonDocument pj;
+    if (deserializeJson(pj, propsJson)) return false;
+    JsonDocument d;
+    d["properties"] = pj.as<JsonObject>();
+    mqPublishCmdDoc(i, "properties/write", d);
+    return true;
+  }
+  return httpWriteProps(i, propsJson);
+}
+
+// Plan-Schreiben (Regelung/Halten): MQTT je Geraeteart, sonst HTTP
+static bool writePlan(int i, int acMode, int outLim, int inLim) {
+  if (g_eff[i].transport == "mqtt") {
+    Plan p; p.acMode = acMode; p.outputLimit = outLim; p.inputLimit = inLim; p.smartMode = 1;
+    return mqttWriteDevice(i, p);
+  }
+  return httpWriteProps(i, String("{\"acMode\":") + acMode + ",\"outputLimit\":" + outLim + ",\"inputLimit\":" + inLim + ",\"smartMode\":1}");
+}
+
+static bool espDryRun() { return ESP_FORCE_DRYRUN || (g_cfg["dryRun"] | true); }
+
 static void applyOutputs(const int targets[]) {
   bool dry = ESP_FORCE_DRYRUN || (g_cfg["dryRun"] | true);
   for (int i = 0; i < nDev(); i++) {
@@ -2034,9 +2073,55 @@ static void applyOutputs(const int targets[]) {
     DevLive& st = g_live[i];
     st.target = targets[i];
     if (!c.participates) continue;   // "Nur Anzeige": keine Plan-/Schreiblogik fuer dieses Geraet
-    if (!c.dischargeAllowed && !c.reverse && c.inputLimit > 0) {
-      logLine(String("  ") + c.label + ": manuelles Laden aktiv (" + String(c.inputLimit) + " W) - Regelung pausiert");
+    if (g_manualDisW[i] > 0) {
+      int w = g_manualDisW[i];
+      if (g_holdKey[i] != -w) {
+        if (dry) {
+          g_holdKey[i] = -w; st.acMode = 2; st.outputLimit = w; st.smartMode = 1; st.realDirection = 2;
+          logLine(String("  ") + c.label + ": [DRYRUN] wuerde manuelles Entladen starten (" + String(w) + " W) - Regelung pausiert");
+        } else if (!st.available) {
+          logLine(String("  ") + c.label + ": manuelles Entladen vorgemerkt (" + String(w) + " W) - Geraet noch nicht erreichbar");
+        } else if (writePlan(i, 2, w, 0)) {
+          g_holdKey[i] = -w; st.acMode = 2; st.outputLimit = w; st.smartMode = 1; st.realDirection = 2;
+          logLine(c.label + ": manuelles Entladen aktiv (" + String(w) + " W) - Regelung pausiert");
+        } else {
+          logLine(c.label + ": manuelles Entladen starten fehlgeschlagen");
+        }
+      }
       continue;
+    }
+    if (!c.dischargeAllowed && !c.reverse && c.inputLimit > 0) {
+      int lim = c.inputLimit;
+      if (g_holdKey[i] != lim) {
+        if (dry) {
+          g_holdKey[i] = lim; st.acMode = 1; st.outputLimit = -lim; st.smartMode = 1; st.realDirection = 1;
+          logLine(String("  ") + c.label + ": [DRYRUN] wuerde Laden starten (" + String(lim) + " W) - Regelung pausiert");
+        } else if (!st.available) {
+          logLine(String("  ") + c.label + ": Laden vorgemerkt (" + String(lim) + " W) - Geraet noch nicht erreichbar");
+        } else if (writePlan(i, 1, 0, lim)) {
+          g_holdKey[i] = lim; st.acMode = 1; st.outputLimit = -lim; st.smartMode = 1; st.realDirection = 1;
+          logLine(c.label + ": Laden aktiv (" + String(lim) + " W) - Regelung pausiert");
+        } else {
+          logLine(c.label + ": Laden starten fehlgeschlagen");
+        }
+      } else {
+        logLine(String("  ") + c.label + ": manuelles Laden aktiv (" + String(lim) + " W) - Regelung pausiert");
+      }
+      continue;
+    }
+    if (g_holdKey[i] != 0) {   // Halten beendet -> Standby schreiben, danach normale Regelung
+      if (dry) {
+        g_holdKey[i] = 0; st.acMode = 1; st.outputLimit = 0; st.smartMode = 1;
+        logLine(String("  ") + c.label + ": [DRYRUN] wuerde Laden/Entladen beenden");
+      } else if (st.available) {
+        if (writePlan(i, 1, 0, 0)) {
+          g_holdKey[i] = 0; st.acMode = 1; st.outputLimit = 0; st.smartMode = 1;
+          logLine(c.label + ": Laden/Entladen beendet");
+        } else {
+          logLine(c.label + ": Beenden fehlgeschlagen - naechster Versuch im naechsten Zyklus");
+          continue;
+        }
+      }
     }
     Plan p;
     planWrite(targets[i], p);
@@ -2073,7 +2158,39 @@ static void applyOutputs(const int targets[]) {
       }
       continue;
     }
-    logLine(String("  ") + c.label + ": [DRYRUN-FORCE] Schreiben unterbunden (ESP bleibt Dry-Run)");
+    // HTTP (zenSDK): acMode/outputLimit/inputLimit/smartMode wie die Node-Edition
+    if (writePlan(i, p.acMode, p.outputLimit, p.inputLimit)) {
+      st.realDirection = p.acMode;
+      st.acMode = p.acMode;
+      st.outputLimit = signedPow;
+      st.smartMode = p.smartMode;
+      logLine(line + " -> gesetzt");
+    } else {
+      logLine(line + " -> Schreiben fehlgeschlagen");
+    }
+  }
+}
+
+// minSoc/maxSoc ans Geraet schreiben (minSoc*10, socSet*10) - einmal je Aenderung, wie syncSocLimits der Node-Edition
+static void syncSocLimits() {
+  bool dry = espDryRun();
+  for (int i = 0; i < nDev(); i++) {
+    DevLive& st = g_live[i];
+    RegDev& c = g_eff[i];
+    if (!st.available || st.batteryless || !c.participates) continue;
+    String key = String(c.minSoc) + ":" + String(c.maxSoc);
+    if (g_socSyncKey[i] == key) continue;
+    if (dry) {
+      g_socSyncKey[i] = key;
+      logLine(String("  ") + c.label + ": [DRYRUN] wuerde SOC-Grenzen setzen (minSoc " + String(c.minSoc) + " %, socSet " + String(c.maxSoc) + " %)");
+      continue;
+    }
+    if (writePropsRaw(i, String("{\"minSoc\":") + (c.minSoc * 10) + ",\"socSet\":" + (c.maxSoc * 10) + "}")) {
+      g_socSyncKey[i] = key;
+      logLine(c.label + ": SOC-Grenzen gesetzt (minSoc " + String(c.minSoc) + " %, socSet " + String(c.maxSoc) + " %)");
+    } else {
+      logLine(c.label + ": SOC-Grenzen setzen fehlgeschlagen");
+    }
   }
 }
 
@@ -2099,7 +2216,17 @@ static bool anyDeviceClearlyBelowMax() {
 static void setGridReverseDevice(int i, int val) {
   DevLive& st = g_live[i];
   if (st.gridReverse == val) return;
-  logLine(String("  ") + g_eff[i].label + ": [DRYRUN] wuerde gridReverse=" + String(val) + " schreiben");
+  if (!g_eff[i].participates || !st.available) return;   // "Nur Anzeige": nichts automatisch ans Geraet schreiben
+  if (espDryRun()) {
+    logLine(String("  ") + g_eff[i].label + ": [DRYRUN] wuerde gridReverse=" + String(val) + " schreiben");
+    return;
+  }
+  if (writePropsRaw(i, String("{\"gridReverse\":") + val + "}")) {
+    st.gridReverse = val;
+    logLine(String("  ") + g_eff[i].label + ": gridReverse=" + String(val) + " gesetzt");
+  } else {
+    logLine(String("  ") + g_eff[i].label + ": gridReverse=" + String(val) + " fehlgeschlagen");
+  }
 }
 
 static void setGridReverseAll(int val) {
@@ -2224,6 +2351,7 @@ static void sendControlResult(int idx) {
   c["reverse"] = rv;
   c["inputLimit"] = il;
   c["manualActive"] = (!da && !rv && il > 0);
+  c["manualDischargeW"] = (idx >= 0 && idx < MAX_RDEV) ? g_manualDisW[idx] : 0;
   String out;
   serializeJson(d, out);
   sendJson(200, out);
@@ -2254,6 +2382,11 @@ static void h_device_control() {
     if (ms < 5) ms = 5;
     if (ms > hi) ms = hi;
     dv["minSoc"] = ms;
+    // von Hand eingestellt: direkt ans Geraet (auch bei "Nur Anzeige"), wie in der Node-Edition
+    if (!espDryRun() && idx < MAX_RDEV && g_live[idx].available) {
+      if (writePropsRaw(idx, String("{\"minSoc\":") + (ms * 10) + "}")) logLine(String(dv["label"] | "Geraet") + ": minSoc " + String(ms) + " % gesetzt");
+      else logLine(String(dv["label"] | "Geraet") + ": minSoc setzen fehlgeschlagen");
+    }
   }
   saveCfgFile();
   loadRegConfig();
@@ -2282,8 +2415,15 @@ static void h_device_manual() {
     dv["inputLimit"] = 0;
     dv["dischargeAllowed"] = true;
     dv["reverse"] = true;
+  } else if (action == "discharge") {
+    int w = in["dischargeW"] | 0;
+    int maxOut = dv["maxOutput"] | 2400;
+    if (w < 50 || w > maxOut) { sendJson(400, "{\"ok\":false,\"error\":\"Entladeleistung 50..maxOutput W\"}"); return; }
+    if (idx < MAX_RDEV) g_manualDisW[idx] = w;
+  } else if (action == "discharge-stop") {
+    if (idx < MAX_RDEV) g_manualDisW[idx] = 0;
   } else {
-    sendJson(400, "{\"ok\":false,\"error\":\"action start|stop erwartet\"}");
+    sendJson(400, "{\"ok\":false,\"error\":\"action start|stop|discharge|discharge-stop erwartet\"}");
     return;
   }
   saveCfgFile();
