@@ -47,7 +47,7 @@ Server, ohne Pi und ohne Cloud.
 - Signal, WhatsApp (CallMeBot) und Webhook; Warteschlange im RAM (max. 8 Nachrichten)
 
 **MQTT**
-- Die Anbindung über die Zendure-Cloud (Verbindung je Gerät, Cloud-Broker) gibt es nur in der Pi/Linux/Windows-Edition; die ESP32-Firmware nutzt den lokalen bzw. einen externen Broker
+- **Zendure-Cloud** (Geräte mit Verbindung „über die Cloud“): Geräteliste/Import aus dem Konto (`/api/cloud/devices`) und ein zweiter MQTT-Link zum Cloud-Broker (MQTT 3.1, persistente Session, Zugangsdaten aus der Zendure-API, Reconnect mit Backoff). Daneben läuft weiter der lokale/externe Broker für Geräte „lokal“. Beide Links teilen sich den RAM; bei TLS auf beiden Seiten wird es eng. Noch nicht gegen die echte Cloud erprobt.
 - Eigener Client (TCP/TLS, CONNECT/SUBSCRIBE/PUBLISH/PING, Reconnect mit Backoff)
 - Topics: `/<productKey>/<deviceId>/properties/report`, `…/energy`, `…/properties/write`, `…/function/invoke` — Antworten kommen auch als `iot/<productKey>/<deviceId>/…` und werden verarbeitet
 - Aktive Vollabfrage (`properties/read` mit `getAll`) beim Verbinden und alle 60 s; `packData` wird je Pack zusammengeführt

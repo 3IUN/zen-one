@@ -27,6 +27,8 @@
 #include <time.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
+#include <mbedtls/base64.h>
+#include <SHA1Builder.h>
 #include <sys/time.h>
 #include "web_assets.h"  // erzeugt von esp/tools/gen_web_assets.py (Web-UI eingebettet)
 
@@ -44,7 +46,7 @@
 #define ZO_OTA_PASSWORD "zendure-ota"
 #endif
 #ifndef ZO_VERSION
-#define ZO_VERSION "0.7.7"
+#define ZO_VERSION "0.7.8"
 #endif
 
 static const char* APP_NAME = "zendure-one";
@@ -163,6 +165,7 @@ static String maskedConfig() {
   if (copy["notify"]["whatsapp"]["apikey"].is<const char*>()) copy["notify"]["whatsapp"]["apikey"] = "***";
   if (copy["forecast"]["solcastKey"].is<const char*>() && strlen(copy["forecast"]["solcastKey"].as<const char*>()) > 0) copy["forecast"]["solcastKey"] = "***";
   if (copy["cloud"]["appToken"].is<const char*>()) copy["cloud"]["appToken"] = "***";
+  if (copy["cloud"]["apptoken"].is<const char*>() && strlen(copy["cloud"]["apptoken"].as<const char*>()) > 0) copy["cloud"]["apptoken"] = "***";
   if (copy["update"]["token"].is<const char*>()) copy["update"]["token"] = "***";
   if (copy["wifi"]["pass"].is<const char*>()) copy["wifi"]["pass"] = "***";
   String out;
@@ -235,6 +238,7 @@ struct RegDev {
   int minSoc = 10, maxSoc = 100, maxOutput = 2400, maxInputPower = 2400;
   int inputLimit = 0, gridOffMode = 0;
   bool dischargeAllowed = true, reverse = true;
+  String via = "local";       // "cloud" = Zendure-Cloud-Broker statt lokalem Broker (nur transport mqtt)
   bool participates = true;   // false = "Nur Anzeige": nicht regeln, Leistung nicht in die Ist-Summe
 };
 static RegDev g_rd[MAX_RDEV];
@@ -267,6 +271,13 @@ static uint16_t g_mqPid = 1;
 static uint32_t g_mqAt[MAX_RDEV];
 static uint32_t g_updSeen = 0;
 static bool g_mqHasDevices = false;
+// ---- Zendure-Cloud (zweiter MQTT-Link, MQTT 3.1, persistente Session) ----
+static WiFiClient g_clCli;
+static WiFiClientSecure g_clTls;
+static bool g_clUseTls = false, g_clConn = false, g_clOwnId = false, g_pubCloud = false;
+static uint32_t g_clRetryAt = 0, g_clLastPing = 0, g_clLastPoll = 0, g_clFails = 0, g_clErrCount = 0;
+static int g_clRejects = 0;
+static String g_clErr = "", g_clSubKey = "";
 
 // Notify / Watchdog / Kälte-Weckruf / Kalibrierung
 static String g_notifyQ[8];
@@ -418,6 +429,7 @@ static void loadRegConfig() {
     rd.dischargeAllowed = d["dischargeAllowed"] | true;
     rd.reverse = d["reverse"] | true;
     rd.participates = d["participates"] | true;
+    rd.via = (const char*)(d["via"] | "local");
     rd.gridOffMode = cfgInt(d["gridOffMode"], 0);
     rd.transport = d["transport"] | "http";
     rd.prodkey = d["prodkey"] | "";
@@ -859,6 +871,17 @@ static void buildSnapshot() {
     s["forecast"] = nullptr;
   }
   if (g_fcErr.length()) s["forecastError"] = g_fcErr; else s["forecastError"] = nullptr;
+  {
+    JsonObject cl = g_cfg["cloud"].as<JsonObject>();
+    JsonObject co = s["cloud"].to<JsonObject>();
+    int nc = 0;
+    for (int i = 0; i < MAX_RDEV && i < nDev(); i++) if (g_rd[i].transport == "mqtt" && g_rd[i].via == "cloud") nc++;
+    co["enabled"] = cl && (cl["enabled"] | false) && String((const char*)(cl["apptoken"] | "")).length() > 0;
+    co["devices"] = nc;
+    co["connected"] = g_clConn;
+    co["error"] = g_clErr;
+    co["notInCloud"].to<JsonArray>();
+  }
   if (g_wxCode >= 0) {
     JsonObject w = s["weather"].to<JsonObject>();
     w["code"] = g_wxCode;
@@ -955,6 +978,11 @@ static void buildSnapshot() {
     o["dischargeAllowed"] = d["dischargeAllowed"] | true;
     o["reverse"] = d["reverse"] | true;
     o["participates"] = d["participates"] | true;
+    {
+      String tr = (const char*)(d["transport"] | "http");
+      String via = (const char*)(d["via"] | "local");
+      o["connection"] = tr == "mqtt" ? (via == "cloud" ? "cloud" : "mqtt") : "http";
+    }
     o["inputLimit"] = d["inputLimit"] | 0;
     o["manualActive"] = (!(d["dischargeAllowed"] | true) && !(d["reverse"] | true) && (d["inputLimit"] | 0) > 0);
     o["manualDischargeW"] = (idx < MAX_RDEV) ? g_manualDisW[idx] : 0;
@@ -1732,10 +1760,6 @@ static void h_app_restart() {
   g_restartAt = millis() + 300;
 }
 
-static void h_cloud() {
-  addCors();
-  sendJson(200, "{\"ok\":false,\"error\":\"Cloud-Import auf dem ESP nicht verfügbar\"}");
-}
 
 
 // ---------------------------------------------------------------- statische Dateien (LittleFS)
@@ -2231,7 +2255,7 @@ static bool httpWriteProps(int i, const String& propsJson) {
 // beliebige Properties schreiben (gridReverse, minSoc/socSet, ...)
 static bool writePropsRaw(int i, const String& propsJson) {
   if (g_eff[i].transport == "mqtt") {
-    if (!g_mqConn) return false;
+    if (!mqUp(i)) return false;
     JsonDocument pj;
     if (deserializeJson(pj, propsJson)) return false;
     JsonDocument d;
@@ -3201,10 +3225,15 @@ static void fetchForecastIfDue(time_t now) {
 
 // ---------------------------------------------------------------- MQTT-Client (Berichte, register/time-sync)
 
-static bool mqttHasDevices() {
-  for (int i = 0; i < nDev(); i++) if (g_rd[i].transport == "mqtt") return true;
+static bool mqttHasDevices() {   // Geraete fuer den lokalen/externen Broker (Cloud-Geraete haben einen eigenen Link)
+  for (int i = 0; i < nDev(); i++) if (g_rd[i].transport == "mqtt" && g_rd[i].via != "cloud") return true;
   return false;
 }
+static bool cloudHasDevices() {
+  for (int i = 0; i < nDev(); i++) if (g_rd[i].transport == "mqtt" && g_rd[i].via == "cloud") return true;
+  return false;
+}
+static bool mqUp(int idx) { return g_rd[idx].via == "cloud" ? g_clConn : g_mqConn; }
 
 static int mqttFindDev(const String& prod, const String& dev) {
   String p = prod; p.toLowerCase();
@@ -3225,7 +3254,9 @@ static bool mqttWritePacket(const uint8_t* data, size_t len) {
   return g_mqCli.write(data, len) == len;
 }
 
+static void clPublish(const String& topic, const String& payload);
 static void mqttPublish0(const String& topic, const String& payload) {
+  if (g_pubCloud) { clPublish(topic, payload); return; }
   if (g_mqLocal) { brkFanout(topic, (const uint8_t*)payload.c_str(), payload.length()); return; }
   if (!g_mqConn) return;
   String pkt;
@@ -3386,7 +3417,7 @@ static void mqttPollAllTick() {
   wasConn = true;
   last = now;
   for (int i = 0; i < nDev(); i++) {
-    if (g_rd[i].transport != "mqtt") continue;
+    if (g_rd[i].transport != "mqtt" || g_rd[i].via == "cloud") continue;
     String body = "{\"properties\":[\"getAll\"],\"messageId\":" + String((unsigned long)(++seq)) + ",\"timestamp\":" + String((long long)time(nullptr)) +
                   ",\"deviceId\":\"" + jsonEsc(g_rd[i].deviceId) + "\"}";
     mqttPublish0(mqTopic(g_rd[i], "properties/read"), body);
@@ -3507,6 +3538,339 @@ static void mqttTick() {
   g_mqConn = true;
   g_mqLastPing = millis();
   logLine("MQTT verbunden (" + host + ":" + String(port) + ")");
+}
+
+
+// ---------------------------------------------------------------- Zendure-Cloud (Geraeteliste + MQTT-Link)
+static const char* SF_HAKEY = "C*dafwArEOXK";
+
+struct ProdInfo { const char* key; int maxOut; int maxIn; const char* kind; };
+static const ProdInfo PRODS[] = {
+  {"bc8b7f", 2400, 2400, "solarflow"}, {"5fg27j", 2400, 2400, "solarflow"}, {"2qe7c9", 2400, 2400, "solarflow"},
+  {"65174u", 1600, 1600, "solarflow"}, {"64174u", 1600, 1600, "solarflow"},
+  {"a4ss5p", 800, 1000, "solarflow"}, {"b1nhmc", 800, 1000, "solarflow"}, {"n8sky9", 800, 1000, "solarflow"},
+  {"r3mn8u", 800, 1000, "solarflow"}, {"nvyeqm", 800, 1000, "solarflow"}, {"8n77v3", 800, 800, "solarflow"},
+  {"gvvy0c", 3600, 3600, "solarflow"}, {"1hjus4", 3600, 3600, "solarflow"}, {"k50hwq", 3600, 3600, "solarflow"},
+  {"g0wyvd", 3000, 3000, "solarflow"}, {"x778j3", 3600, 3600, "solarflow"}, {"xmj71c", 3600, 3600, "solarflow"}, {"1v6tyt", 3600, 3600, "solarflow"},
+  {"gda3tb", 1200, 1200, "hyper"}, {"b3dxda", 1200, 1200, "hyper"}, {"ja72u0", 1200, 1200, "hyper"},
+  {"73bktv", 1200, 0, "hub"}, {"a8yh63", 1200, 0, "hub"}, {"ywf7hv", 1200, 0, "aio"}, {"8bm93h", 800, 900, "ace"},
+};
+
+static String cloudKindOf(const String& prodkey, const String& model) {
+  String k = prodkey; k.toLowerCase();
+  for (const ProdInfo& p : PRODS) if (k == p.key && strcmp(p.kind, "solarflow") != 0) return p.kind;
+  String m = model; m.toLowerCase();
+  static const char* names[] = {"hyper", "hub", "aio", "ace"};
+  for (const char* n : names) if (m.indexOf(n) >= 0) return n;
+  return "solarflow";
+}
+
+// Signierte Anfrage an die Zendure-API (wie zendure_ha / Node-Edition). Antwort gefiltert in out.
+static bool cloudApiRequest(const String& apptoken, JsonDocument& out, String& err) {
+  String tok = apptoken; tok.trim();
+  unsigned char dec[300]; size_t olen = 0;
+  if (!tok.length() || mbedtls_base64_decode(dec, sizeof(dec) - 1, &olen, (const unsigned char*)tok.c_str(), tok.length()) != 0) { err = "apptoken ist kein gültiges Base64"; return false; }
+  dec[olen] = 0;
+  String raw = (const char*)dec;
+  int di = raw.lastIndexOf('.');
+  if (di <= 0) { err = "apptoken ungültig (erwartet base64(api_url.appKey))"; return false; }
+  String apiUrl = raw.substring(0, di), appKey = raw.substring(di + 1);
+  time_t ts = time(nullptr);
+  if (ts < 1700000000) { err = "Uhrzeit noch nicht synchronisiert"; return false; }
+  String nonce = String((int)random(10000, 100000));
+  String toSign = String(SF_HAKEY) + "appKey" + appKey + "nonce" + nonce + "timestamp" + String((long)ts) + SF_HAKEY;
+  SHA1Builder sha1;
+  sha1.begin();
+  sha1.add(toSign);
+  sha1.calculate();
+  String hex = sha1.toString();
+  hex.toUpperCase();
+  while (apiUrl.endsWith("/")) apiUrl.remove(apiUrl.length() - 1);
+  String url = apiUrl + "/api/ha/deviceList";
+  HTTPClient http;
+  WiFiClientSecure sc;
+  WiFiClient pc;
+  bool https = url.startsWith("https://");
+  bool begun = false;
+  if (https) { sc.setInsecure(); begun = http.begin(sc, url); } else begun = http.begin(pc, url);
+  if (!begun) { err = "Cloud nicht erreichbar"; return false; }
+  http.setTimeout(15000);
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("timestamp", String((long)ts));
+  http.addHeader("nonce", nonce);
+  http.addHeader("clientid", "zenHa");
+  http.addHeader("sign", hex);
+  int code = http.POST(String("{\"appKey\":\"") + appKey + "\"}");
+  if (code != 200) { err = code < 0 ? String("Cloud nicht erreichbar") : String("Cloud HTTP ") + String(code); http.end(); return false; }
+  String body = http.getString();
+  http.end();
+  JsonDocument filter;
+  filter["code"] = true; filter["success"] = true; filter["msg"] = true;
+  filter["data"]["mqtt"] = true;
+  JsonObject fl = filter["data"]["deviceList"][0].to<JsonObject>();
+  fl["snNumber"] = true; fl["product"] = true; fl["productModel"] = true; fl["deviceKey"] = true; fl["deviceId"] = true;
+  fl["productKey"] = true; fl["ip"] = true; fl["deviceName"] = true; fl["online"] = true;
+  if (deserializeJson(out, body, DeserializationOption::Filter(filter))) { err = "Cloud-Antwort unlesbar"; return false; }
+  if ((out["code"] | 0) != 200 || !(out["success"] | false)) { err = String("Cloud: ") + String((const char*)(out["msg"] | "Fehler")); return false; }
+  if (!out["data"].is<JsonObject>()) { err = "Cloud: keine Daten in der Antwort"; return false; }
+  return true;
+}
+
+static void h_cloud() {
+  addCors();
+  JsonDocument in;
+  deserializeJson(in, g_server->arg("plain"));
+  String token = in["apptoken"] | "";
+  token.trim();
+  if (!token.length() || token == "***") token = g_cfg["cloud"]["apptoken"] | "";
+  if (!token.length()) { sendJson(400, "{\"ok\":false,\"error\":\"apptoken fehlt (unter MQTT → Zendure-Cloud eintragen)\"}"); return; }
+  JsonDocument r;
+  String err;
+  if (!cloudApiRequest(token, r, err)) { JsonDocument e; e["ok"] = false; e["error"] = err; String o; serializeJson(e, o); sendJson(200, o); return; }
+  JsonDocument d;
+  d["ok"] = true;
+  JsonArray arr = d["devices"].to<JsonArray>();
+  for (JsonObject dv : r["data"]["deviceList"].as<JsonArray>()) {
+    String prod = dv["productKey"] | "";
+    String model = (const char*)(dv["productModel"] | (dv["product"] | ""));
+    String kind = cloudKindOf(prod, model);
+    int mo = 1200, mi = 1200;
+    String pk = prod; pk.toLowerCase();
+    for (const ProdInfo& p : PRODS) if (pk == p.key) { mo = p.maxOut; mi = p.maxIn; }
+    JsonObject o = arr.add<JsonObject>();
+    o["sn"] = (const char*)(dv["snNumber"] | "");
+    o["product"] = (const char*)(dv["product"] | (dv["productModel"] | ""));
+    o["deviceId"] = (const char*)(dv["deviceKey"] | (dv["deviceId"] | ""));
+    o["prodkey"] = prod;
+    o["ip"] = (const char*)(dv["ip"] | "");
+    o["name"] = (const char*)(dv["deviceName"] | "");
+    o["model"] = model;
+    o["online"] = dv["online"] | false;
+    o["kind"] = kind;
+    o["transport"] = kind == "solarflow" ? "http" : "mqtt";
+    o["maxOutput"] = mo;
+    o["maxInputPower"] = mi;
+  }
+  String out;
+  serializeJson(d, out);
+  sendJson(200, out);
+}
+
+static bool clWrite(const uint8_t* d, size_t n) { return g_clUseTls ? g_clTls.write(d, n) == n : g_clCli.write(d, n) == n; }
+static bool clAlive() { return g_clUseTls ? g_clTls.connected() : g_clCli.connected(); }
+static int clAvail() { return g_clUseTls ? g_clTls.available() : g_clCli.available(); }
+static int clReadB() { return g_clUseTls ? g_clTls.read() : g_clCli.read(); }
+
+static void clStop(const String& why) {
+  if (g_clUseTls) g_clTls.stop(); else g_clCli.stop();
+  if (g_clConn) logLine("Zendure-Cloud getrennt: " + why);
+  g_clConn = false;
+  g_clSubKey = "";
+}
+
+static void clPutLen(String& pkt, size_t rem) {
+  do { uint8_t b = rem % 128; rem /= 128; if (rem > 0) b |= 0x80; pkt += (char)b; } while (rem > 0);
+}
+static void clPutStr(String& pkt, const String& v) {
+  pkt += (char)((v.length() >> 8) & 0xFF); pkt += (char)(v.length() & 0xFF); pkt += v;
+}
+
+static void clPublish(const String& topic, const String& payload) {
+  if (!g_clConn) return;
+  String pkt;
+  pkt += (char)0x30;
+  clPutLen(pkt, 2 + topic.length() + payload.length());
+  clPutStr(pkt, topic);
+  pkt += payload;
+  clWrite((const uint8_t*)pkt.c_str(), pkt.length());
+}
+
+static String clTopicList(std::vector<String>& t) {
+  String key;
+  for (int i = 0; i < nDev(); i++) {
+    if (g_rd[i].transport != "mqtt" || g_rd[i].via != "cloud") continue;
+    if (!g_rd[i].prodkey.length() || !g_rd[i].deviceId.length()) continue;
+    String p = g_rd[i].prodkey, pl = p; pl.toLowerCase();
+    const String variants[2] = {p, pl};
+    for (int v = 0; v < 2; v++) {
+      if (v == 1 && pl == p) break;
+      t.push_back("iot/" + variants[v] + "/" + g_rd[i].deviceId + "/#");
+      t.push_back("/" + variants[v] + "/" + g_rd[i].deviceId + "/#");
+    }
+  }
+  for (const String& x : t) key += x + "|";
+  return key;
+}
+
+static void clSubscribe(std::vector<String>& t) {
+  if (t.empty()) return;
+  static uint16_t pid = 1;
+  String body;
+  body += (char)((pid >> 8) & 0xFF); body += (char)(pid & 0xFF); pid++;
+  for (const String& f : t) { clPutStr(body, f); body += (char)0; }
+  String pkt;
+  pkt += (char)0x82;
+  clPutLen(pkt, body.length());
+  pkt += body;
+  clWrite((const uint8_t*)pkt.c_str(), pkt.length());
+}
+
+static void clPollAll() {
+  static uint32_t seq = 200000;
+  for (int i = 0; i < nDev(); i++) {
+    if (g_rd[i].transport != "mqtt" || g_rd[i].via != "cloud") continue;
+    String body = "{\"properties\":[\"getAll\"],\"messageId\":" + String((unsigned long)(++seq)) + ",\"timestamp\":" + String((long long)time(nullptr)) +
+                  ",\"deviceId\":\"" + jsonEsc(g_rd[i].deviceId) + "\"}";
+    clPublish(mqTopic(g_rd[i], "properties/read"), body);
+  }
+}
+
+static bool clReadPacket() {
+  if (clAvail() < 2) return false;
+  uint8_t hdr = (uint8_t)clReadB();
+  int type = (hdr >> 4) & 0x0F;
+  uint32_t t0 = millis();
+  int mul = 1; size_t rem = 0; uint8_t b;
+  do {
+    while (clAvail() == 0) { if (millis() - t0 > 2000) { clStop("Timeout im Paketkopf"); return false; } delay(1); }
+    b = (uint8_t)clReadB();
+    rem += (size_t)(b & 127) * mul; mul *= 128;
+  } while (b & 128);
+  if (rem > 12288) { clStop("Paket zu gross"); return false; }
+  String body; body.reserve(rem);
+  for (size_t i = 0; i < rem; i++) {
+    while (clAvail() == 0) { if (millis() - t0 > 4000) { clStop("Timeout im Paket"); return false; } delay(1); }
+    body += (char)clReadB();
+  }
+  if (type == 3 && rem >= 2) {
+    int tl = ((uint8_t)body[0] << 8) | (uint8_t)body[1];
+    if (tl + 2 <= (int)rem) {
+      String topic = body.substring(2, 2 + tl);
+      int qos = (hdr >> 1) & 3;
+      int off = 2 + tl + (qos > 0 ? 2 : 0);
+      if (qos == 1 && off <= (int)rem) {
+        uint8_t ack[4] = {0x40, 0x02, (uint8_t)body[2 + tl], (uint8_t)body[3 + tl]};
+        clWrite(ack, 4);
+      }
+      if (off <= (int)rem) {
+        String payload = body.substring(off);
+        g_clRejects = 0;
+        g_pubCloud = true;
+        mqttHandleMessage(topic, payload);
+        g_pubCloud = false;
+      }
+    }
+  } else if (type == 9 && rem >= 3) {   // SUBACK: 0x80 = abgelehnt
+    bool rejected = false;
+    for (size_t i = 2; i < rem; i++) if ((uint8_t)body[i] == 0x80) rejected = true;
+    if (rejected) {
+      g_clRejects++;
+      String was = g_clOwnId ? "eigene Client-ID (-zo)" : "Original-Client-ID";
+      g_clErr = "Cloud hat das Abonnieren abgelehnt (Client-ID/Berechtigung)";
+      g_clOwnId = !g_clOwnId;
+      logLine("Zendure-Cloud: Abo abgelehnt (" + was + ")" + String(g_clRejects >= 2 ? " - beide Varianten abgelehnt, naechster Versuch in 5 min" : " - versuche die andere Client-ID"));
+      clStop("Abo abgelehnt");
+      g_clRetryAt = millis() + (g_clRejects >= 2 ? 300000UL : 3000UL);
+    }
+  }
+  return true;
+}
+
+static void cloudTick() {
+  JsonObject cl = g_cfg["cloud"].as<JsonObject>();
+  bool enabled = cl && (cl["enabled"] | false);
+  String tok = cl ? String((const char*)(cl["apptoken"] | "")) : String("");
+  bool want = enabled && tok.length() && cloudHasDevices() && WiFi.status() == WL_CONNECTED;
+  if (!want) {
+    if (g_clConn) clStop(enabled ? "kein Geraet ueber die Cloud" : "Cloud aus");
+    g_clErr = "";
+    return;
+  }
+  if (g_clConn) {
+    if (!clAlive()) { clStop("Verbindung verloren"); g_clRetryAt = millis() + 5000UL; return; }
+    for (int guard = 0; guard < 8 && g_clConn; guard++) if (!clReadPacket()) break;
+    if (!g_clConn) return;
+    uint32_t now = millis();
+    if (now - g_clLastPing > 30000UL) { g_clLastPing = now; uint8_t pg[2] = {0xC0, 0x00}; clWrite(pg, 2); }
+    std::vector<String> topics;
+    String sk = clTopicList(topics);
+    if (sk != g_clSubKey) { clSubscribe(topics); g_clSubKey = sk; }
+    if (now - g_clLastPoll > 60000UL) { g_clLastPoll = now; clPollAll(); }
+    return;
+  }
+  if ((int32_t)(millis() - g_clRetryAt) < 0) return;
+  // Zugangsdaten holen
+  JsonDocument r;
+  String err;
+  if (!cloudApiRequest(tok, r, err)) {
+    g_clFails++;
+    g_clErr = err;
+    uint32_t wait = 30000UL << (g_clFails > 5 ? 4 : (g_clFails - 1));
+    if (wait > 600000UL) wait = 600000UL;
+    g_clRetryAt = millis() + wait;
+    logLine("Zendure-Cloud: Zugangsdaten nicht abrufbar (" + err + ") - naechster Versuch in " + String(wait / 1000) + " s");
+    return;
+  }
+  JsonObject m = r["data"]["mqtt"].as<JsonObject>();
+  String url = m ? String((const char*)(m["url"] | "")) : String("");
+  url.trim();
+  if (!url.length()) { g_clErr = "Cloud: keine MQTT-Zugangsdaten in der Antwort"; g_clFails++; g_clRetryAt = millis() + 60000UL; logLine("Zendure-Cloud: " + g_clErr); return; }
+  int ci = url.lastIndexOf(':');
+  String host = ci > 0 ? url.substring(0, ci) : url;
+  int port = ci > 0 ? url.substring(ci + 1).toInt() : 1883;
+  if (port <= 0) port = 1883;
+  String user = (const char*)(m["username"] | ""), pass = (const char*)(m["password"] | ""), cid = (const char*)(m["clientId"] | "");
+  if (cid.length()) { if (g_clOwnId) cid += "-zo"; }
+  else cid = "zendure-one-" + String((uint32_t)esp_random() & 0xFFFFFF, HEX);
+  g_clUseTls = (port == 8883);
+  bool ok;
+  if (g_clUseTls) { g_clTls.setInsecure(); ok = g_clTls.connect(host.c_str(), port, 5000); }
+  else ok = g_clCli.connect(host.c_str(), port, 5000);
+  if (!ok) {
+    g_clFails++; g_clErr = "Cloud-Broker nicht erreichbar";
+    uint32_t wait = 30000UL << (g_clFails > 5 ? 4 : (g_clFails - 1));
+    if (wait > 600000UL) wait = 600000UL;
+    g_clRetryAt = millis() + wait;
+    logLine("Zendure-Cloud: " + host + ":" + String(port) + " nicht erreichbar - naechster Versuch in " + String(wait / 1000) + " s");
+    return;
+  }
+  // MQTT 3.1 CONNECT (Protokollname MQIsdp), persistente Session
+  String vh;
+  clPutStr(vh, "MQIsdp");
+  vh += (char)3;
+  uint8_t flags = 0;
+  if (user.length()) flags |= 0x80;
+  if (pass.length()) flags |= 0x40;
+  vh += (char)flags;
+  vh += (char)0; vh += (char)60;
+  clPutStr(vh, cid);
+  if (user.length()) clPutStr(vh, user);
+  if (pass.length()) clPutStr(vh, pass);
+  String pkt;
+  pkt += (char)0x10;
+  clPutLen(pkt, vh.length());
+  pkt += vh;
+  clWrite((const uint8_t*)pkt.c_str(), pkt.length());
+  uint32_t t0 = millis();
+  while (clAvail() < 4 && millis() - t0 < 3000) delay(2);
+  uint8_t ack[4] = {0, 0, 0, 0xFF};
+  for (int i = 0; i < 4 && clAvail() > 0; i++) ack[i] = (uint8_t)clReadB();
+  if (ack[0] != 0x20 || ack[3] != 0x00) {
+    g_clFails++; g_clErrCount++;
+    g_clErr = "Cloud-Broker hat die Verbindung abgelehnt (" + String((int)ack[3]) + ")";
+    if (g_clUseTls) g_clTls.stop(); else g_clCli.stop();
+    if (g_clErrCount >= 4) { g_clErrCount = 0; g_clOwnId = !g_clOwnId; }
+    g_clRetryAt = millis() + 60000UL;
+    logLine("Zendure-Cloud: " + g_clErr);
+    return;
+  }
+  g_clConn = true; g_clFails = 0; g_clErrCount = 0; g_clErr = "";
+  g_clLastPing = millis(); g_clLastPoll = millis();
+  logLine("Zendure-Cloud verbunden (" + host + ":" + String(port) + ")");
+  std::vector<String> topics;
+  g_clSubKey = clTopicList(topics);
+  clSubscribe(topics);
+  clPollAll();
 }
 
 // ---------------------------------------------------------------- MQTT-Broker (lokal, max 3 Clients)
@@ -3902,7 +4266,9 @@ static void mqPublishCmdDoc(int idx, const char* tail, JsonDocument& cmd) {
   cmd["deviceId"] = g_rd[idx].deviceId;
   String out;
   serializeJson(cmd, out);
+  g_pubCloud = (g_rd[idx].via == "cloud");
   mqttPublish0(mqTopic(g_rd[idx], tail), out);
+  g_pubCloud = false;
 }
 
 static void mqAutoOff(int idx) {
@@ -3967,7 +4333,7 @@ static void mqWriteProps(int idx, const Plan& p) {
 
 /** Setzpunkt (W, + entladen / − laden) als gerätespezifischen MQTT-Befehl senden. */
 static bool mqttWriteDevice(int idx, const Plan& p) {
-  if (!g_mqConn) return false;
+  if (!mqUp(idx)) return false;
   int w = (p.acMode == 2) ? p.outputLimit : -p.inputLimit;
   String kind = mqKind(idx);
   const char* lb = g_rd[idx].label.c_str();
@@ -4311,6 +4677,7 @@ void loop() {
   notifyPump();
   mqttTick();
   mqttPollAllTick();
+  cloudTick();
   brokerTick();
   if (g_restartAt && millis() >= g_restartAt) {
     logLine("Neustart nach Config-Änderung");
