@@ -39,32 +39,27 @@ jobs:
         working-directory: pi/linux
         run: npx --yes esbuild@0.25.0 src/main.ts --bundle --platform=node --format=cjs --target=node24 --outfile=build/zen-one.cjs
 
-      - name: SEA-Blob erzeugen
-        working-directory: pi/linux
-        run: |
-          echo '{"main":"build/zen-one.cjs","output":"build/sea-prep.blob","disableExperimentalSEAWarning":true}' > build/sea-config.json
-          node --experimental-sea-config build/sea-config.json
-
-      - name: Programm zen-one bauen (SEA, ad-hoc signiert)
+      - name: Paket bauen (offizielles node + zen-one.cjs + Startskript)
         working-directory: pi/linux
         run: |
           PKG="build/pkg/zen-one-macos-${{ matrix.arch }}"
           mkdir -p "$PKG"
-          cp "$(command -v node)" "$PKG/zen-one"
-          codesign --remove-signature "$PKG/zen-one"
-          npx --yes postject@1.0.0-alpha.6 "$PKG/zen-one" NODE_SEA_BLOB build/sea-prep.blob --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2 --macho-segment-name NODE_SEA
-          codesign --sign - "$PKG/zen-one"
-          cp deploy/macos/*.command deploy/macos/LIESMICH.txt "$PKG/"
-          chmod +x "$PKG/zen-one" "$PKG"/*.command
-          codesign --verify --verbose "$PKG/zen-one"
-          file "$PKG/zen-one"
+          # node: die offizielle, von der OpenJS Foundation signierte Datei (unveraendert, keine Einbettung)
+          cp "$(command -v node)" "$PKG/node"
+          cp build/zen-one.cjs "$PKG/zen-one.cjs"
+          cp deploy/macos/zen-one deploy/macos/*.command deploy/macos/LIESMICH.txt "$PKG/"
+          chmod +x "$PKG/node" "$PKG/zen-one" "$PKG"/*.command
+          codesign --verify --verbose "$PKG/node"
+          codesign -dv "$PKG/node" 2>&1 | grep -E "Authority|Identifier|TeamIdentifier" || true
+          file "$PKG/node"
+          "$PKG/node" --version
 
       - name: Smoke-Test
         working-directory: pi/linux
         run: |
           PKG="build/pkg/zen-one-macos-${{ matrix.arch }}"
           export ZENDURE_PORT=18099 ZENDURE_NO_BROWSER=1 ZENDURE_DATA_DIR="$RUNNER_TEMP/zo-data"
-          "$PKG/zen-one" > "$RUNNER_TEMP/zo.log" 2>&1 &
+          "$PKG/zen-one" > "$RUNNER_TEMP/zo.log" 2>&1 &   # Startskript (setzt ZEN_ONE_MACAPP=1)
           PID=$!
           ok=0
           for i in $(seq 1 20); do

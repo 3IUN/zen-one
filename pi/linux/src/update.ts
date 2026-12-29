@@ -281,6 +281,67 @@ function findFile(dir: string, name: string, depth = 3): string | null {
   return null;
 }
 
+/**
+ * macOS-Paket einspielen: zen-one-macos-<arch>.zip enthält node, zen-one.cjs, das Startskript zen-one und die .command-Dateien.
+ * Ersetzt zen-one.cjs und zen-one im Programmordner (neben dem laufenden zen-one.cjs), node nur bei geänderter Größe.
+ * Unter launchd (ZEN_ONE_LAUNCHD=1) startet launchd den Prozess neu, sonst wird das Startskript neu gestartet.
+ */
+async function applyMacPackage(buf: Buffer, tag: string, ulog: (m: string) => void): Promise<{ changed: boolean; message: string; tag?: string; restart?: boolean }> {
+  const appDir = process.argv[1] ? dirname(process.argv[1]) : dirname(process.execPath);
+  const work = mkdtempSync(join(tmpdir(), "zo-mac-"));
+  const replaced: Array<{ target: string; old: string }> = [];
+  try {
+    const zipFile = join(work, "paket.zip");
+    writeFileSync(zipFile, buf);
+    execFileSync("ditto", ["-x", "-k", zipFile, join(work, "x")], { timeout: 120000, stdio: "ignore" });
+    const cjs = findFile(join(work, "x"), "zen-one.cjs");
+    if (!cjs) throw new Error("zen-one.cjs fehlt im Paket");
+    const src = dirname(cjs);
+    for (const name of ["zen-one.cjs", "zen-one", "node"]) {
+      const from = join(src, name);
+      if (!existsSync(from)) continue;
+      const target = join(appDir, name);
+      if (name === "node" && existsSync(target) && statSync(target).size === statSync(from).size) { ulog("node unverändert"); continue; }
+      const tmp = target + ".new";
+      copyFileSync(from, tmp);
+      chmodSync(tmp, name === "zen-one.cjs" ? 0o644 : 0o755);
+      const old = target + ".old";
+      try { rmSync(old, { force: true }); } catch { /* egal */ }
+      if (existsSync(target)) renameSync(target, old);
+      try {
+        renameSync(tmp, target);
+      } catch (e) {
+        try { if (existsSync(old)) renameSync(old, target); } catch { /* Rollback fehlgeschlagen */ }
+        throw e;
+      }
+      replaced.push({ target, old });
+      ulog(`ersetzt: ${target}`);
+    }
+  } catch (e) {
+    for (const r of replaced.reverse()) { try { renameSync(r.old, r.target); } catch { /* egal */ } }
+    ulog(`Update fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`);
+    throw e;
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  setTimeout(() => { for (const r of replaced) { try { rmSync(r.old, { force: true }); } catch { /* egal */ } } }, 15000).unref();
+  if (process.env.ZEN_ONE_LAUNCHD === "1") {
+    ulog("launchd startet das neue Programm");
+    return { changed: true, message: `Release ${tag} geladen – Neustart`, tag, restart: true };
+  }
+  try {
+    const launcher = join(appDir, "zen-one");
+    const child = spawn(launcher, [], { detached: true, stdio: "ignore", cwd: appDir, env: { ...process.env, ZENDURE_NO_BROWSER: "1" } });
+    child.on("error", (e) => ulog(`spawn error: ${e.message}`));
+    child.unref();
+    ulog(`neuer Prozess gestartet, pid ${child.pid ?? "?"}`);
+  } catch (e) {
+    ulog(`spawn threw: ${e instanceof Error ? e.message : String(e)}`);
+    throw e;
+  }
+  return { changed: true, message: `Release ${tag} geladen – Neustart`, tag };
+}
+
 /** Windows-exe: Release-Asset `zen-one-win-x64.exe`, Mac-Programm: `zen-one-macos-<arch>.zip` laden, laufende Datei tauschen, neu starten. */
 async function runExeUpdate(tag: string): Promise<{ changed: boolean; message: string; tag?: string; restart?: boolean }> {
   const logFile = join(dataDir(), "update.log");
@@ -303,27 +364,11 @@ async function runExeUpdate(tag: string): Promise<{ changed: boolean; message: s
   if (!dl.ok) throw new Error(`Download HTTP ${dl.status}`);
   const buf = Buffer.from(await dl.arrayBuffer());
   ulog(`Download ok: ${buf.length} B`);
+  if (mac) return await applyMacPackage(buf, tag, ulog);
   const exe = process.execPath;
   const tmp = exe + ".new";
   const old = exe + ".old";
-  if (mac) {
-    // Paket auspacken (ditto ist auf jedem Mac vorhanden) und das Programm "zen-one" daraus nehmen
-    const work = mkdtempSync(join(tmpdir(), "zo-mac-"));
-    try {
-      const zipFile = join(work, "paket.zip");
-      writeFileSync(zipFile, buf);
-      execFileSync("ditto", ["-x", "-k", zipFile, join(work, "x")], { timeout: 60000, stdio: "ignore" });
-      const bin = findFile(join(work, "x"), "zen-one");
-      if (!bin) throw new Error("Programm zen-one fehlt im Paket");
-      copyFileSync(bin, tmp);
-      chmodSync(tmp, 0o755);
-      ulog(`Paket ausgepackt: ${bin}`);
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
-  } else {
-    writeFileSync(tmp, buf);
-  }
+  writeFileSync(tmp, buf);
   try { rmSync(old, { force: true }); } catch { /* egal */ }
   try {
     renameSync(exe, old); // laufende exe darf unter Windows umbenannt werden
@@ -340,16 +385,9 @@ async function runExeUpdate(tag: string): Promise<{ changed: boolean; message: s
     ulog(`rename neu fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`);
     throw e;
   }
-  // Mac-Autostart (launchd, KeepAlive): nur beenden, launchd startet die neue Datei selbst
-  if (mac && process.env.ZEN_ONE_LAUNCHD === "1") {
-    ulog("launchd startet das neue Programm");
-    setTimeout(() => { try { rmSync(old, { force: true }); } catch { /* egal */ } }, 15000).unref();
-    return { changed: true, message: `Release ${tag} geladen – Neustart`, tag, restart: true };
-  }
   // Neuen Prozess direkt starten (er wartet selbst auf einen freien Port – EADDRINUSE-Retry in main.ts)
   try {
-    const env = mac ? { ...process.env, ZENDURE_NO_BROWSER: "1" } : process.env;
-    const child = spawn(exe, [], { detached: true, stdio: "ignore", cwd: dirname(exe), env });
+    const child = spawn(exe, [], { detached: true, stdio: "ignore", cwd: dirname(exe) });
     child.on("error", (e) => ulog(`spawn error: ${e.message}`));
     ulog(`neuer Prozess gestartet, pid ${child.pid ?? "?"}`);
     child.unref();

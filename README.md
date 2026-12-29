@@ -108,20 +108,20 @@ Der Update-Knopf im Dashboard lädt später die neue exe, tauscht sie aus und st
 
 ### macOS (Programm, Apple Silicon und Intel)
 
-Wie die Windows-EXE: ein eigenständiges Programm ohne Node-Installation. Im [neuesten Release](https://github.com/3IUN/zen-one/releases/latest) das passende Paket laden: **`zen-one-macos-arm64.zip`** (Apple Silicon: M1 und neuer) oder **`zen-one-macos-x64.zip`** (Intel-Mac). Welcher Chip? Apfel-Menü → „Über diesen Mac“.
+Wie die Windows-EXE ohne Node-Installation: Das Paket bringt alles mit. Im [neuesten Release](https://github.com/3IUN/zen-one/releases/latest) das passende Paket laden: **`zen-one-macos-arm64.zip`** (Apple Silicon: M1 und neuer) oder **`zen-one-macos-x64.zip`** (Intel-Mac). Welcher Chip? Apfel-Menü → „Über diesen Mac“.
 
 1. Zip entpacken (Doppelklick).
 2. **Einmalig die Download-Markierung entfernen**, sonst meldet macOS, die Datei könne nicht geöffnet werden. Terminal öffnen und ausführen (Ordnername ggf. anpassen):
    ```
    xattr -dr com.apple.quarantine ~/Downloads/zen-one-macos-arm64
    ```
-   Alternativ: Systemeinstellungen → Datenschutz & Sicherheit → bei der Meldung zu `zen-one` auf „Trotzdem öffnen“.
+   Alternativ: Systemeinstellungen → Datenschutz & Sicherheit → bei der Meldung auf „Trotzdem öffnen“.
 3. **`Starten.command`** doppelklicken. Das Dashboard öffnet sich im Browser (`http://localhost:8080/`), das Terminal-Fenster bleibt offen.
 4. **Dauerbetrieb:** `Autostart-einrichten.command` startet zen-one beim Anmelden und nach Abstürzen und Updates automatisch (Hintergrunddienst per launchd, Log: `~/Library/Logs/zen-one.log`). Mit `Autostart-entfernen.command` wieder entfernen.
 
 Einstellungen und Statistik liegen in `~/Library/Application Support/zen-one`. Der **Update-Knopf** im Dashboard lädt das neue Programm, tauscht es aus und startet neu.
 
-**Das Programm ist nicht von Apple notarisiert** (kein Entwicklerkonto). Deshalb der Schritt 2; die Datei ist „ad-hoc“ signiert, das genügt für Apple Silicon. **Hinweis:** Der Mac-Build wird automatisch gebaut und beim Bauen kurz gestartet (Dashboard erreichbar, Datenordner angelegt); auf einem echten Mac ist er bisher nicht ausprobiert – Rückmeldungen willkommen.
+**Das Paket enthält das offizielle, signierte `node` von nodejs.org** plus `zen-one.cjs` und ein Startskript. Die Skripte von zen-one selbst sind nicht von Apple notarisiert (kein Entwicklerkonto), deshalb der Schritt 2. **Hinweis:** Der Mac-Build wird automatisch gebaut und beim Bauen kurz gestartet (Dashboard erreichbar, Datenordner angelegt); auf einem echten Mac ist er bisher nicht ausprobiert – Rückmeldungen willkommen.
 
 **iPad:** Auf dem iPad läuft kein Node und kein Hintergrunddienst, der Regler selbst läuft dort nicht. Als **Anzeige** geht es: Dashboard des Pi/PC/Mac in Safari öffnen und über „Zum Home-Bildschirm“ als Vollbild-Symbol ablegen.
 

@@ -4,7 +4,7 @@
 
 - Zielgerät 1: **Raspberry Pi** (Node.js, alles inkl. Historie)
 - Zielgerät 2: **ESP32-S3** (Slim-Edition inkl. Dashboard, gleiche API)
-- Zielgerät 3: **Windows** und **macOS** (derselbe Node-Code; fertige Programme als Release-Dateien)
+- Zielgerät 3: **Windows** und **macOS** (derselbe Node-Code; fertige Pakete bzw. Programme als Release-Dateien)
 
 **Status: Regler, Dashboard, Konfigurator, Zeitplan, Watchdog, Statistik, MQTT, Bericht, Update-Check sowie Windows- und macOS-Edition sind umgesetzt** (macOS bisher nur im Build getestet, nicht auf einem echten Mac).
 

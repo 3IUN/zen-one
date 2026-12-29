@@ -1,0 +1,5 @@
+#!/bin/bash
+# Startskript: startet das mitgelieferte node mit zen-one.cjs (liegt im selben Ordner).
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export ZEN_ONE_MACAPP=1
+exec "$DIR/node" "$DIR/zen-one.cjs" "$@"

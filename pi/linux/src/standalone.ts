@@ -1,15 +1,15 @@
-// Eigenständige Programme (Node SEA): Windows-EXE und macOS-Programm. Reine Erkennung ohne Abhängigkeiten
-// (läuft auch gebündelt als CJS und in nodejs-mobile; kein `node:sea`, das es dort nicht gibt).
-import { basename } from "node:path";
+// Eigenständige Programme: Windows-EXE (Node SEA) und macOS-Programm (Paket mit offiziellem node, zen-one.cjs und
+// Startskript `zen-one`, das ZEN_ONE_MACAPP=1 setzt). Reine Erkennung ohne Abhängigkeiten
+// (läuft auch gebündelt als CJS und in nodejs-mobile).
 
 /** Windows: `zen-one-win-x64.exe` (nicht `node.exe`). */
 export function isWinExe(): boolean {
   return process.platform === "win32" && process.execPath.toLowerCase().endsWith(".exe") && !/node\.exe$/i.test(process.execPath);
 }
 
-/** macOS: das Programm `zen-one` aus `zen-one-macos-<arch>.zip` (nicht der Node-Interpreter `node`). */
+/** macOS: gestartet über das Startskript `zen-one` aus `zen-one-macos-<arch>.zip` (setzt ZEN_ONE_MACAPP=1). */
 export function isMacApp(): boolean {
-  return process.platform === "darwin" && !/^node(\d.*)?$/i.test(basename(process.execPath));
+  return process.platform === "darwin" && process.env.ZEN_ONE_MACAPP === "1";
 }
 
 export function isStandalone(): boolean {

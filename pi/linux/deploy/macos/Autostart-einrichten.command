@@ -3,20 +3,22 @@
 # Programm und Daten liegen dann in ~/Library/Application Support/zen-one, Log in ~/Library/Logs/zen-one.log
 cd "$(dirname "$0")" || exit 1
 LABEL="de.zen-one"
-SRC="$PWD/zen-one"
+SRC="$PWD"
 DEST="$HOME/Library/Application Support/zen-one"
-BIN="$DEST/zen-one"
+BIN="$DEST/zen-one"   # Startskript (startet node + zen-one.cjs)
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/zen-one.log"
 
-if [ ! -f "$SRC" ]; then echo "Das Programm 'zen-one' fehlt neben diesem Skript."; exit 1; fi
+for f in node zen-one.cjs zen-one; do
+  if [ ! -f "$SRC/$f" ]; then echo "Die Datei '$f' fehlt neben diesem Skript."; exit 1; fi
+done
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs" || exit 1
 
 # alten Dienst beenden (falls schon eingerichtet), dann Programm kopieren
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || launchctl unload "$PLIST" 2>/dev/null || true
-cp -f "$SRC" "$BIN" || exit 1
-chmod +x "$BIN"
-xattr -dr com.apple.quarantine "$BIN" 2>/dev/null || true
+cp -f "$SRC/node" "$SRC/zen-one.cjs" "$SRC/zen-one" "$DEST/" || exit 1
+chmod +x "$DEST/node" "$DEST/zen-one"
+xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
 
 cat > "$PLIST" <<PLISTEOF
 <?xml version="1.0" encoding="UTF-8"?>

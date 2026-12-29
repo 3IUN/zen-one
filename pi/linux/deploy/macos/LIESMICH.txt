@@ -7,7 +7,7 @@ Schnellstart
      xattr -dr com.apple.quarantine .
    (Das entfernt die Download-Markierung. Ohne sie meldet macOS, die Datei koenne nicht geoeffnet werden.
     Alternativ: Systemeinstellungen > Datenschutz & Sicherheit > "Trotzdem oeffnen".)
-3. "Starten.command" doppelklicken. Das Dashboard oeffnet sich im Browser: http://localhost:8080/
+3. "Starten.command" doppelklicken (oder im Terminal: ./zen-one). Das Dashboard oeffnet sich im Browser: http://localhost:8080/
 
 Dauerbetrieb
 - "Autostart-einrichten.command": zen-one startet beim Anmelden und nach Updates automatisch.
