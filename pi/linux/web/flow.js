@@ -161,7 +161,11 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .soc-low,.soc-high{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(-45deg,rgba(var(--ov),.22) 0 3px,rgba(var(--ov),.06) 3px 6px);pointer-events:none}
 .soc-low{left:0;border-right:1px solid rgba(var(--ov),.5)}
 .soc-high{right:0;border-left:1px solid rgba(var(--ov),.5)}
-.soc,.soc-row{cursor:pointer}
+*{-webkit-tap-highlight-color:transparent}
+.core,.hub,.hub-wrap,.node,.temp,.brand,.full-line{-webkit-user-select:none;user-select:none}
+.soc,.soc-row{cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.soc-row *,.avail *{-webkit-user-select:none;user-select:none}
+.node.bat{-webkit-user-select:none;user-select:none}
 .volt-band{display:none;position:absolute;top:0;bottom:0;left:0;width:0;min-width:3px;border-radius:inherit;background:linear-gradient(90deg,rgba(var(--sc,var(--c)),.65),rgb(var(--sc,var(--c))))}
 .node.volt .soc-fill,.node.volt .soc-low,.node.volt .soc-high{display:none}
 .node.volt .volt-band{display:block}

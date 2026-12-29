@@ -269,6 +269,12 @@ async function main() {
     eq(t3.l1, "Ladestand", "zurueck: Beschriftung 1"); eq(t3.l2, "verfügbar", "zurueck: Beschriftung 2");
     eq(t3.fill, "block", "zurueck: SoC-Fuellung sichtbar");
     await click('.node.bat[data-k="bat1"] .soc');
+    // Kein blaues Feld beim Tippen: Tipp-Hervorhebung aus und Text nicht markierbar
+    const sty = JSON.parse(await ev(`(()=>{const n=${tile(0)};const g=(e)=>{const c=getComputedStyle(e);return {tap:c.webkitTapHighlightColor,sel:c.userSelect||c.webkitUserSelect};};return JSON.stringify({node:g(n),soc:g(n.querySelector('.soc')),row:g(n.querySelector('.soc-row')),avail:g(n.querySelector('.avail'))})})()`));
+    for (const k of ["node", "soc", "row"]) eq(sty[k].tap, "rgba(0, 0, 0, 0)", "Tipp-Hervorhebung aus (" + k + ")");
+    const mid = JSON.parse(await ev(`(()=>{const g=(e)=>{const c=getComputedStyle(e);return {tap:c.webkitTapHighlightColor,sel:c.userSelect||c.webkitUserSelect};};return JSON.stringify({core:g(${R}.querySelector('.core')),hub:g(${R}.querySelector('.hub')),solar:g(${R}.querySelector('.node.pv')||${R}.querySelector('.node'))})})()`));
+    for (const k of ["core", "hub", "solar"]) { eq(mid[k].tap, "rgba(0, 0, 0, 0)", "Tipp-Hervorhebung aus (Mitte/" + k + ")"); eq(mid[k].sel, "none", "Text nicht markierbar (Mitte/" + k + ")"); }
+    for (const k of ["soc", "row", "avail"]) eq(sty[k].sel, "none", "Text nicht markierbar (" + k + ")");
     // Layout: die Zellspannungs-Ansicht darf nie hoeher sein als der Ladestand (Zeilen duerfen nicht umbrechen) - Desktop und Handy
     for (const w of [1280, 390, 320]) {
       await send("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: w < 600 });
