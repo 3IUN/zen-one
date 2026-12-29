@@ -7,6 +7,7 @@ import { homedir, platform, release, arch } from "node:os";
 import { dirname, join } from "node:path";
 import type { AppConfig } from "./core/types.ts";
 import type { Regulator } from "./regulator.ts";
+import { isMacApp } from "./standalone.ts";
 import { VERSION } from "./version.ts";
 
 // Projektwurzel (pi/linux) ohne import.meta (funktioniert auch gebuendelt als CJS/EXE).
@@ -41,12 +42,13 @@ export function isExe(): boolean {
 /** Edition als Text, passend zu den Optionen des GitHub-Bug-Formulars. */
 export function editionLabel(): string {
   if (isExe()) return "Windows (EXE)";
+  if (isMacApp()) return "macOS (Programm)";
   return "Raspberry Pi / Linux (Node)";
 }
 
 /** Woher stammt der laufende Stand? Git-Checkout (Branch/Commit), sonst Release-Archiv bzw. EXE. */
 export function buildSource(): BuildSource {
-  if (isExe()) return { source: "exe", branch: "", commit: "", date: "", dirty: false };
+  if (isExe() || isMacApp()) return { source: "exe", branch: "", commit: "", date: "", dirty: false };
   if (existsSync(join(ROOT, "..", "..", ".git")) || existsSync(join(ROOT, ".git"))) {
     const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]);
     if (branch) {
@@ -134,9 +136,9 @@ export function buildDiagnostics(regulator: Regulator | null, opts: { mode?: "is
   const snap: any = regulator ? regulator.getSnapshot() : null;
   const o: string[] = [];
   o.push("### Diagnose ZEN ONE", "");
-  o.push(`- Version: \`${VERSION}\`` + (isExe() ? " (Windows-EXE)" : ""));
+  o.push(`- Version: \`${VERSION}\`` + (isExe() ? " (Windows-EXE)" : isMacApp() ? " (macOS-Programm)" : ""));
   if (b.source === "git") o.push(`- Stand: Git-Branch \`${b.branch}\`, Commit \`${b.commit}\` (${b.date})${b.dirty ? ", lokal geaendert" : ""}`);
-  else o.push(`- Stand: ${b.source === "exe" ? "Windows-EXE (Release)" : "Release-Archiv (kein Git)"}`);
+  else o.push(`- Stand: ${b.source === "exe" ? (isMacApp() ? "macOS-Programm (Release)" : "Windows-EXE (Release)") : "Release-Archiv (kein Git)"}`);
   const w = branchWarning(b);
   if (w) o.push(`- **WARNUNG:** ${w}`);
   o.push(`- System: ${platform()} ${release()} (${arch()}), Node ${process.versions.node}`);

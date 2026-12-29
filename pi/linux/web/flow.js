@@ -161,6 +161,10 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .soc-low,.soc-high{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(-45deg,rgba(var(--ov),.22) 0 3px,rgba(var(--ov),.06) 3px 6px);pointer-events:none}
 .soc-low{left:0;border-right:1px solid rgba(var(--ov),.5)}
 .soc-high{right:0;border-left:1px solid rgba(var(--ov),.5)}
+.soc,.soc-row{cursor:pointer}
+.volt-band{display:none;position:absolute;top:0;bottom:0;left:0;width:0;min-width:3px;border-radius:inherit;background:linear-gradient(90deg,rgba(var(--sc,var(--c)),.65),rgb(var(--sc,var(--c))))}
+.node.volt .soc-fill,.node.volt .soc-low,.node.volt .soc-high{display:none}
+.node.volt .volt-band{display:block}
 .soc-row{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px;margin-top:7px;font-size:.74em;color:rgb(var(--mut))}
 .soc-row b{color:var(--txt);font-weight:650;font-variant-numeric:tabular-nums;margin-left:auto}
 .avail{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px;margin-top:6px;font-size:.74em;color:#8fe3a8}
@@ -339,6 +343,7 @@ class ZoFlow extends HTMLElement {
     this._devs = -1;
     this._anim = {};
     this._fullShow = {};
+    this._voltShow = {};   // Kachel: true = Min./Max.-Zellspannung statt Ladestand
     this._raf = null;
   }
 
@@ -381,9 +386,9 @@ class ZoFlow extends HTMLElement {
         ${inv ? '' : `<div class="full-line" data-full="${i}" title="Letzte Vollladung (100 %) – antippen für Datum">—</div>`}
         <div class="val"><span class="num">—</span><span class="unit">W</span></div>
         <div class="tag"></div>
-        ${inv ? '' : `<div class="soc"><div class="soc-fill"></div><div class="soc-low"></div><div class="soc-high"></div></div>
-        <div class="soc-row"><span>Ladestand</span><b class="soc-txt">—</b></div>
-        <div class="avail"><span>verfügbar</span><b class="avail-kwh">—</b></div>`}
+        ${inv ? '' : `<div class="soc" title="Antippen: Zellspannung (min/max) ⇄ Ladestand"><div class="soc-fill"></div><div class="soc-low"></div><div class="soc-high"></div><div class="volt-band"></div></div>
+        <div class="soc-row" title="Antippen: Zellspannung (min/max) ⇄ Ladestand"><span class="soc-lbl">Ladestand</span><b class="soc-txt">—</b></div>
+        <div class="avail"><span class="avail-lbl">verfügbar</span><b class="avail-kwh">—</b></div>`}
       </div>`;
     }).join('');
 
@@ -489,6 +494,15 @@ class ZoFlow extends HTMLElement {
       this._fullShow[i] = !this._fullShow[i];
       if (this._st) this._update();
     }));
+    // Klick auf die SoC-Leiste (bzw. die Zeile "Ladestand"): Kachel wechselt zwischen Ladestand und Min./Max.-Zellspannung
+    this._$$('.node.bat').forEach((node) => {
+      const i = Number(node.dataset.i);
+      node.querySelectorAll('.soc, .soc-row').forEach((el) => el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._voltShow[i] = !this._voltShow[i];
+        if (this._st) this._update();
+      }));
+    });
     const core = this._$('.core');
     if (core) core.addEventListener('click', () => this._openDetail('hub'));
     const dlg = this._$('dialog.det');
@@ -699,6 +713,34 @@ class ZoFlow extends HTMLElement {
         const cap = Number(d.capacityKwh) || 0;
         const avail = cap > 0 ? Math.max(0, ((d.soc - (d.minSoc ?? 0)) / 100) * cap) : null;
         avB.textContent = d.available ? (avail === null ? '—' : fmtKwh(avail) + ' kWh') : '–';
+      }
+      // Ansicht Zellspannung: kleinste/größte Zellspannung über alle Packs des Geräts (Klick auf die SoC-Leiste)
+      {
+        const vOn = !!(this._voltShow && this._voltShow[i]);
+        node.classList.toggle('volt', vOn);
+        const l1 = node.querySelector('.soc-lbl'), l2 = node.querySelector('.avail-lbl');
+        if (l1) l1.textContent = vOn ? 'Min.\u00a0Volt' : 'Ladestand';
+        if (l2) l2.textContent = vOn ? 'Max.\u00a0Volt' : 'verfügbar';
+        if (vOn) {
+          let vmin = null, vmax = null;
+          for (const pk of (d.packs || [])) {
+            const a = pk.minVolt === null || pk.minVolt === undefined ? NaN : Number(pk.minVolt);
+            const b = pk.maxVolt === null || pk.maxVolt === undefined ? NaN : Number(pk.maxVolt);
+            if (isFinite(a) && a > 0) vmin = vmin === null ? a : Math.min(vmin, a);
+            if (isFinite(b) && b > 0) vmax = vmax === null ? b : Math.max(vmax, b);
+          }
+          if (!d.available) { vmin = null; vmax = null; }
+          if (socB) socB.textContent = vmin === null ? '–' : fmtKwh(vmin) + '\u00a0V';
+          if (avB) avB.textContent = vmax === null ? '–' : fmtKwh(vmax) + '\u00a0V';
+          // Band zwischen kleinster und größter Zellspannung auf der Skala 2,8 V … 3,7 V (bei höherer Spannung bis 4,3 V)
+          const band = node.querySelector('.volt-band');
+          if (band) {
+            const lo = 2.8, hi = (vmax !== null && vmax > 3.7) ? 4.3 : 3.7;
+            const pc = (v) => Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100));
+            if (vmin === null || vmax === null) { band.style.left = '0%'; band.style.width = '0%'; }
+            else { band.style.left = pc(vmin).toFixed(1) + '%'; band.style.width = Math.max(1.5, pc(vmax) - pc(vmin)).toFixed(1) + '%'; }
+          }
+        }
       }
       // Letzte Vollladung (100 %): "vor 1 Tag" usw. + Farbe wie Surfer (frisch/alternd/alt)
       const fullEl = node.querySelector('.full-line');

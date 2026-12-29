@@ -1,0 +1,102 @@
+name: macOS
+
+on:
+  release:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release-Tag, an das die Pakete gehaengt werden (leer = nur bauen, Artefakt)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Web-Assets einbetten
+        working-directory: pi/linux
+        run: node tools/gen_web_embed.mjs
+
+      - name: Buendeln (esbuild)
+        working-directory: pi/linux
+        run: npx --yes esbuild@0.25.0 src/main.ts --bundle --platform=node --format=cjs --target=node24 --outfile=build/zen-one.cjs
+
+      - name: SEA-Blob erzeugen
+        working-directory: pi/linux
+        run: |
+          echo '{"main":"build/zen-one.cjs","output":"build/sea-prep.blob","disableExperimentalSEAWarning":true}' > build/sea-config.json
+          node --experimental-sea-config build/sea-config.json
+
+      - name: Programm zen-one bauen (SEA, ad-hoc signiert)
+        working-directory: pi/linux
+        run: |
+          PKG="build/pkg/zen-one-macos-${{ matrix.arch }}"
+          mkdir -p "$PKG"
+          cp "$(command -v node)" "$PKG/zen-one"
+          codesign --remove-signature "$PKG/zen-one"
+          npx --yes postject@1.0.0-alpha.6 "$PKG/zen-one" NODE_SEA_BLOB build/sea-prep.blob --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2 --macho-segment-name NODE_SEA
+          codesign --sign - "$PKG/zen-one"
+          cp deploy/macos/*.command deploy/macos/LIESMICH.txt "$PKG/"
+          chmod +x "$PKG/zen-one" "$PKG"/*.command
+          codesign --verify --verbose "$PKG/zen-one"
+          file "$PKG/zen-one"
+
+      - name: Smoke-Test
+        working-directory: pi/linux
+        run: |
+          PKG="build/pkg/zen-one-macos-${{ matrix.arch }}"
+          export ZENDURE_PORT=18099 ZENDURE_NO_BROWSER=1 ZENDURE_DATA_DIR="$RUNNER_TEMP/zo-data"
+          "$PKG/zen-one" > "$RUNNER_TEMP/zo.log" 2>&1 &
+          PID=$!
+          ok=0
+          for i in $(seq 1 20); do
+            sleep 1
+            if curl -fsS http://127.0.0.1:18099/api/health > "$RUNNER_TEMP/health.json" 2>/dev/null; then ok=1; break; fi
+          done
+          cat "$RUNNER_TEMP/zo.log" || true
+          if [ "$ok" != "1" ]; then kill $PID 2>/dev/null || true; echo "Start fehlgeschlagen"; exit 1; fi
+          cat "$RUNNER_TEMP/health.json"; echo
+          curl -fsS http://127.0.0.1:18099/api/buildinfo | tee "$RUNNER_TEMP/build.json"; echo
+          DASH=$(curl -fsS http://127.0.0.1:18099/ | wc -c); echo "dashboard bytes: $DASH"
+          kill $PID 2>/dev/null || true
+          grep -q '"edition":"macOS (Programm)"' "$RUNNER_TEMP/build.json" || { echo "Edition nicht erkannt"; exit 1; }
+          [ "$DASH" -gt 1000 ] || { echo "Dashboard leer"; exit 1; }
+          test -f "$ZENDURE_DATA_DIR/config.json" || { echo "Datenordner nicht benutzt: $ZENDURE_DATA_DIR"; ls -la "$ZENDURE_DATA_DIR" || true; exit 1; }
+
+      - name: Paket packen (zip, Berechtigungen bleiben erhalten)
+        working-directory: pi/linux/build/pkg
+        run: |
+          ditto -c -k --keepParent "zen-one-macos-${{ matrix.arch }}" "../zen-one-macos-${{ matrix.arch }}.zip"
+          ls -l ../zen-one-macos-${{ matrix.arch }}.zip
+
+      - name: Build-Artefakt speichern
+        uses: actions/upload-artifact@v4
+        with:
+          name: zen-one-macos-${{ matrix.arch }}
+          path: pi/linux/build/zen-one-macos-${{ matrix.arch }}.zip
+          if-no-files-found: error
+
+      - name: Release-Asset anhaengen
+        if: github.event_name == 'release' || inputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+          files: pi/linux/build/zen-one-macos-${{ matrix.arch }}.zip

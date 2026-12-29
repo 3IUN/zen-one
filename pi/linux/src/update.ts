@@ -3,10 +3,11 @@
 // Remote: neuestes Release (tag_name, published_at) von GitHub.
 
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dataDir } from "./config.ts";
 import { dirname, join } from "node:path";
+import { isMacApp, releaseAssetName } from "./standalone.ts";
 import { VERSION } from "./version.ts";
 
 export const REPO = "3IUN/zen-one";
@@ -163,8 +164,8 @@ export async function runUpdate(): Promise<{ changed: boolean; message: string; 
   if (!info.remote || !info.releaseTag) throw new Error("keine Release-Information von GitHub");
   if (!info.updateAvailable) return { changed: false, message: "aktuell" };
 
-  // Portable Windows-exe: neue exe aus dem Release laden und sich selbst ersetzen.
-  if (process.platform === "win32" && process.execPath.toLowerCase().endsWith(".exe")) {
+  // Portable Windows-exe bzw. Mac-Programm: neue Datei aus dem Release laden und sich selbst ersetzen.
+  if ((process.platform === "win32" && process.execPath.toLowerCase().endsWith(".exe")) || isMacApp()) {
     return await runExeUpdate(info.releaseTag);
   }
 
@@ -267,8 +268,21 @@ async function runArchiveUpdate(tag: string, token: string | null): Promise<{ ch
   };
 }
 
-/** Windows-exe: Release-Asset `zen-one-win-x64.exe` laden, laufende exe tauschen, neu starten. */
-async function runExeUpdate(tag: string): Promise<{ changed: boolean; message: string; tag?: string }> {
+/** Datei `name` in dir (höchstens 3 Ebenen tief) suchen. */
+function findFile(dir: string, name: string, depth = 3): string | null {
+  for (const e of readdirSync(dir)) {
+    const p = join(dir, e);
+    try {
+      const st = statSync(p);
+      if (st.isFile() && e === name) return p;
+      if (st.isDirectory() && depth > 0) { const r = findFile(p, name, depth - 1); if (r) return r; }
+    } catch { /* egal */ }
+  }
+  return null;
+}
+
+/** Windows-exe: Release-Asset `zen-one-win-x64.exe`, Mac-Programm: `zen-one-macos-<arch>.zip` laden, laufende Datei tauschen, neu starten. */
+async function runExeUpdate(tag: string): Promise<{ changed: boolean; message: string; tag?: string; restart?: boolean }> {
   const logFile = join(dataDir(), "update.log");
   const ulog = (m: string) => { try { appendFileSync(logFile, `${new Date().toISOString()} ${m}\n`); } catch { /* egal */ } };
   ulog(`Update auf ${tag} gestartet (${process.execPath})`);
@@ -278,8 +292,10 @@ async function runExeUpdate(tag: string): Promise<{ changed: boolean; message: s
   const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers, signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error(`GitHub Release HTTP ${res.status}`);
   const j = (await res.json()) as { assets?: Array<{ name?: string; browser_download_url?: string }> };
-  const asset = (j.assets ?? []).find((a) => a.name === "zen-one-win-x64.exe");
-  if (!asset || !asset.browser_download_url) throw new Error("Release-Asset zen-one-win-x64.exe fehlt");
+  const mac = isMacApp();
+  const assetName = releaseAssetName();
+  const asset = (j.assets ?? []).find((a) => a.name === assetName);
+  if (!asset || !asset.browser_download_url) throw new Error(`Release-Asset ${assetName} fehlt`);
   const dl = await fetch(asset.browser_download_url, {
     headers: { "User-Agent": "zendure-one", ...(tok ? { Authorization: `Bearer ${tok}` } : {}) },
     signal: AbortSignal.timeout(120000),
@@ -290,7 +306,24 @@ async function runExeUpdate(tag: string): Promise<{ changed: boolean; message: s
   const exe = process.execPath;
   const tmp = exe + ".new";
   const old = exe + ".old";
-  writeFileSync(tmp, buf);
+  if (mac) {
+    // Paket auspacken (ditto ist auf jedem Mac vorhanden) und das Programm "zen-one" daraus nehmen
+    const work = mkdtempSync(join(tmpdir(), "zo-mac-"));
+    try {
+      const zipFile = join(work, "paket.zip");
+      writeFileSync(zipFile, buf);
+      execFileSync("ditto", ["-x", "-k", zipFile, join(work, "x")], { timeout: 60000, stdio: "ignore" });
+      const bin = findFile(join(work, "x"), "zen-one");
+      if (!bin) throw new Error("Programm zen-one fehlt im Paket");
+      copyFileSync(bin, tmp);
+      chmodSync(tmp, 0o755);
+      ulog(`Paket ausgepackt: ${bin}`);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  } else {
+    writeFileSync(tmp, buf);
+  }
   try { rmSync(old, { force: true }); } catch { /* egal */ }
   try {
     renameSync(exe, old); // laufende exe darf unter Windows umbenannt werden
@@ -307,9 +340,16 @@ async function runExeUpdate(tag: string): Promise<{ changed: boolean; message: s
     ulog(`rename neu fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`);
     throw e;
   }
+  // Mac-Autostart (launchd, KeepAlive): nur beenden, launchd startet die neue Datei selbst
+  if (mac && process.env.ZEN_ONE_LAUNCHD === "1") {
+    ulog("launchd startet das neue Programm");
+    setTimeout(() => { try { rmSync(old, { force: true }); } catch { /* egal */ } }, 15000).unref();
+    return { changed: true, message: `Release ${tag} geladen – Neustart`, tag, restart: true };
+  }
   // Neuen Prozess direkt starten (er wartet selbst auf einen freien Port – EADDRINUSE-Retry in main.ts)
   try {
-    const child = spawn(exe, [], { detached: true, stdio: "ignore", cwd: dirname(exe) });
+    const env = mac ? { ...process.env, ZENDURE_NO_BROWSER: "1" } : process.env;
+    const child = spawn(exe, [], { detached: true, stdio: "ignore", cwd: dirname(exe), env });
     child.on("error", (e) => ulog(`spawn error: ${e.message}`));
     ulog(`neuer Prozess gestartet, pid ${child.pid ?? "?"}`);
     child.unref();

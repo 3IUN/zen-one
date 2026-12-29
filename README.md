@@ -15,7 +15,7 @@ Im Repo liegen mehrere Editionen:
 
 | Ordner | Edition | Technik |
 |---|---|---|
-| [`pi/linux`](pi/linux/README.md) | **Pi / Linux / Windows** — volle Edition (Regler, Dashboard, Energiefluss, Konfigurator, Zeitplan, Watchdog, Benachrichtigungen, Statistik, Bericht, MQTT, Update-Check) | Node.js ≥ 24, natives TypeScript, keine npm-Pakete, node:sqlite |
+| [`pi/linux`](pi/linux/README.md) | **Pi / Linux / Windows / macOS** — volle Edition (Regler, Dashboard, Energiefluss, Konfigurator, Zeitplan, Watchdog, Benachrichtigungen, Statistik, Bericht, MQTT, Update-Check) | Node.js ≥ 24, natives TypeScript, keine npm-Pakete, node:sqlite |
 | [`esp`](esp/README.md) | **ESP32-S3** — eigenständige Firmware mit gleichem API (Regler, Dashboard, Konfigurator, Bericht, OTA) | Arduino C++, LittleFS, WebServer |
 | [`android`](android/README.md) | **Android-App „ZEN ONE“** — zen-one läuft komplett im Handy (Regler, Dashboard, Konfigurator), Cloud-Zähler für Shelly und Zendure D0 | Java + nodejs-mobile (Node 18), WebView |
 | [`android-wrapper`](android-wrapper/README.md) | **Android-App „ZEN ONE Wrapper“** — zeigt das Dashboard deines Pi im Vollbild, wechselt automatisch zwischen Heimnetz und Tailscale | Java, WebView (ca. 1 MB) |
@@ -36,13 +36,13 @@ Im Repo liegen mehrere Editionen:
 
 Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** ausgeliefert und lässt sich von **jedem Gerät im eigenen Netzwerk per Browser öffnen** – Handy, Tablet, PC oder Echo Show/Kiosk. Einfach die Adresse `http://<IP-des-Pi>:8080/` im Browser eingeben (Pi: standardmäßig Port 8080, ESP: eigene IP). Ein Login ist standardmäßig nicht nötig.
 
-**Als App installieren (PWA):** ZEN ONE ist eine installierbare Progressive Web App. Auf **Android** (Chrome): Browser-Menü **⋮ → „Zum Startbildschirm hinzufügen“ / „App installieren“** – öffnet dann **kiosk-artig im Vollbild** (`display: fullscreen`, ohne Browser-Leiste) mit eigenem Icon. Auf **Windows** (Edge): **„… → Apps → Diese Website als App installieren“**. Im Konfigurator gibt es dazu den Button **„📱 Als App installieren“** (erscheint, sobald der Browser die Installation anbietet; eine HTTPS-Verbindung ist nötig – z. B. über Tailscale).
+**Als App installieren (PWA):** ZEN ONE ist eine installierbare Progressive Web App. Auf **Android** (Chrome): Browser-Menü **⋮ → „Zum Startbildschirm hinzufügen“ / „App installieren“** – öffnet dann **kiosk-artig im Vollbild** (`display: fullscreen`, ohne Browser-Leiste) mit eigenem Icon. Auf **Windows** (Edge): **„… → Apps → Diese Website als App installieren“**. Auf **iPad/iPhone** (Safari): **Teilen → „Zum Home-Bildschirm“** – das iPad zeigt das Dashboard nur an; der Regler selbst läuft auf Pi, PC oder Mac. Im Konfigurator gibt es dazu den Button **„📱 Als App installieren“** (erscheint, sobald der Browser die Installation anbietet; eine HTTPS-Verbindung ist nötig – z. B. über Tailscale).
 
 ### Dashboard (Energiefluss) — `/`
 
 **Energiefluss-Karte**
 - Solar, Netz, Haus (Kreis) und alle Speicher als Kacheln; die Netzkachel zeigt immer den echten Netzwert (im Bereich ±20 W mit dem Hinweis „Ausgeglichen“); die Linien zeigen die Richtung (Solar gelb, Bezug rot, Einspeisung grün, Entladen blau, Laden türkis)
-- Jede Geräte-Kachel: Leistung, Zustand (Ladung/Entladung/Inaktiv), Ladestand mit min/max-Marken, verfügbare Energie bis minSoc, **„100 %: vor X Tagen“** (letzte Vollladung – grün < 7 Tage, amber ≤ 20, rot > 20; Tippen zeigt das Datum)
+- Jede Geräte-Kachel: Leistung, Zustand (Ladung/Entladung/Inaktiv), Ladestand mit min/max-Marken, verfügbare Energie bis minSoc, **Tippen auf die SoC-Leiste: Min./Max.-Zellspannung (Volt) statt Ladestand, nochmal Tippen: zurück**, **„100 %: vor X Tagen“** (letzte Vollladung – grün < 7 Tage, amber ≤ 20, rot > 20; Tippen zeigt das Datum)
 - Kreis in der Mitte: Verbrauch, Autarkie-Pille, Anteile Solar/Batterie/Netz
 - Kopfzeile: Uhr, Temperatur (**Tippen: Wetter aus / low / voll**; „low“ schont schwache Grafikchips), **ZEN ONE** (**Tippen: Bereiche unten ein-/ausklappen**), Version/Build, **Update** (nur wenn ein neues Release da ist), **⛶** (Kiosk/Vollbild + Wachhalter), **K** (Konfigurator)
 - Hintergrund: Himmel nach Tageszeit (Sonne/Mond), Wetteranimation nach Open-Meteo (Wolken, Nebel, Regen/Schnee, Gewitter); Sonne mit Korona und höhenabhängiger Farbe, Sonne mit NASA/SDO-Sonnentextur (Randabdunklung, Sonnenflecken; Farbe weiter höhenabhängig), Mond als NASA-Foto (gemeinfrei) mit echter Phase und Erdlicht; Sternenhimmel mit echten Sternen, berechnet aus Standort und Uhrzeit (nachts, je nach Bewölkung schwächer); Wolken werden in einem Canvas gezeichnet (keine abgeschnittenen Kanten beim Scrollen)
@@ -105,6 +105,25 @@ Jedes Release enthält `zen-one-win-x64.exe` (wird per GitHub Actions gebaut).
 - Alternativ: Rechtsklick auf die Datei → Eigenschaften → **„Zulassen“** ankreuzen → OK
 
 Der Update-Knopf im Dashboard lädt später die neue exe, tauscht sie aus und startet neu.
+
+### macOS (Programm, Apple Silicon und Intel)
+
+Wie die Windows-EXE: ein eigenständiges Programm ohne Node-Installation. Im [neuesten Release](https://github.com/3IUN/zen-one/releases/latest) das passende Paket laden: **`zen-one-macos-arm64.zip`** (Apple Silicon: M1 und neuer) oder **`zen-one-macos-x64.zip`** (Intel-Mac). Welcher Chip? Apfel-Menü → „Über diesen Mac“.
+
+1. Zip entpacken (Doppelklick).
+2. **Einmalig die Download-Markierung entfernen**, sonst meldet macOS, die Datei könne nicht geöffnet werden. Terminal öffnen und ausführen (Ordnername ggf. anpassen):
+   ```
+   xattr -dr com.apple.quarantine ~/Downloads/zen-one-macos-arm64
+   ```
+   Alternativ: Systemeinstellungen → Datenschutz & Sicherheit → bei der Meldung zu `zen-one` auf „Trotzdem öffnen“.
+3. **`Starten.command`** doppelklicken. Das Dashboard öffnet sich im Browser (`http://localhost:8080/`), das Terminal-Fenster bleibt offen.
+4. **Dauerbetrieb:** `Autostart-einrichten.command` startet zen-one beim Anmelden und nach Abstürzen und Updates automatisch (Hintergrunddienst per launchd, Log: `~/Library/Logs/zen-one.log`). Mit `Autostart-entfernen.command` wieder entfernen.
+
+Einstellungen und Statistik liegen in `~/Library/Application Support/zen-one`. Der **Update-Knopf** im Dashboard lädt das neue Programm, tauscht es aus und startet neu.
+
+**Das Programm ist nicht von Apple notarisiert** (kein Entwicklerkonto). Deshalb der Schritt 2; die Datei ist „ad-hoc“ signiert, das genügt für Apple Silicon. **Hinweis:** Der Mac-Build wird automatisch gebaut und beim Bauen kurz gestartet (Dashboard erreichbar, Datenordner angelegt); auf einem echten Mac ist er bisher nicht ausprobiert – Rückmeldungen willkommen.
+
+**iPad:** Auf dem iPad läuft kein Node und kein Hintergrunddienst, der Regler selbst läuft dort nicht. Als **Anzeige** geht es: Dashboard des Pi/PC/Mac in Safari öffnen und über „Zum Home-Bildschirm“ als Vollbild-Symbol ablegen.
 
 ### Android (zwei Apps)
 

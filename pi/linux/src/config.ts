@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { isMacApp } from "./standalone.ts";
 import type {
   AppConfig,
   BrokerConfig,
@@ -115,9 +117,10 @@ export const DEFAULT_CONFIG: AppConfig = {
   location: null,
 };
 
-/** Datenverzeichnis: ZENDURE_DATA_DIR, bei portablem Windows-exe neben der exe, sonst ./data. */
+/** Datenverzeichnis: ZENDURE_DATA_DIR, bei portablem Windows-exe neben der exe, beim Mac-Programm in "Application Support", sonst ./data. */
 export function dataDir(): string {
   if (process.env.ZENDURE_DATA_DIR) return process.env.ZENDURE_DATA_DIR;
+  if (isMacApp()) return join(homedir(), "Library", "Application Support", "zen-one");
   if (process.platform === "win32" && process.execPath.toLowerCase().endsWith(".exe")) {
     return join(dirname(process.execPath), "data");
   }

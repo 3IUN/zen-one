@@ -10,6 +10,7 @@ import { MqttHub } from "./io/mqtt_devices.ts";
 import { Stats } from "./store/stats.ts";
 import { StateStore } from "./store/state.ts";
 import { createApp } from "./server.ts";
+import { isMacApp } from "./standalone.ts";
 import { APP_NAME, VERSION } from "./version.ts";
 
 // Web-Ordner: Reihenfolge ZENDURE_WEB_DIR, ./web (cwd), ../web relativ zum Skript.
@@ -82,6 +83,18 @@ server.on("listening", () => {
   );
   hub.start();
   regulator.start();
+  // Mac-Programm: Dashboard im Standardbrowser öffnen (nicht beim Autostart per launchd: dort ZENDURE_NO_BROWSER=1)
+  if (isMacApp() && process.env.ZENDURE_NO_BROWSER !== "1") {
+    const url = `http://localhost:${port}/`;
+    try {
+      const child = spawn("open", [url], { detached: true, stdio: "ignore" });
+      child.on("error", () => console.log(`Browser-Start fehlgeschlagen, öffne manuell: ${url}`));
+      child.unref();
+      console.log(`Browser-Start angestoßen: ${url}`);
+    } catch {
+      console.log(`Browser-Start fehlgeschlagen, öffne manuell: ${url}`);
+    }
+  }
   // Portable Windows-exe: Dashboard automatisch im Standardbrowser öffnen
   if (
     process.platform === "win32" &&

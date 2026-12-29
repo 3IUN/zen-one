@@ -1,0 +1,20 @@
+ZEN ONE fuer macOS
+==================
+
+Schnellstart
+1. Dieses Paket entpacken.
+2. Terminal oeffnen und in den entpackten Ordner wechseln, dann einmal ausfuehren:
+     xattr -dr com.apple.quarantine .
+   (Das entfernt die Download-Markierung. Ohne sie meldet macOS, die Datei koenne nicht geoeffnet werden.
+    Alternativ: Systemeinstellungen > Datenschutz & Sicherheit > "Trotzdem oeffnen".)
+3. "Starten.command" doppelklicken. Das Dashboard oeffnet sich im Browser: http://localhost:8080/
+
+Dauerbetrieb
+- "Autostart-einrichten.command": zen-one startet beim Anmelden und nach Updates automatisch.
+- "Autostart-entfernen.command": Autostart wieder entfernen.
+
+Daten:  ~/Library/Application Support/zen-one   (Einstellungen, Statistik)
+Log:    ~/Library/Logs/zen-one.log               (nur beim Autostart)
+
+Updates: im Dashboard ueber den Update-Knopf (laedt das neue Programm und startet neu).
+Mehr: https://github.com/3IUN/zen-one#macos

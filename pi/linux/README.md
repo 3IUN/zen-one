@@ -4,9 +4,9 @@
 
 - Zielgerät 1: **Raspberry Pi** (Node.js, alles inkl. Historie)
 - Zielgerät 2: **ESP32-S3** (Slim-Edition inkl. Dashboard, gleiche API)
-- Zielgerät 3: **Windows** (derselbe Node-Code)
+- Zielgerät 3: **Windows** und **macOS** (derselbe Node-Code; fertige Programme als Release-Dateien)
 
-**Status: Regler, Dashboard, Konfigurator, Zeitplan, Watchdog, Statistik, MQTT, Bericht, Update-Check und Windows-Edition sind umgesetzt.**
+**Status: Regler, Dashboard, Konfigurator, Zeitplan, Watchdog, Statistik, MQTT, Bericht, Update-Check sowie Windows- und macOS-Edition sind umgesetzt** (macOS bisher nur im Build getestet, nicht auf einem echten Mac).
 
 ## Voraussetzungen
 
@@ -98,6 +98,7 @@ Optionale UI-Auth: `ui.password` setzen (Basic Auth, `ui.user` Default `admin`);
 | **K** | Konfigurator (Einstellungen) öffnen |
 | **Update** (erscheint nur bei neuem Release) | Lädt das neueste GitHub-Release und startet neu. Ohne Git-Checkout (z. B. als ZIP installiert) lädt der Knopf das Release-Archiv und ersetzt die Programmdateien; `data/` (Konfiguration, Verlauf) bleibt unberührt. Startet kein Dienstmanager (systemd) den Prozess neu, erscheint der Hinweis, ZEN ONE von Hand neu zu starten. |
 | **PV / Netz / Haus / Geräte-Kachel** | Detailfenster: Tageswerte, Verlauf, Schalter „Nimmt an der Steuerung teil“ / „Entladen erlauben“ / „Netzladen erlauben“, manuelles Laden/Entladen, Akkupacks |
+| **SoC-Leiste** in der Geräte-Kachel | Tippen wechselt zwischen **Ladestand** und **Min./Max.-Zellspannung** (kleinste/größte Zellspannung über alle Packs des Geräts, dazu ein Band auf der Skala 2,8–3,7 V); nochmal Tippen: zurück. Ohne Pack-Daten steht „–“. Wirkt für alle Geräte-Kacheln einzeln |
 | **„100 %: …“** in der Geräte-Kachel | Letzte Vollladung: „heute“ / „vor 1 Tag“ / „vor N Tagen“; Tippen wechselt zum Datum. Farbe: grün < 7 Tage, amber ≤ 20 Tage, rot > 20 Tage |
 | **Lade-Overlay** | Beim Seitenwechsel wird die aktuelle Seite abgedunkelt, das Z/O/ONE-Logo zeichnet sich auf und baut sich rückwärts wieder ab (Loop 3,4 s) |
 
@@ -185,7 +186,7 @@ src/                 Backend (TypeScript, Node 24)
   version.ts
 web/                 Dashboard (Vanilla HTML/JS, kein Build)
 tests/               node:test (Unit + Integration)
-deploy/              systemd-Unit (Vorlage) und später Windows-Skripte
+deploy/              systemd-Unit (Vorlage), macOS-Skripte (`deploy/macos`: Starten, Autostart per launchd)
 docs/                Verträge, Skizzen
 ```
 

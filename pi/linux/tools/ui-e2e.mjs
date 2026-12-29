@@ -27,7 +27,7 @@ const props = (d) => ({ electricLevel: Math.round(d.soc), socLimit: d.soc >= d.m
 function startDev(d) {
   d.srv = http.createServer((req, res) => {
     if (!d.online) { req.socket.destroy(); return; }
-    if (req.method === "GET") { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ sn: d.sn, properties: props(d) })); return; }
+    if (req.method === "GET") { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ sn: d.sn, properties: d.id === "a" ? { ...props(d), packNum: 2 } : props(d), packData: d.id === "a" ? [{ sn: "A1B2001", socLevel: 60, minVol: 321, maxVol: 327, maxTemp: 2981, state: 0 }, { sn: "A1B2002", socLevel: 59, minVol: 318, maxVol: 330, maxTemp: 2991, state: 0 }] : [] })); return; }
     let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => {
       const p = (JSON.parse(b || "{}").properties) || {};
       if (p.acMode !== undefined) d.acMode = p.acMode;
@@ -235,6 +235,54 @@ async function main() {
       await waitFor(`${dlg()}.open===true && (${R}.querySelector('dialog.det .det-b')||{}).textContent.length>20`, 6000, "Popup " + k);
     }
     const hub = await click('.hub-wrap .hub');
+    await ev(`${dlg()}.close&&${dlg()}.close()`);
+  });
+  await step("Kachel: Klick auf die SoC-Leiste wechselt zwischen Ladestand und Min./Max.-Zellspannung (und zurueck)", async () => {
+    await ev(`${dlg()}.close&&${dlg()}.close()`);
+    const tile = (i) => `${R}.querySelector('.node.bat[data-k="bat${i}"]')`;
+    const txt = (i) => ev(`(()=>{const n=${tile(i)};return JSON.stringify({volt:n.classList.contains('volt'),l1:n.querySelector('.soc-lbl').textContent,v1:n.querySelector('.soc-txt').textContent,l2:n.querySelector('.avail-lbl').textContent,v2:n.querySelector('.avail-kwh').textContent,band:n.querySelector('.volt-band').style.width,fill:getComputedStyle(n.querySelector('.soc-fill')).display,bandDisp:getComputedStyle(n.querySelector('.volt-band')).display,open:${dlg()}.open})})()`).then((x) => JSON.parse(x));
+    let t0 = await txt(0);
+    eq(t0.volt, false, "Startansicht: Ladestand");
+    eq(t0.l1, "Ladestand", "Beschriftung 1 (Ladestand)");
+    await click('.node.bat[data-k="bat0"] .soc');
+    let t1 = null;
+    await waitFor(`(()=>{const n=${tile(0)};return n.classList.contains('volt')&&/V$/.test(n.querySelector('.soc-txt').textContent)})()`, 8000, "Zellspannung-Ansicht Kachel 0");
+    t1 = await txt(0);
+    eq(t1.l1, "Min.\u00a0Volt", "Beschriftung 1 (Zellspannung)");
+    eq(t1.l2, "Max.\u00a0Volt", "Beschriftung 2 (Zellspannung)");
+    eq(t1.v1, "3,18\u00a0V", "kleinste Zellspannung ueber beide Packs");
+    eq(t1.v2, "3,30\u00a0V", "groesste Zellspannung ueber beide Packs");
+    eq(t1.fill, "none", "SoC-Fuellung in Zellspannungs-Ansicht ausgeblendet");
+    eq(t1.bandDisp, "block", "Spannungsband sichtbar");
+    if (!(parseFloat(t1.band) > 1)) throw new Error("Spannungsband ohne Breite: " + t1.band);
+    eq(t1.open, false, "Klick auf die Leiste oeffnet kein Popup");
+    // Kachel 1 ohne Packs bleibt unberuehrt, zeigt in der Ansicht aber '–'
+    eq((await txt(1)).volt, false, "Kachel 1 unveraendert");
+    await click('.node.bat[data-k="bat1"] .soc-row');
+    await waitFor(`${tile(1)}.classList.contains('volt')`, 4000, "Kachel 1 Zellspannung (Klick auf Zeile)");
+    const t2 = await txt(1);
+    eq(t2.v1, "–", "ohne Pack-Daten: Min. '–'"); eq(t2.v2, "–", "ohne Pack-Daten: Max. '–'");
+    // zurueck
+    await click('.node.bat[data-k="bat0"] .soc');
+    await waitFor(`(()=>{const n=${tile(0)};return !n.classList.contains('volt')&&/%$/.test(n.querySelector('.soc-txt').textContent)})()`, 4000, "Ladestand-Ansicht Kachel 0");
+    const t3 = await txt(0);
+    eq(t3.l1, "Ladestand", "zurueck: Beschriftung 1"); eq(t3.l2, "verfügbar", "zurueck: Beschriftung 2");
+    eq(t3.fill, "block", "zurueck: SoC-Fuellung sichtbar");
+    await click('.node.bat[data-k="bat1"] .soc');
+    // Layout: die Zellspannungs-Ansicht darf nie hoeher sein als der Ladestand (Zeilen duerfen nicht umbrechen) - Desktop und Handy
+    for (const w of [1280, 390, 320]) {
+      await send("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: w < 600 });
+      await sleep(600);
+      const heights = [];
+      for (const on of [false, true]) {
+        await ev(`(()=>{const n=${tile(0)};if(n.classList.contains('volt')!==${on}) n.querySelector('.soc').click()})()`);
+        await sleep(400);
+        heights.push(await ev(`Math.round(${tile(0)}.getBoundingClientRect().height)`));
+      }
+      if (heights[1] > heights[0] + 1) throw new Error("Kachel wird in der Zellspannungs-Ansicht hoeher (Zeile bricht um) bei " + w + " px: " + heights.join(" -> ") + " | " + await ev(`(()=>{const n=${tile(0)};return [...n.children].map(c=>c.className+':'+Math.round(c.getBoundingClientRect().height)+':'+c.textContent.trim().slice(0,30)).join(' / ')})()`));
+    }
+    await ev(`(()=>{const n=${tile(0)};if(n.classList.contains('volt')) n.querySelector('.soc').click()})()`);
+    await send("Emulation.clearDeviceMetricsOverride");
     await ev(`${dlg()}.close&&${dlg()}.close()`);
   });
   await step("Sollwert-Regler (Netz-Popup): wird nach 5 s uebernommen", async () => {
