@@ -14,7 +14,69 @@ permissions:
   contents: write
 
 jobs:
-  build-macos:
+  # Pakete bauen: laeuft auf Linux (immer verfuegbar). Enthaelt das offizielle node von nodejs.org (Pruefsumme geprueft).
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Web-Assets einbetten und buendeln
+        working-directory: pi/linux
+        run: |
+          node tools/gen_web_embed.mjs
+          npx --yes esbuild@0.25.0 src/main.ts --bundle --platform=node --format=cjs --target=node24 --outfile=build/zen-one.cjs
+
+      - name: Pakete bauen (arm64 + x64)
+        working-directory: pi/linux
+        run: |
+          set -e
+          V="$(node -v)"
+          echo "node $V"
+          curl -fsSL "https://nodejs.org/dist/$V/SHASUMS256.txt" -o build/SHASUMS256.txt
+          for ARCH in arm64 x64; do
+            NAME="zen-one-macos-$ARCH"
+            TGZ="node-$V-darwin-$ARCH.tar.gz"
+            curl -fsSL "https://nodejs.org/dist/$V/$TGZ" -o "build/$TGZ"
+            (cd build && grep " $TGZ\$" SHASUMS256.txt | sha256sum -c -)
+            PKG="build/pkg/$NAME"
+            mkdir -p "$PKG"
+            tar -xzf "build/$TGZ" -C "$PKG" --strip-components=2 "node-$V-darwin-$ARCH/bin/node"
+            cp build/zen-one.cjs "$PKG/zen-one.cjs"
+            cp deploy/macos/zen-one deploy/macos/*.command deploy/macos/LIESMICH.txt "$PKG/"
+            chmod 755 "$PKG/node" "$PKG/zen-one" "$PKG"/*.command
+            chmod 644 "$PKG/zen-one.cjs" "$PKG/LIESMICH.txt"
+            (cd build/pkg && zip -qr -X "../$NAME.zip" "$NAME")
+            ls -l "build/$NAME.zip"
+            unzip -Z "build/$NAME.zip" | grep -E "node$|zen-one$|command$" | head -5
+          done
+
+      - name: Artefakt speichern
+        uses: actions/upload-artifact@v4
+        with:
+          name: zen-one-macos
+          path: |
+            pi/linux/build/zen-one-macos-arm64.zip
+            pi/linux/build/zen-one-macos-x64.zip
+          if-no-files-found: error
+
+      - name: Release-Assets anhaengen
+        if: github.event_name == 'release' || inputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+          files: |
+            pi/linux/build/zen-one-macos-arm64.zip
+            pi/linux/build/zen-one-macos-x64.zip
+
+  # Test auf einem echten Mac (kann das Release nicht aufhalten, wenn GitHub keinen Mac-Runner frei hat)
+  smoke:
+    needs: package
+    continue-on-error: true
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -25,41 +87,24 @@ jobs:
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: "24"
+          name: zen-one-macos
 
-      - name: Web-Assets einbetten
-        working-directory: pi/linux
-        run: node tools/gen_web_embed.mjs
-
-      - name: Buendeln (esbuild)
-        working-directory: pi/linux
-        run: npx --yes esbuild@0.25.0 src/main.ts --bundle --platform=node --format=cjs --target=node24 --outfile=build/zen-one.cjs
-
-      - name: Paket bauen (offizielles node + zen-one.cjs + Startskript)
-        working-directory: pi/linux
+      - name: Entpacken und pruefen
         run: |
-          PKG="build/pkg/zen-one-macos-${{ matrix.arch }}"
-          mkdir -p "$PKG"
-          # node: die offizielle, von der OpenJS Foundation signierte Datei (unveraendert, keine Einbettung)
-          cp "$(command -v node)" "$PKG/node"
-          cp build/zen-one.cjs "$PKG/zen-one.cjs"
-          cp deploy/macos/zen-one deploy/macos/*.command deploy/macos/LIESMICH.txt "$PKG/"
-          chmod +x "$PKG/node" "$PKG/zen-one" "$PKG"/*.command
+          ditto -x -k "zen-one-macos-${{ matrix.arch }}.zip" .
+          PKG="zen-one-macos-${{ matrix.arch }}"
           codesign --verify --verbose "$PKG/node"
-          codesign -dv "$PKG/node" 2>&1 | grep -E "Authority|Identifier|TeamIdentifier" || true
+          codesign -dv "$PKG/node" 2>&1 | grep -E "Authority|TeamIdentifier" || true
           file "$PKG/node"
           "$PKG/node" --version
 
-      - name: Smoke-Test
-        working-directory: pi/linux
+      - name: Smoke-Test (Startskript, Dashboard, Edition, Datenordner)
         run: |
-          PKG="build/pkg/zen-one-macos-${{ matrix.arch }}"
+          PKG="zen-one-macos-${{ matrix.arch }}"
           export ZENDURE_PORT=18099 ZENDURE_NO_BROWSER=1 ZENDURE_DATA_DIR="$RUNNER_TEMP/zo-data"
-          "$PKG/zen-one" > "$RUNNER_TEMP/zo.log" 2>&1 &   # Startskript (setzt ZEN_ONE_MACAPP=1)
+          "$PKG/zen-one" > "$RUNNER_TEMP/zo.log" 2>&1 &
           PID=$!
           ok=0
           for i in $(seq 1 20); do
@@ -74,24 +119,4 @@ jobs:
           kill $PID 2>/dev/null || true
           grep -q '"edition":"macOS (Programm)"' "$RUNNER_TEMP/build.json" || { echo "Edition nicht erkannt"; exit 1; }
           [ "$DASH" -gt 1000 ] || { echo "Dashboard leer"; exit 1; }
-          test -f "$ZENDURE_DATA_DIR/config.json" || { echo "Datenordner nicht benutzt: $ZENDURE_DATA_DIR"; ls -la "$ZENDURE_DATA_DIR" || true; exit 1; }
-
-      - name: Paket packen (zip, Berechtigungen bleiben erhalten)
-        working-directory: pi/linux/build/pkg
-        run: |
-          ditto -c -k --keepParent "zen-one-macos-${{ matrix.arch }}" "../zen-one-macos-${{ matrix.arch }}.zip"
-          ls -l ../zen-one-macos-${{ matrix.arch }}.zip
-
-      - name: Build-Artefakt speichern
-        uses: actions/upload-artifact@v4
-        with:
-          name: zen-one-macos-${{ matrix.arch }}
-          path: pi/linux/build/zen-one-macos-${{ matrix.arch }}.zip
-          if-no-files-found: error
-
-      - name: Release-Asset anhaengen
-        if: github.event_name == 'release' || inputs.tag != ''
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
-          files: pi/linux/build/zen-one-macos-${{ matrix.arch }}.zip
+          test -f "$ZENDURE_DATA_DIR/config.json" || { echo "Datenordner nicht benutzt: $ZENDURE_DATA_DIR"; exit 1; }
