@@ -92,9 +92,10 @@ Optionale UI-Auth: `ui.password` setzen (Basic Auth, `ui.user` Default `admin`);
 
 | Element | Wirkung |
 |---|---|
-| **ZEN ONE** (Titelzeile) | Klappt die Bereiche unter dem Energiefluss ein/aus (Statistik, Tageswerte, Berichte, Log …) |
+| **ZEN ONE** (Titelzeile) | Klappt die Bereiche unter dem Energiefluss ein/aus (Statistik, Tageswerte, Berichte, Log …). Bei ausgeblendetem unterem Teil wird das Logo dunkler, und der obere Teil wird so eingepasst, dass er komplett im Fenster liegt |
 | **Temperatur** (z. B. „5,3 °C“) | Wetteranimation im Hintergrund: aus → low (weniger Sterne, Wolken und Tropfen, ohne Funkeln; schont schwache Grafikchips) → voll (Sonne/Mond, Wolken, Nebel, Regen/Schnee, Blitze) |
-| **⛶** | Kiosk-Modus: Vollbild + Bildschirm wachhalten (auf Alexa/Silk ist dieser Tap nötig) |
+| **Kachel-Symbol** (links neben ⛶) | Wechselt zwischen **Vollansicht** und **Kompakt** (türkis = Kompakt aktiv). Kompakt ist für kleine Bildschirme (7-Zoll-Tablet, quer und hochkant): Ring links bzw. oben, Solar und Netz nebeneinander, Geräte darunter, ohne Verbindungslinien; Status, Build und K stehen im Fuß, oben bleibt nur das Vollbild-Symbol; Schrift im oberen Teil größer. Die Wahl merkt sich der Browser; zum Erzwingen: `?ansicht=ring`, `?ansicht=flow`, `?ansicht=auto` |
+| **⛶** | Kiosk-Modus: Vollbild + Bildschirm wachhalten (auf Alexa/Silk ist dieser Tap nötig); türkis, solange Vollbild aktiv ist |
 | **K** | Konfigurator (Einstellungen) öffnen |
 | **Update** (erscheint nur bei neuem Release) | Lädt das neueste GitHub-Release und startet neu. Ohne Git-Checkout (z. B. als ZIP installiert) lädt der Knopf das Release-Archiv und ersetzt die Programmdateien; `data/` (Konfiguration, Verlauf) bleibt unberührt. Startet kein Dienstmanager (systemd) den Prozess neu, erscheint der Hinweis, ZEN ONE von Hand neu zu starten. |
 | **PV / Netz / Haus / Geräte-Kachel** | Detailfenster: Tageswerte, Verlauf, Schalter „Nimmt an der Steuerung teil“ / „Entladen erlauben“ / „Netzladen erlauben“, manuelles Laden/Entladen, Akkupacks |

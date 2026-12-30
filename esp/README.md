@@ -7,6 +7,7 @@ Server, ohne Pi und ohne Cloud.
 
 - Zielhardware: **ESP32-S3 mit 16 MB Flash und PSRAM (N16R8)**
 - Web-Oberfläche: das gemeinsame Dashboard/Konfigurator-UI aus `pi/linux/web` (eingebettet)
+- Das Dashboard bringt die Ansicht **Vollansicht / Kompakt** mit (Symbol neben dem Vollbild-Knopf), für kleine Bildschirme wie 7-Zoll-Tablets, quer und hochkant
 - **Dry-Run ist Standard** (`dryRun: true` in der Config); der Schalter „dryRun ausschalten“ im Konfigurator wirkt wie in der Node-Edition. Mit Dry-Run aus schreibt der ESP an die Geräte (Regelung per HTTP/MQTT, manuelles Laden/Entladen, geplantes Laden, Kälte-Weckruf, Kalibrierung, SOC-Grenzen, gridReverse). **Nie gleichzeitig mit einem anderen scharfen Regler (Pi/Controller) betreiben.** Der Schreibpfad ist noch nicht auf echter Hardware erprobt – bitte zuerst mit einem Gerät testen und das Log beobachten.
 
 ## Funktionen

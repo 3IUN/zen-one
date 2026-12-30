@@ -13,6 +13,8 @@ Schlanke App (ca. 1 MB), die das zen-one-Dashboard von deinem **Pi** im Vollbild
 - Das Menü (unsichtbarer Knopf genau über dem pulsierenden Punkt oben links): Neu laden, Verbindung/Status (Modus Automatisch, nur LAN oder nur Tailscale), Einstellungen (beide Adressen), Info.
 
 Tailscale muss als App auf dem Handy laufen. Das Dashboard bleibt wie es ist: Änderungen am Pi sind sofort sichtbar.
+
+Für kleine Bildschirme gibt es im Dashboard die Ansicht **Kompakt** (Symbol neben dem Vollbild-Knopf; quer und hochkant). Sie kommt wie jede Dashboard-Änderung direkt vom Pi.
 Build und Signierung: `.github/workflows/android-wrapper.yml` (APK `zen-one-wrapper.apk`, derselbe Schlüssel wie die andere App).
 
 ## Installation

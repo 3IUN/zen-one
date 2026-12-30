@@ -199,6 +199,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .brand:hover{text-shadow:0 0 12px rgba(var(--home),.8),0 0 32px rgba(var(--home),.45)}
 .brand .brand-z{position:relative;display:inline-block;font-size:1.34em;line-height:.9;color:#4ade80;text-shadow:0 0 12px rgba(74,222,128,.45),0 0 26px rgba(74,222,128,.2)}
 .brand .brand-o{position:relative;display:inline-block;font-size:1.34em;line-height:.9;color:#4ade80;text-shadow:0 0 12px rgba(74,222,128,.45),0 0 26px rgba(74,222,128,.2)}
+:host([fill]) .brand{opacity:.5;text-shadow:none}
+:host([fill]) .brand .brand-z,:host([fill]) .brand .brand-o{text-shadow:none;filter:brightness(.7)}
 .brand svg.hat,.brand svg.ears,.brand svg.egg{display:none;position:absolute;pointer-events:none;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))}
 .brand.xmas svg.hat{display:block;width:24px;height:18px;left:-8px;top:-5px;transform:rotate(-26deg);opacity:.8}
 .brand.easter svg.ears{display:block;width:23px;height:26px;left:-3px;top:-24px}
@@ -226,6 +228,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .mix span{display:flex;align-items:center;margin:0 6px}
 .mix i{width:7px;height:7px;border-radius:50%;background:rgb(var(--c));box-shadow:0 0 0 1px rgba(var(--c),.35);margin-right:5px}
 .mix b{color:var(--txt);font-variant-numeric:tabular-nums;font-weight:600;margin-left:4px}
+footer .footslot{flex:1 0 100%;display:none;justify-content:center}
+:host(.cmp) footer .footslot{display:flex}
 footer{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;padding-top:18px;border-top:1px solid var(--stroke);position:relative}
 .stat{flex:1 1 auto;min-width:max-content;display:flex;flex-direction:column;padding:11px 13px;border-radius:15px;background:linear-gradient(150deg,rgba(var(--c,var(--ov)),.11),rgba(var(--c,var(--ov)),.015) 62%);border:1px solid rgba(var(--c,var(--ov)),.2)}
 .stat span{font-size:.62em;color:rgb(var(--mut));text-transform:uppercase;letter-spacing:.09em;font-weight:650;display:flex;align-items:center;margin-bottom:5px}
@@ -295,6 +299,30 @@ table.packs td{padding:3px 4px;border-top:1px solid rgba(var(--ov),.06);font-var
 .sky-moon .moon-bg{fill:rgba(150,165,200,.11)}
 @media (max-width:640px){.wrap{padding:14px 12px}.layout{gap:14px 12px;grid-template-columns:1fr minmax(120px,1fr) 1fr}.num{font-size:1.4em}.core .num{font-size:1.5em}.hub-lbl{font-size:.5em;letter-spacing:.08em;margin-top:4px}.core .hico{width:38px;height:38px;border-radius:12px;margin-bottom:4px}.core .hico svg{width:24px;height:24px}}
 @supports (container-type: inline-size){.hub{container-type:inline-size}.core .hico{width:min(50px,20cqw);height:min(50px,20cqw);border-radius:min(16px,6.4cqw);margin-bottom:min(6px,2.4cqw)}.core .hico svg{width:min(30px,12cqw);height:min(30px,12cqw)}.core .num{font-size:min(2.15em,14.8cqw)}.core .unit{font-size:min(.85em,6cqw);margin-left:min(5px,2cqw)}.hub-lbl{font-size:min(.62em,5cqw);letter-spacing:min(.16em,.5cqw);margin-top:min(7px,2.8cqw)}}
+/* Kompaktansicht (Ring-Ansicht) fuer kleine Bildschirme: 7-Zoll-Tablets quer (ca. 1024x600) und hochkant. Gleiche Kacheln, andere Anordnung, keine Verbindungslinien. */
+:host(.cmp) svg.links{display:none}
+:host(.cmp) .layout{grid-template-columns:minmax(190px,.8fr) 1fr 1fr;grid-template-areas:"hub pv grid" "hub bat bat";gap:12px 14px;align-items:stretch}
+:host(.cmp) .hub-wrap{align-self:center}
+:host(.cmp) .hub{max-width:230px}
+:host(.cmp) .mix{margin-top:10px;transform:none}
+:host(.cmp) .bats{flex-direction:row;gap:12px;align-items:stretch}
+:host(.cmp) .bats .bat{flex:1 1 0;min-width:0}
+:host(.cmp) .node{padding:10px 12px;border-radius:16px}
+:host(.cmp) .node{font-size:1.22em}
+:host(.cmp) .node .num{font-size:1.6em}
+:host(.cmp) .mix{font-size:.85em}
+:host(.cmp) footer .stat{font-size:1.15em}
+:host(.cmp) .grid{background:linear-gradient(180deg,rgba(12,19,34,.16) 0%,rgba(12,19,34,.36) 42%,rgba(12,19,34,.62) 100%)}
+:host(.cmp) .bats .bat,:host(.cmp) .bats .bat:first-child{background:linear-gradient(180deg,rgba(12,19,34,.58) 0%,rgba(12,19,34,.84) 42%,rgba(12,19,34,.96) 100%)}
+:host(.cmp) .wrap{padding:10px 12px}
+:host(.cmp) .bats .lbl{letter-spacing:0;font-size:.68em}
+:host(.cmp) .core .num{font-size:min(2.7em,19cqw)}
+:host(.cmp) .hub-lbl{font-size:min(.8em,6.2cqw)}
+:host(.cmp.cmp-p) .layout{grid-template-columns:1fr 1fr;grid-template-areas:"hub hub" "pv grid" "bat bat";gap:12px}
+:host(.cmp.cmp-p) .bats{flex-direction:column}
+:host(.cmp.cmp-p) .bats .lbl{font-size:.9em;letter-spacing:.06em}
+:host(.cmp.cmp-p) .hub{max-width:280px}
+:host(.cmp.cmp-p) .core{background:radial-gradient(circle at 50% 28%,rgba(14,22,40,.34),rgba(8,13,26,.46) 72%);-webkit-backdrop-filter:none;backdrop-filter:none}
 `;
 
 const ICON_PV = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>';
@@ -477,6 +505,7 @@ class ZoFlow extends HTMLElement {
           <div class="stat" data-s="batc" style="--c:var(--chg)"><span><i></i>Batterie geladen</span><b>—</b></div>
           <div class="stat" data-s="batd" style="--c:var(--dis)"><span><i></i>Batterie entladen</span><b>—</b></div>
           <div class="stat" data-s="home" style="--c:var(--home)"><span><i></i>Haus heute</span><b>—</b></div>
+          <div class="footslot"><slot name="foot"></slot></div>
         </footer>
         </div>
       </div>
@@ -1261,8 +1290,62 @@ class ZoFlow extends HTMLElement {
     }
   }
 
+  /** Umschalten Vollansicht <-> Kompakt (Knopf neben dem Vollbild-Symbol). */
+  toggleView() {
+    try { localStorage.setItem('zo_view', this.classList.contains('cmp') ? 'flow' : 'ring'); } catch (e) { /* egal */ }
+    this._layout();
+  }
+
+  /** Ansicht Normal/Kompakt (Ring) fuer kleine Bildschirme: Auswahl im Footer, wird im Browser gemerkt (zo_view). Auch per ?ansicht=ring|flow. */
+  _viewMode() {
+    let pref = '';
+    try {
+      const q = new URLSearchParams(location.search).get('ansicht');
+      if (q === 'ring' || q === 'flow') localStorage.setItem('zo_view', q);
+      else if (q === 'auto') localStorage.removeItem('zo_view');
+      pref = localStorage.getItem('zo_view') || '';
+    } catch (e) { /* egal */ }
+    const land = window.innerWidth > window.innerHeight;
+    const on = pref === 'ring';
+    this.classList.toggle('cmp', on);
+    this.classList.toggle('cmp-p', on && !land);
+    try { document.documentElement.classList.toggle('cmp-v', on); } catch (e) { /* egal */ }
+    this._moveBar(on);
+    if (on !== this._cmpPrev) { this._cmpPrev = on; requestAnimationFrame(() => { this._fitFill(); this._layout(); }); }
+    const vb = this.querySelector('#viewBtn');
+    if (vb) { vb.classList.toggle('on', on); vb.setAttribute('aria-pressed', on ? 'true' : 'false'); vb.title = on ? 'Ansicht: Kompakt (Tippen: Vollansicht)' : 'Ansicht: Vollansicht (Tippen: Kompakt)'; }
+    return on;
+  }
+
+  /** Kompakt: Status/Build/Update/Konfigurator aus der Kopfzeile in den Footer; oben bleibt nur das Vollbild-Symbol. */
+  _moveBar(on) {
+    const bar = this.querySelector('[slot="appbar"]');
+    if (!bar) return;
+    let foot = this._footBar;
+    if (!foot) {
+      foot = this._footBar = document.createElement('div');
+      foot.slot = 'foot';
+      foot.className = 'sub';
+      foot.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center';
+      this.appendChild(foot);
+    }
+    const kiosk = bar.querySelector('#viewBtn') || bar.querySelector('#kioskBtn');
+    const items = ['#verline', '#buildline', '#updBtn', 'a[href="/setup.html"]'].map((q) => this.querySelector(q)).filter(Boolean);
+    if (on) {
+      for (const el of items) if (el.parentNode !== foot) foot.appendChild(el);
+    } else {
+      for (const el of items) {
+        if (el.parentNode === bar) continue;
+        // urspruengliche Reihenfolge: Status, Build, Update, Vollbild, Konfigurator
+        if (el.matches('a[href="/setup.html"]')) bar.appendChild(el);
+        else bar.insertBefore(el, kiosk);
+      }
+    }
+  }
+
   _layout() {
     if (!this._built) return;
+    this._viewMode();
     const stage = this._$('.stage');
     const hub = this._$('.hub');
     if (!stage || !hub) return;

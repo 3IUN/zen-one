@@ -1,6 +1,8 @@
 # ZEN ONE für Android
 
 Die App führt zen-one (Regler, Dashboard, Konfigurator) **lokal im Handy** aus. Dazu läuft die unveränderte
+
+Das Dashboard bringt die Ansicht **Vollansicht / Kompakt** mit (Symbol neben dem Vollbild-Knopf): Kompakt ist für kleine Bildschirme, auch hochkant.
 zen-one-Codebasis (`pi/linux`) in einer eingebetteten Node-18-Laufzeit ([nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile))
 als Vordergrunddienst; das Dashboard erscheint in einer WebView unter `http://127.0.0.1:8080` (nur lokal erreichbar).
 

@@ -119,6 +119,7 @@
   .zcal-day.dis:hover { background:none; }
   .rbtn { display:inline-flex; align-items:center; justify-content:center; min-width:42px; height:26px; padding:0 12px; box-sizing:border-box; border-radius:999px; background:var(--acc); color:#08131f; font-weight:700; font-size:13px; line-height:1; text-decoration:none; box-shadow:0 0 0 1px rgba(88,166,255,.35); transition:transform .15s ease, box-shadow .15s ease; }
   .rbtn:hover { transform:scale(1.08); box-shadow:0 0 0 1px rgba(88,166,255,.6), 0 0 12px rgba(88,166,255,.45); }
+  button.rbtn.on { background:#2dd4bf; box-shadow:0 0 0 1px rgba(45,212,191,.55), 0 0 10px rgba(45,212,191,.45); }
   button.rbtn { border:0; cursor:pointer; padding:0; font-family:inherit; }
   /* Kompakter Header auf dem Echo Show / schmalen Displays */
   /* Kompakter Header nur im Echo-Show-Browser (Silk), nicht auf Handys */
@@ -181,7 +182,7 @@
 </div>
 <div class="wrap">
 
-  <div class="panel" style="margin-top:0"><zo-flow id="flow"><div slot="appbar" class="sub" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end"><span id="verline">lade …</span><span id="buildline"></span><button class="dlbtn" id="updBtn" type="button" hidden onclick="doUpdate()" title="Neue Version von GitHub laden">Update</button><button class="rbtn" id="kioskBtn" type="button" title="Kiosk-Modus (Vollbild)" aria-label="Kiosk-Modus">⛶</button><a class="rbtn" href="/setup.html" title="Konfigurator" aria-label="Konfigurator">K</a></div></zo-flow></div>
+  <div class="panel" style="margin-top:0"><zo-flow id="flow"><div slot="appbar" class="sub" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end"><span id="verline">lade …</span><span id="buildline"></span><button class="dlbtn" id="updBtn" type="button" hidden onclick="doUpdate()" title="Neue Version von GitHub laden">Update</button><button class="rbtn" id="viewBtn" type="button" title="Ansicht wechseln" aria-label="Ansicht wechseln" onclick="document.getElementById('flow').toggleView()"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" opacity=".85" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="18" height="8" rx="1.5"/></svg></button><button class="rbtn" id="kioskBtn" type="button" title="Kiosk-Modus (Vollbild)" aria-label="Kiosk-Modus">⛶</button><a class="rbtn" href="/setup.html" title="Konfigurator" aria-label="Konfigurator">K</a></div></zo-flow></div>
 
   <div id="belowFlow">
   <div class="gridrow panel">
@@ -502,7 +503,10 @@ async function toggleKiosk(){
   const btn = document.getElementById('kioskBtn');
   if (btn) btn.addEventListener('click', toggleKiosk);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wakeEnable(); });
-  document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) wakeEnable(); });
+  document.addEventListener('fullscreenchange', () => {
+    if (btn) { btn.classList.toggle('on', !!document.fullscreenElement); btn.setAttribute('aria-pressed', document.fullscreenElement ? 'true' : 'false'); }
+    if (document.fullscreenElement) wakeEnable();
+  });
   // erster Tap irgendwo aktiviert den Wachhalter (Silk verlangt eine Geste)
   const once = () => { wakeEnable(); document.removeEventListener('pointerdown', once, true); };
   document.addEventListener('pointerdown', once, true);
