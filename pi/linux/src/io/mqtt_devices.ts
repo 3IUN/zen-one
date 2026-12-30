@@ -130,6 +130,13 @@ export class MqttHub {
   private cloud2SubKey = "";
   private cloud2Err = "";
   private cloud2LastMsg = 0;
+  /** Zweites Zendure-Konto (apptoken 2): Zugangsdaten kommen aus der API dieses Kontos */
+  private cloud2Info: CloudMqttInfo | null = null;
+  private cloud2InfoTok = "";
+  private cloud2Busy = false;
+  private cloud2Fails = 0;
+  private cloud2RetryAt = 0;
+  private cloud2Label = "";
   /** Zugangsdaten des ersten Brokers (aus der API), fuer den zweiten Server wiederverwendet */
   private cloudInfoLast: CloudMqttInfo | null = null;
   /** je Geraet: ueber welche Cloud-Verbindung zuletzt eine Meldung kam (1 = erster, 2 = zweiter Server) */
@@ -237,9 +244,10 @@ export class MqttHub {
     // 3 oder mehr Trennungen in 3 Minuten: fast immer hängt dasselbe Zendure-Konto noch an einer anderen Stelle (die Cloud erlaubt nur eine Verbindung je Konto)
     const conflict = this.cloudCloses.filter((t) => Date.now() - t < 180000).length >= 3;
     const sv2 = parseServer(c?.server2);
+    const has2 = !!sv2 || !!String(c?.apptoken2 ?? "").trim();
     return {
       enabled: !!(c && c.enabled && c.apptoken), devices: n, connected: !!this.cloudClient?.isConnected, error: this.cloudErr, notInCloud, conflict,
-      ...(sv2 ? { server2: { host: `${sv2.host}:${sv2.port}`, connected: !!this.cloud2Client?.isConnected, error: this.cloud2Err } } : {}),
+      ...(has2 ? { server2: { host: sv2 ? `${sv2.host}:${sv2.port}` : (this.cloud2Label || "2. Konto"), connected: !!this.cloud2Client?.isConnected, error: this.cloud2Err } } : {}),
     };
   }
 
@@ -264,26 +272,64 @@ export class MqttHub {
     }
   }
 
-  /** Zweite Cloud-Verbindung zum eingetragenen Server, mit denselben Zugangsdaten wie die erste (nur wenn "Server 2" gesetzt ist). */
-  private applyCloud2(info: CloudMqttInfo | null): void {
-    const sv = parseServer(this.opts.cloud?.()?.server2);
-    if (!sv || !info) { this.stopCloud2(!sv ? "kein zweiter Server eingetragen" : "keine Zugangsdaten"); this.cloud2Err = ""; return; }
-    const key = `${sv.host}:${sv.port}`;
+  /**
+   * Zweite Cloud-Verbindung. Zwei Wege:
+   *  - apptoken 2 (anderes Zendure-Konto): Server, Benutzer, Passwort und Client-ID kommen aus der API dieses Kontos;
+   *  - nur "Server 2": derselbe Account-Zugang wie beim ersten Server, anderer Host.
+   * Felder "server2*" ueberschreiben jeweils einzelne Werte.
+   */
+  private applyCloud2(info1: CloudMqttInfo | null): void {
+    const cc = this.opts.cloud?.();
+    const sv = parseServer(cc?.server2);
+    const tok2 = String(cc?.apptoken2 ?? "").trim();
+    if ((!sv && !tok2) || !info1) {
+      this.stopCloud2(!sv && !tok2 ? "kein zweiter Server eingetragen" : "keine Zugangsdaten");
+      this.cloud2Err = ""; this.cloud2Info = null; this.cloud2InfoTok = ""; this.cloud2Label = "";
+      return;
+    }
+    if (!tok2) { this.cloud2Info = null; this.cloud2InfoTok = ""; this.startCloud2(info1, sv, false); return; }
+    if (this.cloud2Info && this.cloud2InfoTok === tok2) { this.startCloud2(this.cloud2Info, sv, true); return; }
+    if (this.cloud2Busy || Date.now() < this.cloud2RetryAt) return;
+    this.cloud2Busy = true;
+    this.cloud2Label = sv ? `${sv.host}:${sv.port}` : "2. Konto";
+    (this.opts.cloudInfo ?? ((tok: string) => cloudMqttInfo(tok)))(tok2)
+      .then((i2) => {
+        if (!this.started) return;
+        this.cloud2Fails = 0;
+        this.cloud2Info = i2; this.cloud2InfoTok = tok2;
+        if (i2.online) this.cloudOnline = { ...this.cloudOnline, ...i2.online };
+        this.startCloud2(i2, parseServer(this.opts.cloud?.()?.server2), true);
+      })
+      .catch((e: unknown) => {
+        this.cloud2Fails += 1;
+        this.cloud2Err = `Zugangsdaten des 2. Kontos nicht abrufbar: ${e instanceof Error ? e.message : String(e)}`;
+        const wait = Math.min(600000, 30000 * 2 ** (this.cloud2Fails - 1));
+        this.cloud2RetryAt = Date.now() + wait;
+        this.opts.log(`Zendure-Cloud (2. Konto): ${this.cloud2Err} – nächster Versuch in ${Math.round(wait / 1000)} s`);
+      })
+      .finally(() => { this.cloud2Busy = false; });
+  }
+
+  private startCloud2(info: CloudMqttInfo, sv: { host: string; port: number } | null, ownAccount: boolean): void {
+    const host = sv?.host ?? info.host;
+    const port = sv?.port ?? info.port;
+    const key = `${host}:${port}`;
+    this.cloud2Label = key;
     const cc = this.opts.cloud?.();
     const user2 = cc?.server2User || info.username || "";
     const pass2 = cc?.server2Password || info.password || "";
     const baseId = cc?.server2ClientId || info.clientId || "";
-    const fullKey = JSON.stringify([key, user2, pass2, baseId, this.cloudOwnId]);
+    const fullKey = JSON.stringify([key, user2, pass2, baseId, this.cloudOwnId, ownAccount]);
     if (this.cloud2Client && this.cloud2Key === fullKey) return;
     this.stopCloud2("Server geändert");
-    if (sv.host.toLowerCase() === info.host.toLowerCase() && sv.port === info.port) {
+    if (!ownAccount && this.cloudInfoLast && host.toLowerCase() === this.cloudInfoLast.host.toLowerCase() && port === this.cloudInfoLast.port) {
       this.cloud2Err = "Der zweite Server ist derselbe wie der erste";
       return;
     }
     const make = this.opts.clientFactory ?? ((o: MqttClientOptions) => new MqttClient(o));
     const cl = make({
-      host: sv.host,
-      port: sv.port,
+      host,
+      port,
       username: user2 || undefined,
       password: pass2 || undefined,
       // Standard: gleiche Client-ID wie beim ersten Server (der Cloud-Broker nimmt Abos nur mit der API-Client-ID an; anderer Broker = kein Konflikt)
@@ -352,7 +398,7 @@ export class MqttHub {
         this.cloudBusy = true;
         this.cloudOnlineAt = Date.now();
         (this.opts.cloudInfo ?? ((tok: string) => cloudMqttInfo(tok)))(c.apptoken)
-          .then((i) => { if (i.online) this.cloudOnline = i.online; })
+          .then((i) => { if (i.online) this.cloudOnline = { ...this.cloudOnline, ...i.online }; })
           .catch(() => { /* Statusanzeige ist optional */ })
           .finally(() => { this.cloudBusy = false; });
       }
