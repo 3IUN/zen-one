@@ -18,6 +18,7 @@ const items = [
   ["/favicon-32.png", "favicon-32.png", "image/png", false],
   ["/favicon-64.png", "favicon-64.png", "image/png", false],
   ["/favicon-180.png", "favicon-180.png", "image/png", false],
+  ["/deko-ny.png", "deko-ny.png", "image/png", false],
   ["/fonts/orbitron-800.woff2", "fonts/orbitron-800.woff2", "font/woff2", false],
   ["/wakelock.mp4", "wakelock.mp4", "video/mp4", false],
 ];

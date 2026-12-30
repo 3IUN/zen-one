@@ -1,5 +1,5 @@
 // ZEN ONE Service Worker — macht die App installierbar (PWA) und cached statische Assets.
-const CACHE = 'zen-one-v1';
+const CACHE = 'zen-one-v2';
 const CORE = ['/', '/manifest.webmanifest', '/pwa-192.png', '/pwa-512.png'];
 
 self.addEventListener('install', (e) => {

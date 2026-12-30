@@ -46,7 +46,7 @@
 #define ZO_OTA_PASSWORD "zendure-ota"
 #endif
 #ifndef ZO_VERSION
-#define ZO_VERSION "1.3.0"
+#define ZO_VERSION "1.3.1"
 #endif
 
 static const char* APP_NAME = "zendure-one";
@@ -1094,6 +1094,7 @@ static const WebAsset WEB_ASSETS[] = {
   {"/favicon-32.png", WEB_FAVICON_32, WEB_FAVICON_32_LEN, WEB_FAVICON_32_CT, WEB_FAVICON_32_GZ},
   {"/favicon-64.png", WEB_FAVICON_64, WEB_FAVICON_64_LEN, WEB_FAVICON_64_CT, WEB_FAVICON_64_GZ},
   {"/favicon-180.png", WEB_FAVICON_180, WEB_FAVICON_180_LEN, WEB_FAVICON_180_CT, WEB_FAVICON_180_GZ},
+  {"/deko-ny.png", WEB_DEKO_NY, WEB_DEKO_NY_LEN, WEB_DEKO_NY_CT, WEB_DEKO_NY_GZ},
   {"/fonts/orbitron-800.woff2", WEB_FONT_ORBITRON, WEB_FONT_ORBITRON_LEN, WEB_FONT_ORBITRON_CT, WEB_FONT_ORBITRON_GZ},
   {"/wakelock.mp4", WEB_WAKELOCK, WEB_WAKELOCK_LEN, WEB_WAKELOCK_CT, WEB_WAKELOCK_GZ},
 };

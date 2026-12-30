@@ -21,6 +21,7 @@ ITEMS = [
     ("FAVICON_32", "favicon-32.png", "image/png", False),
     ("FAVICON_64", "favicon-64.png", "image/png", False),
     ("FAVICON_180", "favicon-180.png", "image/png", False),
+    ("DEKO_NY", "deko-ny.png", "image/png", False),
     ("FONT_ORBITRON", "fonts/orbitron-800.woff2", "font/woff2", False),
     ("WAKELOCK", "wakelock.mp4", "video/mp4", False),
 ]

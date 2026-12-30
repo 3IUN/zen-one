@@ -47,7 +47,7 @@ Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** a
 - Kreis in der Mitte: Verbrauch, Autarkie-Pille, Anteile Solar/Batterie/Netz
 - Kopfzeile: Uhr, Temperatur (**Tippen: Wetter aus / low / voll**; „low“ schont schwache Grafikchips), **ZEN ONE** (**Tippen: Bereiche unten ein-/ausklappen**), Version/Build, **Update** (nur wenn ein neues Release da ist), **⛶** (Kiosk/Vollbild + Wachhalter), **K** (Konfigurator)
 - Hintergrund: Himmel nach Tageszeit (Sonne/Mond), Wetteranimation nach Open-Meteo (Wolken, Nebel, Regen/Schnee, Gewitter); Sonne mit Korona und höhenabhängiger Farbe, Sonne mit NASA/SDO-Sonnentextur (Randabdunklung, Sonnenflecken; Farbe weiter höhenabhängig), Mond als NASA-Foto (gemeinfrei) mit echter Phase und Erdlicht; Sternenhimmel mit echten Sternen, berechnet aus Standort und Uhrzeit (nachts, je nach Bewölkung schwächer); Wolken werden in einem Canvas gezeichnet (keine abgeschnittenen Kanten beim Scrollen)
-- Deko am Logo: Weihnachtsmütze (20.11.–30.12.), Feuerwerk (31.12./1.1.), Hasenohren + Ei (Ostern)
+- Deko am Logo: Weihnachtsmütze (20.11.–30.12.), Feuerwerk (31.12./1.1.; nur Grafik, keine Animation), Hasenohren + Ei (Ostern)
 - Fußzeile: **Solar heute**, Bezug, Einspeisung, Batterie geladen/entladen, Haus heute
 
 **Hausverbrauch / Geräteleistung** werden aus der Energiebilanz gerechnet: `PV + Akku-Entladen − Akku-Laden − Offgrid` (Akku-Entladen = `packInputPower`, Laden = `outputPackPower`). Das gemeldete `outputHomePower` kann in der Firmware hängen bleiben und zählt nur noch als Anzeige „Hausabgabe (Gerät gemeldet)“.
