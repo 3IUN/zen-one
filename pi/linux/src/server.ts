@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { WEB_EMBED } from "./web_embed.ts";
 import { extname, join, normalize, sep } from "node:path";
@@ -56,14 +57,32 @@ function sendText(res: ServerResponse, status: number, text: string, filename?: 
   res.end(data);
 }
 
-function sendFile(res: ServerResponse, path: string): void {
-  const body = readFileSync(path);
-  res.writeHead(200, {
-    "Content-Type": MIME[extname(path).toLowerCase()] ?? "application/octet-stream",
-    "Content-Length": body.length,
+const GZ_TYPES = new Set([".html", ".js", ".css", ".json", ".webmanifest", ".svg"]);
+const GZ_CACHE = new Map<string, { key: string; buf: Buffer }>();
+
+/** Statische Datei senden; Textdateien gzip-komprimiert, wenn der Browser es kann (Ergebnis je Datei im Speicher, bis sich die Datei aendert). */
+function sendFile(req: IncomingMessage, res: ServerResponse, path: string): void {
+  const ext = extname(path).toLowerCase();
+  const headers: Record<string, string | number> = {
+    "Content-Type": MIME[ext] ?? "application/octet-stream",
     "Cache-Control": "no-store",
-  });
-  res.end(body);
+  };
+  let body = readFileSync(path);
+  if (GZ_TYPES.has(ext) && /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? "")) && body.length > 1024) {
+    const st = statSync(path);
+    const key = `${st.mtimeMs}:${st.size}`;
+    let c = GZ_CACHE.get(path);
+    if (!c || c.key !== key) {
+      c = { key, buf: gzipSync(body, { level: 9 }) };
+      GZ_CACHE.set(path, c);
+    }
+    body = c.buf;
+    headers["Content-Encoding"] = "gzip";
+    headers["Vary"] = "Accept-Encoding";
+  }
+  headers["Content-Length"] = body.length;
+  res.writeHead(200, headers);
+  res.end(req.method === "HEAD" ? undefined : body);
 }
 
 async function readJsonBody(req: IncomingMessage, limit = 512 * 1024): Promise<any> {
@@ -593,6 +612,6 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       }
       return sendJson(res, 404, { ok: false, error: "not found" });
     }
-    return sendFile(res, full);
+    return sendFile(req, res, full);
   }
 }

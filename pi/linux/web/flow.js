@@ -174,6 +174,14 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .avail{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px;margin-top:6px;font-size:.74em;color:#8fe3a8}
 .avail b{color:#8fe3a8;font-weight:700;font-variant-numeric:tabular-nums;margin-left:auto}
 .full-line{display:block;margin:2px 0 1px;font-size:.6em;line-height:1.15;color:rgb(var(--mut));cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.pv,.grid{container-type:inline-size}
+.node .tag{max-width:100%;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:min(.64em,8.2cqw);letter-spacing:min(.08em,.45cqw);padding:3px min(9px,3cqw)}
+.pv .sub,.grid .sub{font-size:min(.74em,6.6cqw)}
+.pv .sub .sr,.grid .sub .sr{flex-wrap:nowrap;white-space:nowrap;column-gap:8px}
+.bat{container-type:inline-size}
+.bat .lbl{font-size:min(1em,7.5cqw)}
+.bat .soc-row,.bat .avail{flex-wrap:nowrap;white-space:nowrap;column-gap:6px;font-size:min(.74em,8cqw)}
+.bat .full-line{overflow:hidden;text-overflow:ellipsis;font-size:min(.6em,6.5cqw)}
 .full-line.fresh{color:#5ccb76}
 .full-line.aging{color:#f2a93b}
 .full-line.stale{color:#f0776b}
@@ -1129,10 +1137,12 @@ class ZoFlow extends HTMLElement {
       g.clearRect(0, 0, bw, bh);
       const sec = (now - t0) / 1000;
       for (const c of list) {
-        const W = c.w * 1.35 * bw, H = c.h * 1.88 * bh;
+        // Hoehe der Wolken richtet sich nach der Breite (bei schmalen, hohen Fenstern sonst gestreckt/gequetscht)
+        const hh = Math.min(bh, bw * 0.8);
+        const W = c.w * 1.35 * bw, H = c.h * 1.88 * hh;
         const p = ((((sec - c.delay) / c.dur) % 1) + 1) % 1;
         const x = c.w * -0.175 * bw + (-1.3 + 4.3 * p) * W;
-        const y = c.top * bh - c.h * bh * 0.44;
+        const y = c.top * bh - c.h * hh * 0.44;
         if (x > bw || x + W < 0) continue;
         g.globalAlpha = c.op;
         g.drawImage(tex, x, y, W, H);
@@ -1299,12 +1309,21 @@ class ZoFlow extends HTMLElement {
   _viewMode() {
     let pref = '';
     try {
-      const q = new URLSearchParams(location.search).get('ansicht');
-      if (q === 'ring' || q === 'flow') localStorage.setItem('zo_view', q);
-      else if (q === 'auto') localStorage.removeItem('zo_view');
+      if (!this._viewQDone) {   // Adress-Zusatz nur einmal beim Laden auswerten, sonst ueberstimmt er den Knopf
+        this._viewQDone = true;
+        const q = new URLSearchParams(location.search).get('ansicht');
+        if (q === 'ring' || q === 'flow') localStorage.setItem('zo_view', q);
+        else if (q === 'auto') localStorage.removeItem('zo_view');
+      }
       pref = localStorage.getItem('zo_view') || '';
     } catch (e) { /* egal */ }
-    const land = window.innerWidth > window.innerHeight;
+    // Quer/hochkant mit Spielraum: beim Scrollen blendet der Browser die Adressleiste aus, die Hoehe aendert sich
+    // und ein fast quadratisches Fenster (z. B. aufgeklapptes Fold) wuerde sonst dauernd umspringen.
+    const w = window.innerWidth, h = window.innerHeight;
+    if (this._land === undefined) this._land = w >= h;
+    else if (w > h * 1.15) this._land = true;
+    else if (h > w * 1.15) this._land = false;
+    const land = this._land;
     const on = pref === 'ring';
     this.classList.toggle('cmp', on);
     this.classList.toggle('cmp-p', on && !land);
