@@ -400,7 +400,15 @@ export function normalizeConfig(raw: unknown): AppConfig {
       userId: num(brRaw.userId, 38555),
       ...(brRaw.tls === true ? { tls: true } : {}),
     },
-    cloud: { enabled: ((r.cloud ?? {}) as Record<string, unknown>).enabled === true, apptoken: String(((r.cloud ?? {}) as Record<string, unknown>).apptoken ?? "") },
+    cloud: (() => {
+      const cr = (r.cloud ?? {}) as Record<string, unknown>;
+      const s2 = String(cr.server2 ?? "").trim();
+      const u2 = String(cr.server2User ?? "").trim(), p2 = String(cr.server2Password ?? ""), c2 = String(cr.server2ClientId ?? "").trim();
+      return {
+        enabled: cr.enabled === true, apptoken: String(cr.apptoken ?? ""),
+        ...(s2 ? { server2: s2 } : {}), ...(s2 && u2 ? { server2User: u2 } : {}), ...(s2 && p2 ? { server2Password: p2 } : {}), ...(s2 && c2 ? { server2ClientId: c2 } : {}),
+      };
+    })(),
     notify: {
       signal: { phone: String(noRaw.signal?.phone ?? ""), apikey: String(noRaw.signal?.apikey ?? "") },
       whatsapp: { phone: String(noRaw.whatsapp?.phone ?? ""), apikey: String(noRaw.whatsapp?.apikey ?? "") },

@@ -156,8 +156,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .sub .sr b{color:var(--txt);font-weight:650;font-variant-numeric:tabular-nums;margin-left:auto}
 .soc{margin-top:13px;position:relative;height:12px;border-radius:999px;background:rgba(var(--ov),.12);box-shadow:inset 0 0 0 1px rgba(var(--ov),.08);overflow:hidden}
 .soc-fill{position:absolute;top:0;left:0;bottom:0;width:0;border-radius:inherit;background:linear-gradient(90deg,rgba(var(--sc,var(--c)),.65),rgb(var(--sc,var(--c))));box-shadow:0 0 8px rgba(var(--sc,var(--c)),.45);transition:width 1.2s cubic-bezier(.2,.8,.2,1)}
-.bat.charging .soc-fill:after{content:'';position:absolute;top:0;bottom:0;left:0;width:38%;background:linear-gradient(90deg,transparent,rgba(var(--ov),.3),transparent);animation:shine 2.8s ease-in-out infinite}
-@keyframes shine{from{transform:translateX(-110%)}to{transform:translateX(275%)}}
+.bat.on:not(.nopart) .soc:after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(var(--c),.95),inset 0 0 9px 1px rgba(var(--c),.6);pointer-events:none;animation:edge 4.2s ease-in-out infinite}
+@keyframes edge{0%,100%{opacity:.1}50%{opacity:1}}
 .soc-low,.soc-high{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(-45deg,rgba(var(--ov),.22) 0 3px,rgba(var(--ov),.06) 3px 6px);pointer-events:none}
 .soc-low{left:0;border-right:1px solid rgba(var(--ov),.5)}
 .soc-high{right:0;border-left:1px solid rgba(var(--ov),.5)}
@@ -199,8 +199,6 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .brand:hover{text-shadow:0 0 12px rgba(var(--home),.8),0 0 32px rgba(var(--home),.45)}
 .brand .brand-z{position:relative;display:inline-block;font-size:1.34em;line-height:.9;color:#4ade80;text-shadow:0 0 12px rgba(74,222,128,.45),0 0 26px rgba(74,222,128,.2)}
 .brand .brand-o{position:relative;display:inline-block;font-size:1.34em;line-height:.9;color:#4ade80;text-shadow:0 0 12px rgba(74,222,128,.45),0 0 26px rgba(74,222,128,.2)}
-:host([fill]) .brand{opacity:.5;text-shadow:none}
-:host([fill]) .brand .brand-z,:host([fill]) .brand .brand-o{text-shadow:none;filter:brightness(.7)}
 .brand svg.hat,.brand svg.ears,.brand svg.egg{display:none;position:absolute;pointer-events:none;filter:drop-shadow(0 1px 3px rgba(0,0,0,.45))}
 .brand.xmas svg.hat{display:block;width:24px;height:18px;left:-8px;top:-5px;transform:rotate(-26deg);opacity:.8}
 .brand.easter svg.ears{display:block;width:23px;height:26px;left:-3px;top:-24px}
@@ -261,6 +259,7 @@ footer{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;padding-top:18px;bor
 .sky-wx.on{opacity:1}
 .sky-flash{background:rgba(205,220,255,.45);opacity:0;transition:opacity .45s}
 dialog.det{color:var(--txt);background:linear-gradient(180deg,rgba(12,19,34,.92),rgba(12,19,34,.98)),var(--bg1);border:1px solid rgba(var(--c,var(--ov)),.55);border-radius:22px;padding:0;width:min(520px,92vw);box-shadow:0 0 28px -6px rgba(var(--c,var(--ov)),.55),0 20px 60px rgba(0,0,0,.55)}
+:host(.silk) dialog.det{font-size:17.5px}
 dialog.det::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(2px)}
 .det-h{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid rgba(var(--c,var(--ov)),.3);font-weight:650;color:rgb(var(--c,var(--ov)))}
 .det-x{background:none;border:0;color:rgb(var(--mut));font-size:20px;cursor:pointer;line-height:1}

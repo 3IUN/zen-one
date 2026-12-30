@@ -49,3 +49,13 @@ test("branchWarning nur bei Git-Branch ungleich main", () => {
   assert.equal(branchWarning({ source: "release", branch: "", commit: "", date: "", dirty: false }), "");
   assert.equal(branchWarning({ source: "exe", branch: "", commit: "", date: "", dirty: false }), "");
 });
+
+test("redact kuerzt Standort-Koordinaten mit *** (konfiguriert und als Paar)", () => {
+  const c: any = { ...cfg, location: { lat: 52.9914, lon: 9.1471, tz: "Europe/Berlin" } };
+  const a = redact("Fehler: No PVGIS database available for 52.9914, 9.1471 (3327769)", c);
+  assert.ok(!a.includes("52.9914") && !a.includes("9.1471"), a);
+  assert.ok(a.includes("52.***14") && a.includes("9.***71"), a);
+  const b = redact("Forecast fuer 48.1372, 11.5755 nicht verfuegbar", cfg);
+  assert.ok(b.includes("48.***72, 11.***55"), b);
+  assert.ok(redact("Zyklus 12.5 s, Netz 1922.5 W", cfg).includes("12.5 s"));
+});

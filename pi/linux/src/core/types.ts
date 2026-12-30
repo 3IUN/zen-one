@@ -81,6 +81,12 @@ export interface CloudConfig {
   enabled: boolean;
   /** base64(api_url.appKey) aus der Zendure-App bzw. -HA-Integration */
   apptoken: string;
+  /** optional: zweiter Zendure-MQTT-Server (z. B. mqtt-eu.zen-iot.com), falls ein Teil der Geräte an einem anderen Server hängt */
+  server2?: string;
+  /** optional: eigene Zugangsdaten für den zweiten Server (leer = wie beim ersten, aus der Zendure-API) */
+  server2User?: string;
+  server2Password?: string;
+  server2ClientId?: string;
 }
 
 export interface BrokerConfig {

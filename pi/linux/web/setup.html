@@ -281,6 +281,15 @@
       <label class="chk"><input type="checkbox" id="cloud-enabled"> Zendure-Cloud nutzen</label>
       <label>apptoken (base64 — aus der Zendure-App bzw. der Zendure-HA-Integration) <input type="password" id="cloud-apptoken" autocomplete="off"></label>
       <div class="msg" id="cloudConnState"></div>
+      <details id="cloud2Box" style="margin-top:10px">
+        <summary>Zweiter Zendure-Server (optional)</summary>
+        <p class="sub">Hängt ein Teil deiner Geräte an einem anderen Zendure-Server (z.&nbsp;B. EU: <code>mqtt-eu.zen-iot.com</code>, global: <code>mqtt.zen-iot.com</code>), kommen deren Meldungen über den Server aus der Zendure-API nicht an. Trage hier den zweiten Server ein: Z-One verbindet sich dann mit beiden und sendet Befehle über den Server, über den das Gerät zuletzt geantwortet hat. Benutzername, Passwort und Client-ID sind wie beim ersten Server vorbelegt und änderbar.</p>
+        <label>Server 2 (Host oder Host:Port) <input type="text" id="cloud-s2" autocomplete="off" placeholder="z. B. mqtt-eu.zen-iot.com"></label>
+        <label>Benutzername <input type="text" id="cloud-s2-user" autocomplete="off"></label>
+        <label>Passwort <input type="password" id="cloud-s2-pass" autocomplete="off"></label>
+        <label>Client-ID <input type="text" id="cloud-s2-cid" autocomplete="off"></label>
+        <div class="msg" id="cloud2State"></div>
+      </details>
     </div>
     <div id="lbWrap" class="hidden" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
       <h2 style="font-size:14px">Lokaler Broker auf diesem Gerät <span class="sub">(ESP)</span></h2>
@@ -707,9 +716,11 @@ async function api(path, opts){
 }
 
 let PLATFORM = {};
+let CLOUDDEF = null;
 async function load(){
   const r = await api('/api/config');
   CFG = r.config;
+  CLOUDDEF = r.cloudDefaults || null;
   PLATFORM = r.platform || {};
   // Konto-Zähler (D0 über die Cloud) gibt es nur in der Android-App
   const o = $('grid-opt-acct');
@@ -801,6 +812,14 @@ function renderAll(){
   $('broker-host').value = CFG.broker.host || '';
   $('cloud-enabled').checked = !!(CFG.cloud && CFG.cloud.enabled);
   $('cloud-apptoken').value = (CFG.cloud && CFG.cloud.apptoken) || '';
+  { // Server 2: wie Server 1 vorbelegt (aus der Zendure-API), aenderbar
+    const cc = CFG.cloud || {}, D = CLOUDDEF || {};
+    $('cloud-s2').value = cc.server2 || '';
+    $('cloud-s2-user').value = cc.server2User || D.user || '';
+    $('cloud-s2-pass').value = cc.server2Password ? '***' : ((cc.server2 || D.user) ? '***' : '');
+    $('cloud-s2-cid').value = cc.server2ClientId || D.clientId || '';
+    $('cloud2Box').open = !!cc.server2;
+  }
   $('broker-port').value = CFG.broker.port ?? 1883;
   $('broker-user').value = CFG.broker.user || '';
   $('broker-pass').value = CFG.broker.password || '';
@@ -1021,6 +1040,17 @@ function collectForm(){
   });
 
   c.cloud = { enabled: $('cloud-enabled').checked, apptoken: $('cloud-apptoken').value.trim() };
+  {
+    const s2 = $('cloud-s2').value.trim();
+    if (s2) {
+      const D = CLOUDDEF || {}, u = $('cloud-s2-user').value.trim(), p = $('cloud-s2-pass').value, ci = $('cloud-s2-cid').value.trim();
+      c.cloud.server2 = s2;
+      if (u && u !== D.user) c.cloud.server2User = u;          // nur abweichende Werte speichern, sonst gilt "wie Server 1"
+      if (p && p !== '***') c.cloud.server2Password = p;
+      else if (p === '***' && CFG && CFG.cloud && CFG.cloud.server2Password) c.cloud.server2Password = '***';
+      if (ci && ci !== D.clientId) c.cloud.server2ClientId = ci;
+    }
+  }
   c.broker = { host: $('broker-host').value.trim(), port: num($('broker-port').value, 1883), user: $('broker-user').value.trim(), password: $('broker-pass').value, userId: num($('broker-userid').value, 38555) };
   if (CFG && CFG.localBroker) {
     c.localBroker = { enabled: $('lb-enabled').checked, port: num($('lb-port').value, 1883) };
@@ -1732,6 +1762,13 @@ async function refreshModeBadge(){
         else { cs.textContent = 'Cloud verbunden (' + c.devices + ' Gerät' + (c.devices === 1 ? '' : 'e') + ').'; cs.className = 'msg ok'; }
       }
       else { cs.textContent = 'Cloud nicht verbunden' + (c.error ? ': ' + c.error : ' – wird aufgebaut …'); cs.className = 'msg err'; }
+    }
+    const c2s = $('cloud2State');
+    if (c2s) {
+      const s2 = st.cloud && st.cloud.server2;
+      if (!s2) { c2s.textContent = ''; c2s.className = 'msg'; }
+      else if (s2.connected) { c2s.textContent = 'Server 2 (' + s2.host + ') verbunden.'; c2s.className = 'msg ok'; }
+      else { c2s.textContent = 'Server 2 (' + s2.host + ') nicht verbunden' + (s2.error ? ': ' + s2.error : ' – wird aufgebaut …'); c2s.className = 'msg err'; }
     }
   } catch(e){ /* egal */ }
 }

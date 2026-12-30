@@ -77,6 +77,17 @@ function keyOf(prod: string, dev: string): string {
   return `${String(prod).trim().toLowerCase()}/${String(dev).trim()}`;
 }
 
+/** "host" oder "host:port" (optional mit mqtt://) -> Host/Port, sonst null */
+export function parseServer(v: string | undefined | null): { host: string; port: number } | null {
+  let t = String(v ?? "").trim().replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, "");
+  if (!t) return null;
+  const i = t.lastIndexOf(":");
+  const host = i > 0 ? t.slice(0, i) : t;
+  const port = i > 0 ? Number(t.slice(i + 1)) : 1883;
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return { host, port };
+}
+
 function zoneOffsetString(now: Date): string {
   const min = -now.getTimezoneOffset();
   const sign = min >= 0 ? "+" : "-";
@@ -113,6 +124,16 @@ export class MqttHub {
   private cloudCloses: number[] = [];
   private cloudConflictLogAt = 0;
   private cloudStartedAt = 0;
+  // ---- Zweiter Cloud-Server (Geraete derselben Konto-Liste koennen an einem anderen Zendure-Broker haengen, z. B. EU) ----
+  private cloud2Client: MqttClient | null = null;
+  private cloud2Key = "";
+  private cloud2SubKey = "";
+  private cloud2Err = "";
+  private cloud2LastMsg = 0;
+  /** Zugangsdaten des ersten Brokers (aus der API), fuer den zweiten Server wiederverwendet */
+  private cloudInfoLast: CloudMqttInfo | null = null;
+  /** je Geraet: ueber welche Cloud-Verbindung zuletzt eine Meldung kam (1 = erster, 2 = zweiter Server) */
+  private devSrc = new Map<string, 1 | 2>();
   /** deviceKey -> online laut Cloud-API (Stand des letzten Abrufs) */
   private cloudOnline: Record<string, boolean> = {};
   private cloudOnlineAt = 0;
@@ -206,7 +227,7 @@ export class MqttHub {
   // ---- Zendure-Cloud ------------------------------------------------------------
 
   /** Status fuer Konfigurator/Dashboard. */
-  cloudStatus(): { enabled: boolean; devices: number; connected: boolean; error: string; notInCloud: string[]; conflict: boolean } {
+  cloudStatus(): { enabled: boolean; devices: number; connected: boolean; error: string; notInCloud: string[]; conflict: boolean; server2?: { host: string; connected: boolean; error: string } } {
     const c = this.opts.cloud?.();
     const n = this.opts.devices().filter((d) => d.transport === "mqtt" && d.via === "cloud").length;
     // Cloud-Geraete ohne Meldung, die die Cloud als offline fuehrt: sie sind nicht mit der Cloud verbunden (z. B. nur lokal)
@@ -215,7 +236,17 @@ export class MqttHub {
       .map((d) => d.label);
     // 3 oder mehr Trennungen in 3 Minuten: fast immer hängt dasselbe Zendure-Konto noch an einer anderen Stelle (die Cloud erlaubt nur eine Verbindung je Konto)
     const conflict = this.cloudCloses.filter((t) => Date.now() - t < 180000).length >= 3;
-    return { enabled: !!(c && c.enabled && c.apptoken), devices: n, connected: !!this.cloudClient?.isConnected, error: this.cloudErr, notInCloud, conflict };
+    const sv2 = parseServer(c?.server2);
+    return {
+      enabled: !!(c && c.enabled && c.apptoken), devices: n, connected: !!this.cloudClient?.isConnected, error: this.cloudErr, notInCloud, conflict,
+      ...(sv2 ? { server2: { host: `${sv2.host}:${sv2.port}`, connected: !!this.cloud2Client?.isConnected, error: this.cloud2Err } } : {}),
+    };
+  }
+
+  /** Benutzername und Client-ID, die der erste Server aus der Zendure-API bekommt (Vorbelegung fuer Server 2; nie das Passwort). */
+  cloudDefaults(): { user: string; clientId: string } | null {
+    const i = this.cloudInfoLast;
+    return i ? { user: i.username || "", clientId: i.clientId || "" } : null;
   }
 
   private hasReport(dc: DeviceConfig): boolean {
@@ -223,7 +254,76 @@ export class MqttHub {
     return !!st && Date.now() - st.ts < 150000;
   }
 
+  private stopCloud2(why: string): void {
+    if (this.cloud2Client) {
+      this.cloud2Client.stop();
+      this.cloud2Client = null;
+      this.cloud2Key = "";
+      this.cloud2SubKey = "";
+      this.opts.log(`Zendure-Cloud (Server 2) getrennt (${why})`);
+    }
+  }
+
+  /** Zweite Cloud-Verbindung zum eingetragenen Server, mit denselben Zugangsdaten wie die erste (nur wenn "Server 2" gesetzt ist). */
+  private applyCloud2(info: CloudMqttInfo | null): void {
+    const sv = parseServer(this.opts.cloud?.()?.server2);
+    if (!sv || !info) { this.stopCloud2(!sv ? "kein zweiter Server eingetragen" : "keine Zugangsdaten"); this.cloud2Err = ""; return; }
+    const key = `${sv.host}:${sv.port}`;
+    const cc = this.opts.cloud?.();
+    const user2 = cc?.server2User || info.username || "";
+    const pass2 = cc?.server2Password || info.password || "";
+    const baseId = cc?.server2ClientId || info.clientId || "";
+    const fullKey = JSON.stringify([key, user2, pass2, baseId, this.cloudOwnId]);
+    if (this.cloud2Client && this.cloud2Key === fullKey) return;
+    this.stopCloud2("Server geändert");
+    if (sv.host.toLowerCase() === info.host.toLowerCase() && sv.port === info.port) {
+      this.cloud2Err = "Der zweite Server ist derselbe wie der erste";
+      return;
+    }
+    const make = this.opts.clientFactory ?? ((o: MqttClientOptions) => new MqttClient(o));
+    const cl = make({
+      host: sv.host,
+      port: sv.port,
+      username: user2 || undefined,
+      password: pass2 || undefined,
+      // Standard: gleiche Client-ID wie beim ersten Server (der Cloud-Broker nimmt Abos nur mit der API-Client-ID an; anderer Broker = kein Konflikt)
+      clientId: baseId ? (this.cloudOwnId && !cc?.server2ClientId ? `${baseId}-zo` : baseId) : `zendure-one-${Math.random().toString(16).slice(2, 8)}`,
+      protocolLevel: 3,
+      cleanSession: false,
+    });
+    cl.on("connect", () => {
+      this.cloud2Err = "";
+      this.opts.log(`Zendure-Cloud (Server 2: ${key}) verbunden`);
+      const topics = this.subscribeTopics("cloud");
+      for (const t of topics) cl.subscribe(t);
+      this.cloud2SubKey = topics.join("|");
+      this.pollAll();
+    });
+    cl.on("suback", (_id: number, codes: number[]) => {
+      if (this.cloud2Client !== cl || !codes.includes(0x80)) return;
+      this.cloud2Err = "Server 2 hat das Abonnieren abgelehnt (Zugangsdaten/Client-ID gelten dort nicht?)";
+      this.opts.log(`Zendure-Cloud (Server 2: ${key}): ${this.cloud2Err}`);
+    });
+    cl.on("close", () => this.opts.log(`Zendure-Cloud (Server 2: ${key}) getrennt — Reconnect läuft`));
+    cl.on("error", (e: Error) => {
+      const m = e instanceof Error ? e.message : String(e);
+      if (m !== this.cloud2Err) this.opts.log(`Zendure-Cloud (Server 2: ${key}) Fehler: ${m}`);
+      this.cloud2Err = m;
+    });
+    cl.on("message", (topic: string, payload: string) => {
+      this.cloud2LastMsg = Date.now();
+      try { this.handleMessage(topic, payload, "cloud", 2); }
+      catch (e) { this.opts.log(`Zendure-Cloud (Server 2) Nachricht Fehler (${topic}): ${e instanceof Error ? e.message : String(e)}`); }
+    });
+    this.cloud2Client = cl;
+    this.cloud2Key = fullKey;
+    this.opts.log(`Zendure-Cloud (Server 2) verbinde ${key} …`);
+    cl.start();
+  }
+
   private stopCloud(why: string): void {
+    this.stopCloud2(why);
+    this.devSrc.clear();
     if (this.cloudClient) {
       this.cloudClient.stop();
       this.cloudClient = null;
@@ -257,7 +357,7 @@ export class MqttHub {
           .finally(() => { this.cloudBusy = false; });
       }
       // Verbunden, aber seit Minuten keine einzige Cloud-Nachricht (alle 60 s kommt eine getAll-Antwort): Verbindung ist tot -> neu aufbauen
-      const quietSince = Math.max(this.cloudLastMsg, this.cloudStartedAt);
+      const quietSince = Math.max(this.cloudLastMsg, this.cloud2LastMsg, this.cloudStartedAt);
       if (this.cloudClient.isConnected && Date.now() - quietSince > (this.opts.cloudQuietMs ?? 240000)) {
         this.opts.log(`Zendure-Cloud: seit ${Math.round((Date.now() - quietSince) / 1000)} s keine Nachricht – Verbindung wird neu aufgebaut`);
         this.stopCloud("keine Nachrichten");
@@ -270,6 +370,11 @@ export class MqttHub {
         for (const t of this.subscribeTopics("cloud")) this.cloudClient.subscribe(t);
         this.cloudSubKey = sk;
       }
+      if (this.cloud2Client?.isConnected && sk !== this.cloud2SubKey) {
+        for (const t of this.subscribeTopics("cloud")) this.cloud2Client.subscribe(t);
+        this.cloud2SubKey = sk;
+      }
+      this.applyCloud2(this.cloudInfoLast);   // Eintrag "Server 2" im Konfigurator geaendert/entfernt
       return;
     }
     if (this.cloudBusy || Date.now() < this.cloudRetryAt) return;
@@ -341,10 +446,12 @@ export class MqttHub {
           catch (e) { this.opts.log(`Zendure-Cloud Nachricht Fehler (${topic}): ${e instanceof Error ? e.message : String(e)}`); }
         });
         this.cloudClient = cl;
+        this.cloudInfoLast = info;
         this.cloudStartedAt = Date.now();
         this.cloudLastMsg = 0;
         this.opts.log(`Zendure-Cloud verbinde ${info.host}:${info.port} …`);
         cl.start();
+        this.applyCloud2(info);
       })
       .catch((e: unknown) => {
         this.cloudFails += 1;
@@ -362,7 +469,7 @@ export class MqttHub {
 
   /** Verbindung, ueber die dieses Geraet angesprochen wird (lokaler Broker oder Zendure-Cloud). */
   private connectedFor(dc: DeviceConfig): boolean {
-    if (this.isCloud(dc)) return !!this.cloudClient?.isConnected;
+    if (this.isCloud(dc)) return !!(this.cloudClient?.isConnected || this.cloud2Client?.isConnected);
     return this.connected;
   }
 
@@ -373,7 +480,16 @@ export class MqttHub {
   private publish(dc: DeviceConfig, topic: string, payload: string): boolean {
     if (this.opts.publish && !this.isCloud(dc)) return this.opts.publish(topic, payload);
     try {
-      (this.isCloud(dc) ? this.cloudClient : this.client)?.publish(topic, payload);
+      if (this.isCloud(dc)) {
+        // Zwei Cloud-Server: dorthin senden, ueber den das Geraet zuletzt geantwortet hat; ist das unbekannt, an alle verbundenen
+        const src = this.devSrc.get(keyOf(dc.prodkey || "", dc.deviceId || ""));
+        const pref = src === 2 ? this.cloud2Client : src === 1 ? this.cloudClient : null;
+        const targets = pref?.isConnected ? [pref] : [this.cloudClient, this.cloud2Client].filter((x): x is MqttClient => !!x && x.isConnected);
+        if (!targets.length && this.cloudClient) targets.push(this.cloudClient);
+        for (const t of targets) t.publish(topic, payload);
+        return true;
+      }
+      this.client?.publish(topic, payload);
       return true;
     } catch (e) {
       this.opts.log(`MQTT publish ${topic}: ${e instanceof Error ? e.message : String(e)}`);
@@ -461,7 +577,7 @@ export class MqttHub {
   // ---- eingehende Nachrichten ---------------------------------------------
 
   /** Verarbeitet eine eingehende MQTT-Nachricht (public für Tests). */
-  handleMessage(topic: string, payloadStr: string, from: "local" | "cloud" = "local"): void {
+  handleMessage(topic: string, payloadStr: string, from: "local" | "cloud" = "local", srcNo: 1 | 2 = 1): void {
     // Zendure sendet/antwortet auf '/<prod>/<dev>/…' UND 'iot/<prod>/<dev>/…' (zendure_ha abonniert beides). Ohne das
     // Normalisieren wuerde 'iot/' als prodkey gelesen und z. B. die getAll-Antwort (properties/read/reply) verworfen.
     let seg = topic.replace(/^\/+/, "");
@@ -492,6 +608,7 @@ export class MqttHub {
 
     if ("isHA" in payload) return;   // Nachrichten anderer Home-Assistant-Instanzen (wie zendure_ha)
     const key = keyOf(prod, dev);
+    if (from === "cloud") this.devSrc.set(key, srcNo);
     // Gerät nur anlegen, wenn es konfiguriert ist (oder Topic zu einem bekannten Gerät passt)
     const dc = this.findDevice(prod, dev);
     // Ein Geraet wird nur ueber SEINE Verbindung (lokal bzw. Cloud) ausgewertet
