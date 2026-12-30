@@ -47,7 +47,7 @@ const io: RegulatorIo = {
   readMqtt: (dc) => hub.read(dc),
   writeMqtt: (dc, props) => hub.write(dc, props),
 };
-const regulator = new Regulator(prepared, io, { stats, state: stateStore, saveConfig, cloudStatus: () => hub.cloudStatus() });
+const regulator = new Regulator(prepared, io, { stats, state: stateStore, saveConfig, cloudStatus: () => hub.cloudStatus(), cloudDefaults: () => hub.cloudDefaults() });
 reg = regulator;
 
 // Windows: DNS liefert teils IPv6 zuerst, obwohl IPv6 nicht geroutet ist → IPv4 bevorzugen (GitHub-Abruf).

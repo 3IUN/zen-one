@@ -180,6 +180,8 @@ export interface RegulatorExtras {
   saveConfig?: (cfg: AppConfig) => void;
   /** Status der Zendure-Cloud-Verbindung (aus dem MQTT-Hub) */
   cloudStatus?: () => { enabled: boolean; devices: number; connected: boolean; error: string; notInCloud?: string[]; conflict?: boolean };
+  /** Zugangsdaten (ohne Passwort), die der erste Cloud-Server aus der Zendure-API bekommt: Vorbelegung fuer Server 2 im Konfigurator */
+  cloudDefaults?: () => { user: string; clientId: string } | null;
 }
 
 /** PV eines Geräts: eigene MPPT-Leistung + Off-Grid-Einspeisung (negativer gridOffPower → positiv gezählt). */
@@ -268,6 +270,7 @@ export class Regulator {
   private forecastAt = 0;
   private forecastErr: string | null = null;
   private weather: WeatherData | null = null;
+  private cloudDefaultsFn?: () => { user: string; clientId: string } | null;
   private cloudStatusFn?: () => { enabled: boolean; devices: number; connected: boolean; error: string; notInCloud?: string[] };
   private weatherAt = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -288,6 +291,7 @@ export class Regulator {
     this.stats = extras.stats;
     this.stateStore = extras.state;
     this.cloudStatusFn = extras.cloudStatus;
+    this.cloudDefaultsFn = extras.cloudDefaults;
     this.saveConfig = extras.saveConfig;
     const notifyCfg = this.cfg.notify ?? {
       signal: { phone: "", apikey: "" },
@@ -2117,6 +2121,10 @@ export class Regulator {
   }
 
   // ---- Snapshot ----------------------------------------------------------
+
+  getCloudDefaults(): { user: string; clientId: string } | null {
+    return this.cloudDefaultsFn ? this.cloudDefaultsFn() : null;
+  }
 
   getSnapshot(): Snapshot {
     const { cfg, st } = this;

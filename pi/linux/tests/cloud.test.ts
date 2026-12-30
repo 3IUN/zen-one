@@ -31,7 +31,7 @@ class FakeClient extends EventEmitter {
   up() { this.connected = true; this.emit("connect"); }
 }
 
-function setup(devices: DeviceConfig[], cloud: { enabled: boolean; apptoken: string } | undefined, cloudInfo?: any) {
+function setup(devices: DeviceConfig[], cloud: { enabled: boolean; apptoken: string; server2?: string; server2User?: string; server2Password?: string; server2ClientId?: string } | undefined, cloudInfo?: any) {
   const clients: FakeClient[] = [];
   const localOut: Array<{ topic: string; payload: any }> = [];
   const logs: string[] = [];
@@ -341,4 +341,44 @@ test("Cloud: staendige Trennungen (zwei Programme mit demselben Konto) werden al
   assert.equal(s.hub.cloudStatus().conflict, true, "3 Trennungen in kurzer Zeit = Konflikt");
   assert.ok(s.logs.some((l) => /immer wieder getrennt/.test(l)), s.logs.join(" | "));
   s.hub.stop();
+});
+
+test("Cloud: zweiter Server – zweite Verbindung mit gleichen Zugangsdaten, Meldungen von beiden, Befehle ueber den Server der zuletzt geantwortet hat", async () => {
+  const a = dev({ id: "a", prodkey: "prodA", deviceId: "devA", via: "cloud" });
+  const b = dev({ id: "b", prodkey: "prodB", deviceId: "devB", via: "cloud" });
+  const s = setup([a, b], { enabled: true, apptoken: "TOK", server2: "mqtt-eu.zen-iot.com" });
+  s.hub.start(); await sleep(20);
+  assert.equal(s.clients.length, 2, "zwei Cloud-Verbindungen");
+  const [c1, c2] = s.clients;
+  assert.equal(c1.opts.host, "cloud.example");
+  assert.deepEqual([c2.opts.host, c2.opts.port, c2.opts.username, c2.opts.password, c2.opts.clientId], ["mqtt-eu.zen-iot.com", 1883, "u", "p", "cid-1"], "Server 2 mit denselben Zugangsdaten");
+  c1.up(); c2.up();
+  assert.deepEqual(c2.subs.sort(), c1.subs.sort(), "gleiche Topics auf beiden Servern");
+  assert.equal(s.hub.cloudStatus().server2?.connected, true);
+  // Geraet A antwortet nur ueber Server 1, Geraet B nur ueber Server 2
+  c1.emit("message", "/prodA/devA/properties/report", JSON.stringify({ sn: "SNA", properties: { electricLevel: 50 } }));
+  c2.emit("message", "/prodB/devB/properties/report", JSON.stringify({ sn: "SNB", properties: { electricLevel: 60 } }));
+  c1.pubs.length = 0; c2.pubs.length = 0;
+  s.hub.write(a, { acMode: 2, outputLimit: 100, inputLimit: 0 });
+  s.hub.write(b, { acMode: 2, outputLimit: 200, inputLimit: 0 });
+  assert.ok(c1.pubs.some((p) => p.topic === "iot/prodA/devA/properties/write") && !c1.pubs.some((p) => p.topic.includes("prodB")), "A nur ueber Server 1");
+  assert.ok(c2.pubs.some((p) => p.topic === "iot/prodB/devB/properties/write") && !c2.pubs.some((p) => p.topic.includes("prodA")), "B nur ueber Server 2");
+  s.hub.stop();
+});
+
+test("Cloud: zweiter Server – eigene Zugangsdaten, Geraet ohne bekannte Quelle bekommt Befehle ueber alle verbundenen Server, kein Server 2 = nur eine Verbindung", async () => {
+  const a = dev({ id: "a", prodkey: "prodA", deviceId: "devA", via: "cloud" });
+  const s = setup([a], { enabled: true, apptoken: "TOK", server2: "eu.example:8883", server2User: "uu", server2Password: "pp", server2ClientId: "cc" });
+  s.hub.start(); await sleep(20);
+  const [c1, c2] = s.clients;
+  assert.deepEqual([c2.opts.host, c2.opts.port, c2.opts.username, c2.opts.password, c2.opts.clientId], ["eu.example", 8883, "uu", "pp", "cc"]);
+  c1.up(); c2.up(); c1.pubs.length = 0; c2.pubs.length = 0;
+  s.hub.write(a, { acMode: 2, outputLimit: 100, inputLimit: 0 });
+  assert.ok(c1.pubs.some((p) => p.topic.endsWith("properties/write")) && c2.pubs.some((p) => p.topic.endsWith("properties/write")), "Quelle unbekannt: an beide");
+  s.hub.stop();
+  const t = setup([a], { enabled: true, apptoken: "TOK" });
+  t.hub.start(); await sleep(20);
+  assert.equal(t.clients.length, 1);
+  assert.equal(t.hub.cloudStatus().server2, undefined);
+  t.hub.stop();
 });

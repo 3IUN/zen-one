@@ -1179,12 +1179,74 @@ static void h_state() {
 // ---------------------------------------------------------------- Diagnose (/api/diagnostics, /api/buildinfo)
 // Bericht fuer Fehlermeldungen (Markdown). Keine Zugangsdaten: es wird nur Version/System/Status, die Regelparameter
 // und der Log-Ausschnitt ausgegeben; Seriennummern werden auf die letzten 4 Zeichen gekuerzt.
+// Koordinate "-?\d{1,3}.\d{3,}" ab Position i; liefert Ende (exklusiv) oder -1
+static int diagCoordEnd(const String& t, int i) {
+  int n = t.length(), j = i;
+  if (j < n && t[j] == '-') j++;
+  int d1 = 0;
+  while (j < n && isdigit((unsigned char)t[j])) { j++; d1++; }
+  if (d1 < 1 || d1 > 3 || j >= n || t[j] != '.') return -1;
+  j++;
+  int d2 = 0;
+  while (j < n && isdigit((unsigned char)t[j])) { j++; d2++; }
+  return d2 >= 3 ? j : -1;
+}
+
+// "52.9914" -> "52.***14" (Zahl vor dem Punkt bleibt, danach *** und die letzten zwei Stellen), wie bei den Seriennummern
+static String diagCoordMask(const String& c) {
+  int dot = c.indexOf('.');
+  if (dot < 0 || (int)c.length() - dot - 1 < 3) return c;
+  return c.substring(0, dot) + ".***" + c.substring(c.length() - 2);
+}
+
+// Standort kuerzen: konfigurierte Koordinaten und jedes Paar "52.1234, 9.1234" im Text
+static String diagMaskCoords(String t) {
+  JsonVariant loc = g_cfg["location"];
+  if (loc.is<JsonObject>()) {
+    const char* keys[] = {"lat", "lon"};
+    for (const char* k : keys) {
+      double v = loc[k].as<double>();
+      if (v == 0) continue;
+      for (int dp = 4; dp >= 3; dp--) {
+        String f = String(v, dp);
+        t.replace(f, diagCoordMask(f));
+      }
+    }
+  }
+  String out;
+  out.reserve(t.length());
+  int n = t.length();
+  for (int i = 0; i < n;) {
+    int e1 = (i == 0 || !isdigit((unsigned char)t[i - 1])) ? diagCoordEnd(t, i) : -1;
+    if (e1 > 0) {
+      int j = e1;
+      while (j < n && t[j] == ' ') j++;
+      if (j < n && t[j] == ',') {
+        int sep = j;
+        j++;
+        while (j < n && t[j] == ' ') j++;
+        int e2 = diagCoordEnd(t, j);
+        if (e2 > 0) {
+          out += diagCoordMask(t.substring(i, e1));
+          out += t.substring(e1, j);
+          out += diagCoordMask(t.substring(j, e2));
+          (void)sep;
+          i = e2;
+          continue;
+        }
+      }
+    }
+    out += t[i++];
+  }
+  return out;
+}
+
 static String diagMask(String t) {
   for (int i = 0; i < MAX_DEV; i++) {
     const String& sn = g_live[i].serial;
     if (sn.length() > 6) t.replace(sn, String("***") + sn.substring(sn.length() - 4));
   }
-  return t;
+  return diagMaskCoords(t);
 }
 
 static bool diagInteresting(const String& line) {

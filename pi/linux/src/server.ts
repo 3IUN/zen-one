@@ -100,6 +100,7 @@ function maskConfig(cfg: AppConfig): AppConfig {
   if (c.ui.password) c.ui.password = "***";
   if (c.broker.password) c.broker.password = "***";
   if (c.cloud?.apptoken) c.cloud.apptoken = "***";
+  if (c.cloud?.server2Password) c.cloud.server2Password = "***";
   if (c.grid.type === "zendure_account" && c.grid.password) c.grid.password = "***";
   if (c.grid.type === "shelly_cloud" && c.grid.authKey) c.grid.authKey = "***";
   if (c.notify.signal.apikey) c.notify.signal.apikey = "***";
@@ -112,6 +113,7 @@ function restoreSecrets(incoming: AppConfig, previous: AppConfig): void {
   if (incoming.ui.password === "***") incoming.ui.password = previous.ui.password;
   if (incoming.broker.password === "***") incoming.broker.password = previous.broker.password;
   if (incoming.cloud && incoming.cloud.apptoken === "***") incoming.cloud.apptoken = previous.cloud?.apptoken ?? "";
+  if (incoming.cloud && incoming.cloud.server2Password === "***") { if (previous.cloud?.server2Password) incoming.cloud.server2Password = previous.cloud.server2Password; else delete incoming.cloud.server2Password; }
   if (incoming.grid.type === "shelly_cloud" && incoming.grid.authKey === "***") incoming.grid.authKey = previous.grid.type === "shelly_cloud" ? previous.grid.authKey : "";
   if (incoming.grid.type === "zendure_account" && incoming.grid.password === "***") incoming.grid.password = previous.grid.type === "zendure_account" ? previous.grid.password : "";
   if (incoming.notify.signal.apikey === "***") incoming.notify.signal.apikey = previous.notify.signal.apikey;
@@ -388,7 +390,7 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
     if (pathname === "/api/config") {
       if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
       if (req.method === "GET") {
-        return sendJson(res, 200, { ok: true, config: maskConfig(regulator.cfg), platform: { android: accountMeterEnabled() } });
+        return sendJson(res, 200, { ok: true, config: maskConfig(regulator.cfg), platform: { android: accountMeterEnabled() }, cloudDefaults: regulator.getCloudDefaults() });
       }
       if (req.method === "PUT" || req.method === "POST") {
         const body = await readJsonBody(req);
@@ -400,7 +402,7 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
         restoreSecrets(next, regulator.cfg);
         saveConfig(next);
         regulator.updateConfig(prepare(next));
-        return sendJson(res, 200, { ok: true, config: maskConfig(regulator.cfg), platform: { android: accountMeterEnabled() } });
+        return sendJson(res, 200, { ok: true, config: maskConfig(regulator.cfg), platform: { android: accountMeterEnabled() }, cloudDefaults: regulator.getCloudDefaults() });
       }
       return sendJson(res, 405, { ok: false, error: "method not allowed" });
     }

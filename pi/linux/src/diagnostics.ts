@@ -94,6 +94,19 @@ export function redact(text: string, cfg: AppConfig | null, extraSerials: string
     for (const s of secretValues(cfg)) t = t.split(s).join("***");
     for (const d of cfg.devices ?? []) if (d.sn && d.sn.length > 6) extraSerials.push(d.sn);
   }
+  // Standort (Koordinaten, z. B. aus Forecast.Solar-Fehlermeldungen): wie bei den Seriennummern mit *** gekuerzt,
+  // vor dem Punkt bleibt die Zahl, nach dem Punkt die letzten zwei Stellen ("52.9914" -> "52.***14")
+  const maskCoord = (c: string): string => {
+    const m = /^(-?\d{1,3})\.(\d{3,})$/.exec(c);
+    return m ? `${m[1]}.***${m[2].slice(-2)}` : c;
+  };
+  const loc = cfg?.location;
+  if (loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)) {
+    for (const v of [loc.lat, loc.lon]) {
+      for (const f of new Set([String(v), v.toFixed(4), v.toFixed(3)])) if (/^-?\d{1,3}\.\d{3,}$/.test(f)) t = t.split(f).join(maskCoord(f));
+    }
+  }
+  t = t.replace(/-?\b\d{1,3}\.\d{3,}(?=\s*,\s*-?\d{1,3}\.\d{3,}\b)|(?<=-?\b\d{1,3}\.\d{3,}\s*,\s*)-?\d{1,3}\.\d{3,}\b/g, (m) => maskCoord(m));
   for (const sn of new Set(extraSerials)) if (sn && sn.length > 6) t = t.split(sn).join("***" + sn.slice(-4));
   try {
     const home = homedir();
