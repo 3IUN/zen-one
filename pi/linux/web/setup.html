@@ -282,8 +282,10 @@
       <label>apptoken (base64 — aus der Zendure-App bzw. der Zendure-HA-Integration) <input type="password" id="cloud-apptoken" autocomplete="off"></label>
       <div class="msg" id="cloudConnState"></div>
       <details id="cloud2Box" style="margin-top:10px">
-        <summary>Zweiter Zendure-Server (optional)</summary>
-        <p class="sub">Hängt ein Teil deiner Geräte an einem anderen Zendure-Server (z.&nbsp;B. EU: <code>mqtt-eu.zen-iot.com</code>, global: <code>mqtt.zen-iot.com</code>), kommen deren Meldungen über den Server aus der Zendure-API nicht an. Trage hier den zweiten Server ein: Z-One verbindet sich dann mit beiden und sendet Befehle über den Server, über den das Gerät zuletzt geantwortet hat. Benutzername, Passwort und Client-ID sind wie beim ersten Server vorbelegt und änderbar.</p>
+        <summary>Zweites Zendure-Konto / zweiter Server (optional)</summary>
+        <p class="sub">Hängt ein Teil deiner Geräte in einem <b>anderen Zendure-Konto</b> oder an einem anderen Zendure-Server (z.&nbsp;B. EU <code>mqtt-eu.zen-iot.com</code>, global <code>mqtt.zen-iot.com</code>), kommen deren Meldungen über den ersten Zugang nicht an. Trage hier den <b>apptoken des zweiten Kontos</b> ein: Z-One holt Server und Zugangsdaten dieses Kontos selbst aus der Zendure-API und verbindet sich mit beiden Konten gleichzeitig. Die Geräte des zweiten Kontos holst du wie gewohnt unter „Gerät hinzufügen → Zendure-Cloud“ mit diesem apptoken. Befehle gehen an den Server, über den das Gerät zuletzt geantwortet hat.</p>
+        <label>apptoken 2. Konto (base64) <input type="password" id="cloud-token2" autocomplete="off"></label>
+        <p class="sub" style="margin-top:8px">Alternativ nur ein anderer Server für dasselbe Konto, oder einzelne Werte ändern (leer = wie beim 1. Konto):</p>
         <label>Server 2 (Host oder Host:Port) <input type="text" id="cloud-s2" autocomplete="off" placeholder="z. B. mqtt-eu.zen-iot.com"></label>
         <label>Benutzername <input type="text" id="cloud-s2-user" autocomplete="off"></label>
         <label>Passwort <input type="password" id="cloud-s2-pass" autocomplete="off"></label>
@@ -812,13 +814,14 @@ function renderAll(){
   $('broker-host').value = CFG.broker.host || '';
   $('cloud-enabled').checked = !!(CFG.cloud && CFG.cloud.enabled);
   $('cloud-apptoken').value = (CFG.cloud && CFG.cloud.apptoken) || '';
+  $('cloud-token2').value = (CFG.cloud && CFG.cloud.apptoken2) || '';
   { // Server 2: wie Server 1 vorbelegt (aus der Zendure-API), aenderbar
     const cc = CFG.cloud || {}, D = CLOUDDEF || {};
     $('cloud-s2').value = cc.server2 || '';
     $('cloud-s2-user').value = cc.server2User || D.user || '';
-    $('cloud-s2-pass').value = cc.server2Password ? '***' : ((cc.server2 || D.user) ? '***' : '');
+    $('cloud-s2-pass').value = cc.server2Password ? '***' : ((cc.server2 || cc.apptoken2 || D.user) ? '***' : '');
     $('cloud-s2-cid').value = cc.server2ClientId || D.clientId || '';
-    $('cloud2Box').open = !!cc.server2;
+    $('cloud2Box').open = !!(cc.server2 || cc.apptoken2);
   }
   $('broker-port').value = CFG.broker.port ?? 1883;
   $('broker-user').value = CFG.broker.user || '';
@@ -1041,10 +1044,11 @@ function collectForm(){
 
   c.cloud = { enabled: $('cloud-enabled').checked, apptoken: $('cloud-apptoken').value.trim() };
   {
-    const s2 = $('cloud-s2').value.trim();
-    if (s2) {
+    const s2 = $('cloud-s2').value.trim(), t2 = $('cloud-token2').value.trim();
+    if (t2) c.cloud.apptoken2 = t2;
+    if (s2 || t2) {
       const D = CLOUDDEF || {}, u = $('cloud-s2-user').value.trim(), p = $('cloud-s2-pass').value, ci = $('cloud-s2-cid').value.trim();
-      c.cloud.server2 = s2;
+      if (s2) c.cloud.server2 = s2;
       if (u && u !== D.user) c.cloud.server2User = u;          // nur abweichende Werte speichern, sonst gilt "wie Server 1"
       if (p && p !== '***') c.cloud.server2Password = p;
       else if (p === '***' && CFG && CFG.cloud && CFG.cloud.server2Password) c.cloud.server2Password = '***';

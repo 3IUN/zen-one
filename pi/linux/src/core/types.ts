@@ -83,6 +83,8 @@ export interface CloudConfig {
   apptoken: string;
   /** optional: zweiter Zendure-MQTT-Server (z. B. mqtt-eu.zen-iot.com), falls ein Teil der Geräte an einem anderen Server hängt */
   server2?: string;
+  /** optional: apptoken eines zweiten Zendure-Kontos (Geräte in einem anderen Konto/auf einem anderen Server); Zugangsdaten kommen aus der API dieses Kontos */
+  apptoken2?: string;
   /** optional: eigene Zugangsdaten für den zweiten Server (leer = wie beim ersten, aus der Zendure-API) */
   server2User?: string;
   server2Password?: string;

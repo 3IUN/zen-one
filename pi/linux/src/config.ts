@@ -406,7 +406,8 @@ export function normalizeConfig(raw: unknown): AppConfig {
       const u2 = String(cr.server2User ?? "").trim(), p2 = String(cr.server2Password ?? ""), c2 = String(cr.server2ClientId ?? "").trim();
       return {
         enabled: cr.enabled === true, apptoken: String(cr.apptoken ?? ""),
-        ...(s2 ? { server2: s2 } : {}), ...(s2 && u2 ? { server2User: u2 } : {}), ...(s2 && p2 ? { server2Password: p2 } : {}), ...(s2 && c2 ? { server2ClientId: c2 } : {}),
+        ...(String(cr.apptoken2 ?? "").trim() ? { apptoken2: String(cr.apptoken2).trim() } : {}),
+        ...(s2 ? { server2: s2 } : {}), ...((s2 || String(cr.apptoken2 ?? "").trim()) && u2 ? { server2User: u2 } : {}), ...((s2 || String(cr.apptoken2 ?? "").trim()) && p2 ? { server2Password: p2 } : {}), ...((s2 || String(cr.apptoken2 ?? "").trim()) && c2 ? { server2ClientId: c2 } : {}),
       };
     })(),
     notify: {

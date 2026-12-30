@@ -31,7 +31,7 @@ class FakeClient extends EventEmitter {
   up() { this.connected = true; this.emit("connect"); }
 }
 
-function setup(devices: DeviceConfig[], cloud: { enabled: boolean; apptoken: string; server2?: string; server2User?: string; server2Password?: string; server2ClientId?: string } | undefined, cloudInfo?: any) {
+function setup(devices: DeviceConfig[], cloud: { enabled: boolean; apptoken: string; server2?: string; apptoken2?: string; server2User?: string; server2Password?: string; server2ClientId?: string } | undefined, cloudInfo?: any) {
   const clients: FakeClient[] = [];
   const localOut: Array<{ topic: string; payload: any }> = [];
   const logs: string[] = [];
@@ -381,4 +381,36 @@ test("Cloud: zweiter Server – eigene Zugangsdaten, Geraet ohne bekannte Quelle
   assert.equal(t.clients.length, 1);
   assert.equal(t.hub.cloudStatus().server2, undefined);
   t.hub.stop();
+});
+
+test("Cloud: zweites Konto (apptoken 2) – Zugangsdaten und Server kommen aus der API des 2. Kontos, Routing je Geraet", async () => {
+  const a = dev({ id: "a", prodkey: "prodA", deviceId: "devA", via: "cloud" });
+  const b = dev({ id: "b", prodkey: "prodB", deviceId: "devB", via: "cloud" });
+  const calls: string[] = [];
+  const info = async (tok: string) => {
+    calls.push(tok);
+    return tok === "TOK2"
+      ? { host: "mqtt-eu.example", port: 1883, username: "u2", password: "p2", clientId: "cid-2", online: { devB: true } }
+      : { host: "cloud.example", port: 1883, username: "u", password: "p", clientId: "cid-1", online: { devA: true } };
+  };
+  const s = setup([a, b], { enabled: true, apptoken: "TOK", apptoken2: "TOK2" }, info);
+  s.hub.start(); await sleep(60);
+  assert.equal(s.clients.length, 2, "zwei Verbindungen (zwei Konten)");
+  const [c1, c2] = s.clients;
+  assert.deepEqual([c1.opts.host, c1.opts.username, c1.opts.clientId], ["cloud.example", "u", "cid-1"]);
+  assert.deepEqual([c2.opts.host, c2.opts.username, c2.opts.password, c2.opts.clientId], ["mqtt-eu.example", "u2", "p2", "cid-2"], "Zugangsdaten des 2. Kontos");
+  assert.deepEqual(calls.filter((t) => t === "TOK2").length, 1, "API des 2. Kontos nur einmal abgefragt");
+  c1.up(); c2.up();
+  assert.equal(s.hub.cloudStatus().server2?.connected, true);
+  c1.emit("message", "/prodA/devA/properties/report", JSON.stringify({ sn: "SNA", properties: { electricLevel: 50 } }));
+  c2.emit("message", "/prodB/devB/properties/report", JSON.stringify({ sn: "SNB", properties: { electricLevel: 60 } }));
+  c1.pubs.length = 0; c2.pubs.length = 0;
+  s.hub.write(a, { acMode: 2, outputLimit: 100, inputLimit: 0 });
+  s.hub.write(b, { acMode: 2, outputLimit: 200, inputLimit: 0 });
+  assert.ok(c1.pubs.some((p) => p.topic.includes("prodA")) && !c1.pubs.some((p) => p.topic.includes("prodB")));
+  assert.ok(c2.pubs.some((p) => p.topic.includes("prodB")) && !c2.pubs.some((p) => p.topic.includes("prodA")));
+  await sleep(5100);   // Konfig-Takt (5 s): keine erneute API-Abfrage fuer Konto 2, keine neue Verbindung
+  assert.equal(calls.filter((t) => t === "TOK2").length, 1);
+  assert.equal(s.clients.length, 2);
+  s.hub.stop();
 });

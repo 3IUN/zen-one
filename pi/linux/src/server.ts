@@ -101,6 +101,7 @@ function maskConfig(cfg: AppConfig): AppConfig {
   if (c.broker.password) c.broker.password = "***";
   if (c.cloud?.apptoken) c.cloud.apptoken = "***";
   if (c.cloud?.server2Password) c.cloud.server2Password = "***";
+  if (c.cloud?.apptoken2) c.cloud.apptoken2 = "***";
   if (c.grid.type === "zendure_account" && c.grid.password) c.grid.password = "***";
   if (c.grid.type === "shelly_cloud" && c.grid.authKey) c.grid.authKey = "***";
   if (c.notify.signal.apikey) c.notify.signal.apikey = "***";
@@ -113,6 +114,7 @@ function restoreSecrets(incoming: AppConfig, previous: AppConfig): void {
   if (incoming.ui.password === "***") incoming.ui.password = previous.ui.password;
   if (incoming.broker.password === "***") incoming.broker.password = previous.broker.password;
   if (incoming.cloud && incoming.cloud.apptoken === "***") incoming.cloud.apptoken = previous.cloud?.apptoken ?? "";
+  if (incoming.cloud && incoming.cloud.apptoken2 === "***") { if (previous.cloud?.apptoken2) incoming.cloud.apptoken2 = previous.cloud.apptoken2; else delete incoming.cloud.apptoken2; }
   if (incoming.cloud && incoming.cloud.server2Password === "***") { if (previous.cloud?.server2Password) incoming.cloud.server2Password = previous.cloud.server2Password; else delete incoming.cloud.server2Password; }
   if (incoming.grid.type === "shelly_cloud" && incoming.grid.authKey === "***") incoming.grid.authKey = previous.grid.type === "shelly_cloud" ? previous.grid.authKey : "";
   if (incoming.grid.type === "zendure_account" && incoming.grid.password === "***") incoming.grid.password = previous.grid.type === "zendure_account" ? previous.grid.password : "";

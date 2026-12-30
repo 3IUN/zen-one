@@ -71,7 +71,7 @@ export function branchWarning(b: BuildSource = buildSource()): string {
   return "";
 }
 
-const SECRET_KEY = /pass|token|secret|key|auth|apptoken|account|mail/i;
+const SECRET_KEY = /pass|token|secret|key|auth|apptoken|account|mail|server2user|server2clientid/i;
 
 /** Alle String-Werte aus Config-Feldern mit geheimen Namen einsammeln. */
 export function secretValues(cfg: unknown): string[] {
