@@ -63,6 +63,7 @@ Die Oberfläche (Dashboard, Konfigurator, Bericht) wird als **lokale Web-App** a
 
 **Bereiche unter dem Fluss**
 - **Statistik 24 h**, **Energie je Tag** (5 Tage sichtbar, aufklappbar), Chart-Tabs (Energie, Leistung, Solar/Batterie/Netz, Typischer Tagesverlauf, Regelgüte, Stellbefehle, Störungen, Zyklusdauer)
+- **Plansperre:** Ist ein Akku voll, bleibt er gesperrt, bis *alle* Geräte voll sind (dann Freigabe, damit Solarstrom ins Haus kommt). **Regelgüte:** Grenze „am Leistungslimit" = Σ maxOutput − 20 W (statt fest 1580 W).
 - **Bericht** mit Kalender (von–bis), Tages-Tabelle, **Log** mit Download; **Erweiterte Verläufe**: Sollwert + Netzsaldo im Zeitverlauf und **Ladestand je Akku** (eigene Linie + Legende); **Download (CSV/PDF)** enthält die All-Inkl-Werte (SOC je Gerät, Stellbefehle je Gerät, Störungen einzeln)
 
 ### Konfigurator — `/setup.html`

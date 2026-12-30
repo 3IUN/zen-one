@@ -414,16 +414,16 @@ export class Stats {
 
   /**
    * Regelgüte je Tag — wie im Vorbild-Bericht: nur Takte, in denen der Speicher
-   * tatsächlich regelt (15 W < Ist < 1580 W), Abweichung = Netz − Sollwert.
+   * tatsächlich regelt (15 W < Ist < Grenze; Grenze = Σ maxOutput − 20 W, Standard 1580 W), Abweichung = Netz − Sollwert.
    */
-  regelguete(fromSec: number, toSec: number): RegelgueteDay[] {
+  regelguete(fromSec: number, toSec: number, limitW = 1580): RegelgueteDay[] {
     const rows = this.db
       .prepare(
         `SELECT ts, grid, setpoint FROM samples
          WHERE ts >= ? AND ts < ? AND setpoint IS NOT NULL
-           AND (dis + chg) > 15 AND (dis + chg) < 1580`,
+           AND (dis + chg) > 15 AND (dis + chg) < ?`,
       )
-      .all(Math.round(fromSec), Math.round(toSec)) as Array<{ ts: number; grid: number; setpoint: number }>;
+      .all(Math.round(fromSec), Math.round(toSec), limitW) as Array<{ ts: number; grid: number; setpoint: number }>;
     const byDay = new Map<string, { devs: number[]; inBand: number }>();
     for (const r of rows) {
       const d = new Date(r.ts * 1000);
@@ -510,7 +510,7 @@ export class Stats {
    * Aufräumen: abgeschlossene Tage ins Tagesarchiv schreiben und Rohdaten
    * (4,5-s-Samples) nach `retentionDays` löschen. Das Archiv bleibt dauerhaft.
    */
-  maintain(now: Date = new Date(), retentionDays = 21): { archived: number; deleted: number } {
+  maintain(now: Date = new Date(), retentionDays = 21, limitW = 1580): { archived: number; deleted: number } {
     const p2 = (n: number) => (n < 10 ? "0" + n : n);
     const key = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
@@ -527,7 +527,7 @@ export class Stats {
       const to = from + 86400;
       const dsum = this.daily(from, to).find((x) => x.date === date);
       if (!dsum) continue;
-      const rg = this.regelguete(from, to).find((x) => x.date === date);
+      const rg = this.regelguete(from, to, limitW).find((x) => x.date === date);
       const cy = this.db
         .prepare("SELECT COUNT(*) AS n, AVG(cycle_ms) AS avg, MAX(cycle_ms) AS max FROM samples WHERE ts >= ? AND ts < ? AND cycle_ms IS NOT NULL")
         .get(from, to) as { n?: number; avg?: number | null; max?: number | null };

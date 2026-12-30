@@ -5,25 +5,23 @@ import { prepare } from "../src/core/regulation.ts";
 import type { DeviceReport } from "../src/io/device_http.ts";
 import { Regulator, type RegulatorIo } from "../src/regulator.ts";
 
-function makeReg(schedule: Record<string, unknown>, dryRun = false) {
+function makeReg(schedule: Record<string, unknown>, dryRun = false, count = 1) {
   const cfg = normalizeConfig({
     port: 0,
     dryRun,
     grid: { type: "shelly3em", ip: "10.0.0.1", emId: 0 },
-    devices: [
-      {
-        id: "a",
-        label: "Gerät A",
-        ip: "10.0.0.2",
-        minSoc: 10,
-        maxSoc: 100,
-        maxOutput: 2400,
-        maxInputPower: 2400,
-        dischargeAllowed: true,
-        reverse: true,
-        gridOffMode: 0,
-      },
-    ],
+    devices: Array.from({ length: count }, (_, k) => ({
+      id: "abcdef"[k],
+      label: `Gerät ${"ABCDEF"[k]}`,
+      ip: `10.0.0.${2 + k}`,
+      minSoc: 10,
+      maxSoc: 100,
+      maxOutput: 2400,
+      maxInputPower: 2400,
+      dischargeAllowed: true,
+      reverse: true,
+      gridOffMode: 0,
+    })),
     regulation: { ...structuredClone(DEFAULT_REGULATION), intervalMs: 4000 },
     schedule,
   });
@@ -134,4 +132,29 @@ test("Ladefenster: von Hand beendet → im selben Fenster kein Neustart", async 
   (reg as any).cfg.schedule = sched2;
   await (reg as any).applySchedule(t);
   assert.equal((reg as any).charging.size, 1, "nach Planwechsel wieder gestartet");
+});
+
+test("Plansperre: ein volles Gerät allein gibt nicht frei (Surfer 9.2.2)", async () => {
+  const sched = {
+    enabled: true,
+    outside: "zero",
+    windows: [{ id: "w1", days: day, from: "00:00", to: "23:59", mode: "locked" }],
+    excluded: [],
+    minSoc: { enabled: false, values: Array(12).fill(15) },
+  };
+  const { reg } = makeReg(sched, false, 2);
+  const t = new Date();
+  t.setHours(12, 0, 0, 0);
+  const devs = reg.st.devices;
+  devs[0].available = true;
+  devs[1].available = true;
+  devs[0].soc = 100;
+  devs[0].socLimit = 1;
+  devs[1].socLimit = 0;
+  devs[1].soc = 50;
+  let eff = await (reg as any).applySchedule(t);
+  assert.equal(eff.devices[0].dischargeAllowed, false, "nur eines voll → bleibt gesperrt");
+  devs[1].socLimit = 1;
+  eff = await (reg as any).applySchedule(t);
+  assert.equal(eff.devices[0].dischargeAllowed, true, "alle voll → freigegeben");
 });

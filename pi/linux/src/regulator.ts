@@ -962,7 +962,7 @@ export class Regulator {
     if (this.stats && now.getTime() - this.lastMaintainAt > 3600 * 1000) {
       this.lastMaintainAt = now.getTime();
       try {
-        const m = this.stats.maintain(now);
+        const m = this.stats.maintain(now, undefined, this.regelLimitW());
         if (m.archived || m.deleted) this.log(`Statistik aufgeraeumt: ${m.archived} Tag(e) archiviert, ${m.deleted} Rohwerte geloescht`);
       } catch (e) {
         this.log(`Statistik-Wartung Fehler: ${msg(e)}`);
@@ -1097,6 +1097,9 @@ export class Regulator {
         const ds = st.devices[i];
         const rel = this.fullRelease.get(i);
         const full = ds.available && (ds.socLimit === 1 || ds.soc >= 100);
+        // Surfer 9.2.2: erst freigeben, wenn ALLE Geräte des Reglers voll sind (offline/ohne Wert = nicht voll).
+        // Ist nur ein Gerät voll, bleibt es gesperrt: seine Solarleistung wird durchgeleitet, die anderen laden damit.
+        const allFull = st.devices.every((x) => x.available && (x.socLimit === 1 || x.soc >= 100));
         if (rel) {
           if (!full && (ds.packInputPower ?? 0) > FULL_RELOCK_W) {
             rel.cnt += 1;
@@ -1107,9 +1110,9 @@ export class Regulator {
           } else {
             rel.cnt = 0;
           }
-        } else if (full) {
+        } else if (full && allFull) {
           this.fullRelease.set(i, { cnt: 0 });
-          this.log(`${dc.label}: Akku voll in Plansperre -> Entladen kurz freigegeben`);
+          this.log(`${dc.label}: alle Akkus voll in Plansperre -> Entladen kurz freigegeben`);
         } else {
           d.dischargeAllowed = false;
         }
@@ -1549,6 +1552,11 @@ export class Regulator {
   }
 
   /** minSoc/maxSoc ans Gerät schreiben (wie Referenz: minSoc*10, socSet*10) – einmal je Änderung. */
+  /** Surfer 9.3.0: Grenze „am Leistungslimit" der Regelgüte = Σ maxOutput der Geräte − 20 W. */
+  private regelLimitW(): number {
+    return Math.max(100, this.cfg.devices.reduce((a, d) => a + (Number(d.maxOutput) || 0), 0) - 20);
+  }
+
   private async syncSocLimits(): Promise<void> {
     const { cfg, st } = this;
     for (let i = 0; i < cfg.devices.length; i++) {
@@ -2066,7 +2074,7 @@ export class Regulator {
     }
     const dd = this.stats.daily(from, to);
     const hourly = this.stats.hourly(from, to);
-    const rg = new Map(this.stats.regelguete(from, to).map((r) => [r.date, r]));
+    const rg = new Map(this.stats.regelguete(from, to, this.regelLimitW()).map((r) => [r.date, r]));
     const extras = this.stats.reportExtras(from, to);
     for (const d of dd) {
       const r = rg.get(d.date);
