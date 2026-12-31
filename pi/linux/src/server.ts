@@ -14,7 +14,7 @@ import { readGrid } from "./io/grid.ts";
 import { scanLanDevices } from "./io/lan_scan.ts";
 import type { Regulator } from "./regulator.ts";
 import { checkUpdate, runUpdate } from "./update.ts";
-import { buildDiagnostics, buildLogOnly, branchWarning, buildSource, editionLabel, GITHUB_REPO } from "./diagnostics.ts";
+import { buildDiagnostics, buildLogOnly, collectDeviceInfo, branchWarning, buildSource, editionLabel, GITHUB_REPO } from "./diagnostics.ts";
 import { reportCsv, reportPdf } from "./report_export.ts";
 import { APP_NAME, VERSION } from "./version.ts";
 
@@ -210,7 +210,8 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       const n = Number(q.get("n") ?? 300) || 300;
       const onlyLog = q.get("section") === "log";
       const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "").replace(/^(\d{8})(\d{6})$/, "$1-$2");
-      const body = onlyLog ? buildLogOnly(regulator ?? null, mode, minutes, n) : buildDiagnostics(regulator ?? null, { mode, minutes, n });
+      const deviceInfo = onlyLog ? [] : await collectDeviceInfo(regulator ?? null).catch(() => []);
+      const body = onlyLog ? buildLogOnly(regulator ?? null, mode, minutes, n) : buildDiagnostics(regulator ?? null, { mode, minutes, n, deviceInfo });
       const fn = `zen-one-${onlyLog ? "log" : "diagnose"}-${stamp}.${onlyLog ? "txt" : "md"}`;
       return sendText(res, 200, body, q.get("download") === "1" ? fn : undefined);
     }

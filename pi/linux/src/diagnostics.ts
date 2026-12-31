@@ -1,6 +1,7 @@
 // Diagnosebericht fuer Fehlermeldungen (Markdown): Version/Branch/System, Geraete, Regelung, Log-Ausschnitt.
 // Geheimnisse (Passwoerter, Tokens, Keys, Cloud-Zugang) werden nie ausgegeben bzw. geschwaerzt,
 // Seriennummern auf die letzten 4 Zeichen gekuerzt, Standort nur grob.
+import { readDeviceInfo, formatDeviceInfo, rpcGet } from "./io/device_rpc.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir, platform, release, arch } from "node:os";
@@ -142,7 +143,7 @@ function fmtUp(s: number): string {
   return `${d}d ${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m`;
 }
 
-export function buildDiagnostics(regulator: Regulator | null, opts: { mode?: "issues" | "all"; minutes?: number; n?: number; withLog?: boolean } = {}): string {
+export function buildDiagnostics(regulator: Regulator | null, opts: { mode?: "issues" | "all"; minutes?: number; n?: number; withLog?: boolean; deviceInfo?: string[] } = {}): string {
   const mode = opts.mode ?? "issues";
   const b = buildSource();
   const cfg: AppConfig | null = regulator ? (regulator.cfg as AppConfig) : null;
@@ -170,6 +171,7 @@ export function buildDiagnostics(regulator: Regulator | null, opts: { mode?: "is
         + `${d.manualActive ? ", MANUELL aktiv" : ""}${d.calibActive ? ", Kalibrierung" : ""}${d.coldKick ? ", Kaelte-Weckruf" : ""}${d.cellProtected ? ", Zellschutz" : ""}`);
     }
     if (!(snap.devices ?? []).length) o.push("(keine konfiguriert)");
+    if (opts.deviceInfo?.length) o.push("", "#### Geraete-Abfrage (lesend, direkt am Geraet)", ...opts.deviceInfo);
     if (cfg) {
       o.push("", "#### Regelung (Auszug aus der Config)", "```json");
       o.push(JSON.stringify({ regulation: cfg.regulation, safety: cfg.safety, schedule: { enabled: (cfg.schedule as any)?.enabled }, grid: { type: (cfg.grid as any)?.type }, port: cfg.port }, null, 1));
@@ -187,6 +189,15 @@ export function buildDiagnostics(regulator: Regulator | null, opts: { mode?: "is
   const serials: string[] = [];
   for (const d of snap?.devices ?? []) { if (d.serial) serials.push(String(d.serial)); for (const p of d.packs ?? []) if (p.sn) serials.push(String(p.sn)); }
   return redact(o.join("\n"), cfg, serials) + "\n";
+}
+
+/** Fragt alle Geräte mit lokaler IP lesend ab (Laufzeit, Firmware, Fehlerzustand). Nur für den Diagnosebericht. */
+export async function collectDeviceInfo(regulator: Regulator | null, rpc?: typeof rpcGet): Promise<string[]> {
+  const cfg: AppConfig | null = regulator ? (regulator.cfg as AppConfig) : null;
+  const devs = (cfg?.devices ?? []).filter((d) => d.transport !== "mqtt" && d.ip);
+  if (!devs.length) return [];
+  const res = await Promise.all(devs.map(async (d) => formatDeviceInfo(d.label || d.id, await readDeviceInfo(d.ip, rpc))));
+  return res;
 }
 
 export function buildLogOnly(regulator: Regulator | null, mode: "issues" | "all", minutes: number, n: number): string {
