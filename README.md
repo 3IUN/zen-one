@@ -31,7 +31,7 @@ Regler, Dashboard und Konfigurator für Zendure SolarFlow – in einem Programm.
 
 - **Regelung:** Nulleinspeisung nach der Netzmessung (Shelly Pro 3EM, Zendure Smart Meter, HomeWizard, Tasmota, eigener HTTP-Zähler), Verteilung auf mehrere Geräte, Zeitplan mit Sonnenzeiten, PV-Prognose (Forecast.Solar, Solcast). **Dry-Run ist Standard:** erst rechnen und loggen, bis du ihn ausschaltest.
 - **Schutz geht vor:** Zellspannungs-Schutz, Kälte-Weckruf und Kalibrierung haben Vorrang vor manuellem Laden/Entladen, das wiederum vor Ladefenster und Regelung (jeweils nur, wenn eingeschaltet).
-- **Geräte:** lokal per HTTP oder MQTT (SolarFlow, Hyper, AIO, Ace, Hub), wahlweise über die Zendure-Cloud, auch mit **zwei Konten oder Servern**. Geräte ohne Akku (reine Wechselrichter) gelten als „voll“ und nie als offline. Auf dem ESP läuft ein eigener MQTT-Broker für bis zu 3 Geräte.
+- **Geräte:** lokal per HTTP oder MQTT (SolarFlow, Hyper, AIO, Ace, Hub), wahlweise über die Zendure-Cloud, auch mit **zwei Konten oder Servern**. Geräte ohne Akku (reine Wechselrichter) gelten als „voll“ und nie als offline. Auf dem ESP läuft ein eigener MQTT-Broker für bis zu 3 Geräte. **Alles lässt sich mischen:** Jedes Gerät hat seine eigene Verbindung (HTTP lokal, MQTT lokal oder Zendure-Cloud), und **eine** gemeinsame Regelung steuert alle zusammen, zum Beispiel einen SolarFlow per HTTP, einen Hyper per lokalem MQTT und ein Cloud-Gerät.
 - **Dashboard:** Energiefluss mit Wetter, Sonne, Mond und Sternen, Ansicht Vollansicht oder Kompakt, Kiosk-Modus (für Alexa/Silk optimiert).
 - **Auswertung:** Statistik, Bericht mit Kalender und Tagesarchiv, CSV/PDF-Export.
 - **Überwachung:** Watchdog mit Meldungen per Signal/WhatsApp (CallMeBot) oder Webhook, Morgen- und Abendbericht.

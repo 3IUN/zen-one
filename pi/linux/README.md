@@ -58,6 +58,8 @@ Rangfolge je Gerät: **Schutz** (Zellspannungs-Schutz, Kälte-Weckruf, Kalibrier
 
 ## MQTT-Geräte
 
+Jedes Gerät hat seine **eigene Anbindung**: HTTP lokal, MQTT über den lokalen Broker oder MQTT über die Zendure-Cloud. Die Anbindungen lassen sich beliebig mischen, die Regelung ist immer dieselbe und verteilt den Sollwert auf alle Geräte, egal wie sie angebunden sind.
+
 Eigener MQTT-Client ohne npm. Broker unter `broker` (`host`, `port`, `user`, `password`, `userId`, optional `tls`), Geräte mit `transport: "mqtt"`, `prodkey`, `deviceId`, `kind`. Lesen auf `…/properties/report`, schreiben auf `iot/<prodkey>/<deviceId>/properties/write`, inkl. register/time-sync.
 
 - Antworten kommen auf `/<prod>/<dev>/…` **und** `iot/<prod>/<dev>/…`; beide werden verarbeitet.
