@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 250" width="800" height="250" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace">
+<rect width="800" height="250" rx="10" fill="#070b11"/>
+<rect x="0" y="0" width="800" height="250" rx="10" fill="none" stroke="#1d2a3a"/>
+<text x="16" y="24" fill="#3d5068" font-size="12">$ zen-one --regelt</text>
+<text x="784" y="24" fill="#3d5068" font-size="12" text-anchor="end">Zyklus 4 s<animate attributeName="opacity" values=".4;1;.4" dur="4s" repeatCount="indefinite"/></text>
+<rect x="30" y="44" width="150" height="64" rx="3" fill="#0b1018" stroke="#ffd25a" stroke-width="1.5" stroke-dasharray="6 3"/><text x="40" y="63" fill="#ffd25a" font-size="12" letter-spacing="2" opacity=".85">SOLAR</text>
+<text x="42" y="92" fill="#ffd25a" font-size="20" font-weight="700" text-anchor="start" opacity="0">3 420 W<animate attributeName="opacity" dur="8s" repeatCount="indefinite" keyTimes="0;0.249;0.250;1" values="1;1;0;0"/></text>
+<text x="42" y="92" fill="#ffd25a" font-size="20" font-weight="700" text-anchor="start" opacity="0">3 510 W<animate attributeName="opacity" dur="8s" repeatCount="indefinite" keyTimes="0;0.250;0.251;0.499;0.500;1" values="0;0;1;1;0;0"/></text>
+<text x="42" y="92" fill="#ffd25a" font-size="20" font-weight="700" text-anchor="start" opacity="0">2 980 W<animate attributeName="opacity" dur="8s" repeatCount="indefinite" keyTimes="0;0.500;0.501;0.749;0.750;1" values="0;0;1;1;0;0"/></text>
+<text x="42" y="92" fill="#ffd25a" font-size="20" font-weight="700" text-anchor="start" opacity="0">3 240 W<animate attributeName="opacity" dur="8s" repeatCount="indefinite" keyTimes="0;0.750;0.751;1" values="0;0;1;1"/></text>
+<rect x="30" y="150" width="150" height="64" rx="3" fill="#0b1018" stroke="#ff5d7a" stroke-width="1.5" stroke-dasharray="6 3"/><text x="40" y="169" fill="#ff5d7a" font-size="12" letter-spacing="2" opacity=".85">NETZ</text>
+<text x="42" y="198" fill="#ff5d7a" font-size="20" font-weight="700" text-anchor="start" opacity="0">+ 12 W<animate attributeName="opacity" dur="8s" repeatCount="indefinite" keyTimes="0;0.249;0.250;1" values="1;1;0;0"/></text>
+<text x="42" y="198" fill="#ff5d7a" font-size="20" font-weight="700" text-anchor="start" opacity="0">- 8 W<animate attributeName="opacity" dur="8s" repeatCount="indefinite" keyTimes="0;0.250;0.251;0.499;0.500;1" values="0;0;1;1;0;0"/></text>
+<text x="42" y="198" fill="#ff5d7a" font-size="20" font-weight="700" text-anchor="start" opacity="0">+ 3 W<animate attributeName="opacity" dur="8s" repeatCount="indefinite" keyTimes="0;0.500;0.501;0.749;0.750;1" values="0;0;1;1;0;0"/></text>
+<text x="42" y="198" fill="#ff5d7a" font-size="20" font-weight="700" text-anchor="start" opacity="0">0 W<animate attributeName="opacity" dur="8s" repeatCount="indefinite" keyTimes="0;0.750;0.751;1" values="0;0;1;1"/></text>
+<circle cx="400" cy="125" r="52" fill="#0b1018" stroke="#5fd4c4" stroke-width="2"/>
+<circle cx="400" cy="125" r="60" fill="none" stroke="#5fd4c4" stroke-width="1.5" stroke-dasharray="1 7" stroke-linecap="round" opacity=".7"><animateTransform attributeName="transform" type="rotate" from="0 400 125" to="360 400 125" dur="24s" repeatCount="indefinite"/></circle>
+<text x="400" y="116" fill="#8ea3b8" font-size="12" letter-spacing="2" text-anchor="middle">HAUS</text>
+<text x="400" y="142" fill="#e8f1fb" font-size="17" font-weight="700" text-anchor="middle" opacity="0">1 240 W<animate attributeName="opacity" dur="6s" repeatCount="indefinite" keyTimes="0;0.332;0.333;1" values="1;1;0;0"/></text>
+<text x="400" y="142" fill="#e8f1fb" font-size="17" font-weight="700" text-anchor="middle" opacity="0">1 190 W<animate attributeName="opacity" dur="6s" repeatCount="indefinite" keyTimes="0;0.333;0.334;0.666;0.667;1" values="0;0;1;1;0;0"/></text>
+<text x="400" y="142" fill="#e8f1fb" font-size="17" font-weight="700" text-anchor="middle" opacity="0">1 310 W<animate attributeName="opacity" dur="6s" repeatCount="indefinite" keyTimes="0;0.667;0.668;1" values="0;0;1;1"/></text>
+<rect x="620" y="40" width="150" height="52" rx="3" fill="#0b1018" stroke="#5aa9ff" stroke-width="1.5" stroke-dasharray="6 3"/><text x="630" y="59" fill="#5aa9ff" font-size="12" letter-spacing="2" opacity=".85">SCHUPPEN</text>
+<rect x="632" y="68" width="126" height="9" rx="2" fill="#14202e"/><rect x="632" y="68" width="76" height="9" rx="2" fill="#5aa9ff"><animate attributeName="width" values="76;84;76" dur="6s" repeatCount="indefinite"/></rect>
+<rect x="620" y="100" width="150" height="52" rx="3" fill="#0b1018" stroke="#5aa9ff" stroke-width="1.5" stroke-dasharray="6 3"/><text x="630" y="119" fill="#5aa9ff" font-size="12" letter-spacing="2" opacity=".85">CARPORT</text>
+<rect x="632" y="128" width="126" height="9" rx="2" fill="#14202e"/><rect x="632" y="128" width="58" height="9" rx="2" fill="#5aa9ff"><animate attributeName="width" values="58;64;58" dur="7s" repeatCount="indefinite"/></rect>
+<rect x="620" y="160" width="150" height="52" rx="3" fill="#0b1018" stroke="#5fd4c4" stroke-width="1.5" stroke-dasharray="6 3"/><text x="630" y="179" fill="#5fd4c4" font-size="12" letter-spacing="2" opacity=".85">SF800 PRO2</text>
+<rect x="632" y="188" width="126" height="9" rx="2" fill="#14202e"/><rect x="632" y="188" width="104" height="9" rx="2" fill="#5fd4c4"><animate attributeName="width" values="96;108;96" dur="8s" repeatCount="indefinite"/></rect>
+<line x1="180" y1="76" x2="348" y2="112" stroke="#ffd25a" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 9" opacity=".9"><animate attributeName="stroke-dashoffset" from="0" to="-20" dur="1.3s" repeatCount="indefinite"/></line>
+<line x1="180" y1="182" x2="348" y2="140" stroke="#ff5d7a" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 9" opacity=".9"><animate attributeName="stroke-dashoffset" from="0" to="-20" dur="2.2s" repeatCount="indefinite"/></line>
+<line x1="452" y1="112" x2="620" y2="66" stroke="#5fd4c4" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 9" opacity=".9"><animate attributeName="stroke-dashoffset" from="0" to="-20" dur="1.6s" repeatCount="indefinite"/></line>
+<line x1="620" y1="126" x2="452" y2="126" stroke="#5aa9ff" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 9" opacity=".9"><animate attributeName="stroke-dashoffset" from="0" to="-20" dur="1.8s" repeatCount="indefinite"/></line>
+<text x="16" y="240" fill="#5fd4c4" font-size="13">&gt; </text>
+<text x="36" y="240" fill="#5fd4c4" font-size="13" font-weight="400" text-anchor="start" opacity="0">Netz +12 W: Entladen um 12 W erhöht<animate attributeName="opacity" dur="12s" repeatCount="indefinite" keyTimes="0;0.249;0.250;1" values="1;1;0;0"/></text>
+<text x="36" y="240" fill="#5fd4c4" font-size="13" font-weight="400" text-anchor="start" opacity="0">Überschuss: Carport lädt mit 1 120 W<animate attributeName="opacity" dur="12s" repeatCount="indefinite" keyTimes="0;0.250;0.251;0.499;0.500;1" values="0;0;1;1;0;0"/></text>
+<text x="36" y="240" fill="#5fd4c4" font-size="13" font-weight="400" text-anchor="start" opacity="0">Netz bei 0 W: nichts zu tun<animate attributeName="opacity" dur="12s" repeatCount="indefinite" keyTimes="0;0.500;0.501;0.749;0.750;1" values="0;0;1;1;0;0"/></text>
+<text x="36" y="240" fill="#5fd4c4" font-size="13" font-weight="400" text-anchor="start" opacity="0">Akku voll: Einspeisen erlaubt<animate attributeName="opacity" dur="12s" repeatCount="indefinite" keyTimes="0;0.750;0.751;1" values="0;0;1;1"/></text>
+<rect x="28" y="228" width="8" height="14" fill="#5fd4c4"><animate attributeName="opacity" values="1;0;1" dur="1s" repeatCount="indefinite"/></rect>
+</svg>

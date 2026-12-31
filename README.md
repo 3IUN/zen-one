@@ -1,5 +1,7 @@
 <p align="center"><img src="logo.svg?v=4" alt="ZEN ONE" width="440"></p>
 
+<p align="center"><img src="docs/zen-one-flow.svg" alt="ZEN ONE regelt: Solar, Netz, Haus und Speicher als bewegter Energiefluss" width="720"></p>
+
 <p align="center"><b>1. Kiosk-Modus – Vollbild</b></p>
 <p align="center"><img src="docs/dashboard-kiosk.jpg?v=3" alt="ZEN ONE Dashboard (Kiosk-Ansicht mit MQTT-Gerät)" width="520"></p>
 <p align="center"><b>2. Dashboard</b></p>
