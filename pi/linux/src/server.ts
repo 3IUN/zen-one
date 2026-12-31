@@ -203,6 +203,11 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       });
     }
 
+    if (pathname === "/api/devices/info") {
+      const lines = await collectDeviceInfo(regulator ?? null).catch(() => [] as string[]);
+      return sendJson(res, 200, { ok: true, lines });
+    }
+
     if (pathname === "/api/diagnostics") {
       const q = url.searchParams;
       const mode = q.get("mode") === "all" ? "all" : "issues";

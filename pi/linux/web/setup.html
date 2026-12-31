@@ -494,8 +494,10 @@
       <button type="button" onclick="bugGithub()">Auf GitHub melden</button>
       <button type="button" class="sec" onclick="bugDownload()">Bericht als .txt speichern</button>
       <button type="button" class="sec" onclick="bugCopy()">Bericht kopieren</button>
+      <button type="button" class="sec" onclick="devInfoShow()">Geräte abfragen</button>
       <button type="button" class="sec" onclick="bugLogDownload()">Nur Log herunterladen</button>
     </div>
+    <pre id="devInfo" class="hidden" style="white-space:pre-wrap;margin-top:10px;font-size:.85em"></pre>
     <div class="msg" id="bugMsg"></div>
     <textarea id="bugOut" class="hidden" readonly></textarea>
   </section>
@@ -596,6 +598,17 @@ async function bugDownload(){
   $('bugMsg').className = 'msg ok'; $('bugMsg').textContent = '✔ Bericht als Textdatei gespeichert (Downloads).';
 }
 function bugFileName(){ const d = new Date(), p = (n) => String(n).padStart(2, '0'); return 'zen-one-bugreport-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.txt'; }
+async function devInfoShow(){
+  const out = $('devInfo'), msg = $('bugMsg');
+  out.classList.remove('hidden'); out.textContent = 'Frage die Geräte ab …';
+  try {
+    const r = await fetch('/api/devices/info');
+    if (r.status === 404) { out.textContent = 'Diese Abfrage gibt es nur in der Pi/Linux/Windows/macOS-Edition und in der Android-App.'; return; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    out.textContent = (j.lines && j.lines.length) ? j.lines.map(l => l.replace(/\*\*/g, '').replace(/^- /, '')).join('\n') : 'Keine Geräte mit lokaler IP (HTTP) eingerichtet.';
+  } catch (e) { out.textContent = 'Abfrage fehlgeschlagen: ' + e.message; }
+}
 function bugLogDownload(){ window.location = '/api/diagnostics?section=log&download=1&' + bugLogParams(); }
 // GitHub-Bug-Formular mit vorausgefuellten Feldern oeffnen. URLs sind auf ca. 8 KB begrenzt:
 // Der Diagnose-Text wird dafuer gekuerzt (Kopf + letzte Logzeilen); der volle Bericht liegt in der Zwischenablage.

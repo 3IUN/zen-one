@@ -66,3 +66,13 @@ test("POST auf statische Datei -> 405", async () => {
     assert.equal(res.status, 405);
   });
 });
+
+test("GET /api/devices/info: ohne Regler leere Liste, Antwort ok", async () => {
+  await withServer(async (base) => {
+    const res = await fetch(`${base}/api/devices/info`);
+    assert.equal(res.status, 200);
+    const j = (await res.json()) as { ok: boolean; lines: string[] };
+    assert.equal(j.ok, true);
+    assert.deepEqual(j.lines, []);
+  });
+});
