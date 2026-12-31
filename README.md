@@ -91,6 +91,8 @@ Das Menü beider Apps liegt hinter dem pulsierenden Punkt oben links im Dashboar
 
 Firmware `zen_one_esp32.bin` aus dem Release, Einrichtung und Flashen: [`esp/README.md`](esp/README.md).
 
+## Wichtig für alle Versionen: Zendure-Cloud
+
 > ⚠️ **Zendure-Cloud nur an einer Stelle je Konto!** Ein Zendure-Konto verträgt nur **eine** Cloud-Verbindung gleichzeitig. Läuft die Cloud zugleich in zen-one auf Pi/PC, in der Android-App oder in Home Assistant, werfen sich die Verbindungen gegenseitig hinaus und die Geräte erscheinen **offline** (zen-one meldet „Verbindung wird immer wieder getrennt“). Schalte die Cloud nur an einer Stelle ein.
 
 ## Oberfläche öffnen

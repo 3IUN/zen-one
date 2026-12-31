@@ -77,7 +77,7 @@ Geräte, die nur über die Zendure-Cloud erreichbar sind (z. B. eine Insel-Anlag
 - **Zweites Konto / zweiter Server:** Mit `cloud.apptoken2` holt zen-one Server und Zugangsdaten des zweiten Kontos aus der API und verbindet sich mit beiden Konten gleichzeitig. Die Geräte des zweiten Kontos fügst du mit diesem apptoken hinzu – **erst den apptoken eintragen und speichern, dann die Geräte hinzufügen**. Alternativ nur ein anderer Server für dasselbe Konto (`cloud.server2`, z. B. EU `mqtt-eu.zen-iot.com` oder global `mqtt.zen-iot.com`). Mit `server2User`, `server2Password`, `server2ClientId` lassen sich einzelne Werte überschreiben (leer = wie beim ersten Konto). Beide Verbindungen abonnieren dieselben Geräte-Topics; Befehle gehen über die Verbindung, über die das Gerät zuletzt geantwortet hat (unbekannt: an alle).
 - **Status:** `GET /api/state` → `cloud` (`enabled`, `devices`, `connected`, `error`, `notInCloud`, `server2` mit `host`, `connected`, `error`). `notInCloud` nennt Geräte, die nichts melden und die die Cloud als offline führt (nicht mit der Cloud verbunden bzw. Internetzugang gesperrt – ein Zendure-Gerät meldet sich immer nur bei einem Broker). Je Gerät liefert `/api/state` `connection` (`http` | `mqtt` | `cloud`). Der apptoken wird in der API maskiert.
 
-Pro Konto ist nur eine Cloud-Verbindung gleichzeitig möglich, siehe Warnung im [Haupt-README](../../README.md#installation).
+Pro Konto ist nur eine Cloud-Verbindung gleichzeitig möglich, siehe Warnung im [Haupt-README](../../README.md#wichtig-für-alle-versionen-zendure-cloud).
 
 ## PV-Prognose
 
