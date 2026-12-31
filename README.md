@@ -2,12 +2,19 @@
 
 <p align="center"><img src="docs/zen-one-flow.svg" alt="ZEN ONE regelt: Solar, Netz, Haus und Speicher als bewegter Energiefluss" width="720"></p>
 
-<p align="center"><b>1. Kiosk-Modus – Vollbild</b></p>
-<p align="center"><img src="docs/dashboard-kiosk.jpg?v=3" alt="ZEN ONE Dashboard (Kiosk-Ansicht mit MQTT-Gerät)" width="520"></p>
-<p align="center"><b>2. Dashboard</b></p>
-<p align="center"><img src="docs/dashboard.jpg?v=3" alt="ZEN ONE Dashboard" width="420"></p>
-<p align="center"><b>3. Konfigurator</b></p>
-<p align="center"><img src="docs/configurator.jpg?v=5" alt="ZEN ONE Konfigurator" width="420"></p>
+<table align="center">
+<tr>
+<td align="center"><b>Kiosk-Modus</b><br><sub>Vollbild</sub></td>
+<td align="center"><b>Dashboard</b><br><sub>Energiefluss</sub></td>
+<td align="center"><b>Konfigurator</b><br><sub>Einstellungen</sub></td>
+</tr>
+<tr>
+<td><a href="docs/dashboard-kiosk.jpg"><img src="docs/thumb-kiosk.jpg" alt="ZEN ONE im Kiosk-Modus (Vollbild)" width="260"></a></td>
+<td><a href="docs/dashboard.jpg"><img src="docs/thumb-dashboard.jpg" alt="ZEN ONE Dashboard" width="260"></a></td>
+<td><a href="docs/configurator.jpg"><img src="docs/thumb-konfigurator.jpg" alt="ZEN ONE Konfigurator" width="260"></a></td>
+</tr>
+</table>
+<p align="center"><sub>Bild anklicken für die volle Größe</sub></p>
 
 # ZEN ONE
 
