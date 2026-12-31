@@ -269,6 +269,7 @@ dialog.det::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(2px)}
 .det-row{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid rgba(var(--ov),.06)}
 .det-row span{color:rgb(var(--mut))}
 .det-row b{font-variant-numeric:tabular-nums}
+.dev-b{background:none;border:1px solid rgba(var(--ov),.14);border-radius:999px;color:rgb(var(--mut));font:inherit;font-size:.78em;padding:2px 10px;cursor:pointer;opacity:.8}.dev-b:hover{opacity:1;border-color:rgba(var(--ov),.3)}
 .det-sub{margin:12px 0 4px;font-size:.72em;text-transform:uppercase;letter-spacing:.08em;color:rgb(var(--mut));font-weight:650}
 .det-warn{margin:8px 0 0;padding:8px 10px;border:1px solid rgb(var(--warn, 227 179 65));border-radius:8px;font-size:.85em;line-height:1.35;color:rgb(var(--fg));background:rgba(227,179,65,.08)}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 8px}
@@ -545,7 +546,7 @@ class ZoFlow extends HTMLElement {
       dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
       // Verspätet zugestelltes 'close' eines früher geschlossenen Dialogs darf bei einem wieder geöffneten Popup
       // keine laufenden Regler-Countdowns/Refresh-Timer beenden.
-      dlg.addEventListener('close', () => { if (dlg.open) return; this._socStop(); this._spStop(); this._stopDetailRefresh(); });
+      dlg.addEventListener('close', () => { if (dlg.open) return; this._devInfo = {}; this._socStop(); this._spStop(); this._stopDetailRefresh(); });
       const detBody = dlg.querySelector('.det-b');
       if (detBody) detBody.addEventListener('click', (e) => {
         const btn = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
@@ -1432,9 +1433,8 @@ class ZoFlow extends HTMLElement {
     const nice = (n) => (NAMES[n] ? NAMES[n] + ' (' + n + ')' : /^BMS/.test(n) ? 'Akku-Steuerung (' + n + ')' : n);
     const up = (s) => { const dd = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return (dd ? dd + ' d ' : '') + h + ' h ' + m + ' min'; };
     const r = this._devInfo && this._devInfo[i];
-    let h = '<div class="det-sub">Gerät abfragen</div>';
-    h += `<div class="ctl-row"><button class="ctl-b act" data-act="dev-info" data-i="${i}">${r && r.busy ? 'Frage ab …' : r && r.data ? '↻ Erneut abfragen' : '🔍 Laufzeit, Firmware und Fehler abfragen'}</button></div>`;
-    if (!r) h += '<div class="ctl-hint">Liest direkt am Gerät, schreibt nichts.</div>';
+    let h = '<div class="det-sub">Gerätedaten</div>';
+    h += `<button class="dev-b" data-act="dev-info" data-i="${i}" title="Liest direkt am Gerät, schreibt nichts">${r && r.busy ? 'frage ab …' : r && r.data ? '↻ erneut abfragen' : 'Laufzeit und Firmware abfragen'}</button>`;
     if (r && r.error) h += '<div class="ctl-hint ctl-note">⚠ ' + escHtml(r.error) + '</div>';
     if (r && r.data) {
       const x = r.data;
