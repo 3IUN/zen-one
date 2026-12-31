@@ -1131,8 +1131,8 @@ class ZoFlow extends HTMLElement {
       g.clearRect(0, 0, bw, bh);
       const sec = (now - t0) / 1000;
       for (const c of list) {
-        // Hoehe der Wolken richtet sich nach der Breite (bei schmalen, hohen Fenstern sonst gestreckt/gequetscht)
-        const hh = Math.min(bh, bw * 0.8);
+        // Bis quadratisch wie frueher; nur bei hohen, schmalen Fenstern werden die Wolken nicht mehr in die Hoehe gezogen
+        const hh = bh <= bw ? bh : Math.max(bw * 0.8, bw - (bh - bw) * 0.5);
         const W = c.w * 1.35 * bw, H = c.h * 1.88 * hh;
         const p = ((((sec - c.delay) / c.dur) % 1) + 1) % 1;
         const x = c.w * -0.175 * bw + (-1.3 + 4.3 * p) * W;
@@ -1258,11 +1258,38 @@ class ZoFlow extends HTMLElement {
         d.x -= d.v * dt * 0.22; // leichter Wind
         if (d.y > H + 12) { d.y = -12 - Math.random() * 20; d.x = Math.random() * W; }
         if (d.x < -10) d.x = W + 10;
-        ctx.strokeStyle = `rgba(175,205,255,${d.a})`;
+        ctx.strokeStyle = `rgba(175,205,255,${(d.a * 0.55).toFixed(3)})`;
         ctx.beginPath();
         ctx.moveTo(d.x, d.y);
         ctx.lineTo(d.x - d.len * 0.18, d.y + d.len);
         ctx.stroke();
+      }
+      // Regen liegt hinter Kacheln und Ring: dort ausschneiden (Positionen alle 0,5 s neu lesen)
+      if (!state.maskAt || ts - state.maskAt > 500) {
+        state.maskAt = ts;
+        const wr = this._$('.wrap');
+        const r0 = wr ? wr.getBoundingClientRect() : null;
+        state.mask = [];
+        if (r0 && r0.width) {
+          const sc = r0.width / Math.max(1, wr.clientWidth);
+          this.shadowRoot.querySelectorAll('.node, .hub').forEach((el) => {
+            const r = el.getBoundingClientRect();
+            if (r.width < 4 || r.height < 4) return;
+            const rad = el.classList.contains('hub') ? Math.min(r.width, r.height) / 2 / sc : 22;
+            state.mask.push([(r.left - r0.left) / sc, (r.top - r0.top) / sc, r.width / sc, r.height / sc, rad]);
+          });
+        }
+      }
+      if (state.mask && state.mask.length) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = '#000';
+        for (const m of state.mask) {
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(m[0], m[1], m[2], m[3], m[4]); else ctx.rect(m[0], m[1], m[2], m[3]);
+          ctx.fill();
+        }
+        ctx.restore();
       }
     }
     if (eff === 'snow') {
@@ -1398,6 +1425,31 @@ class ZoFlow extends HTMLElement {
 
   // ---- Detail-Fenster -------------------------------------------------------
 
+  /** Abschnitt "Gerät abfragen" im Geräte-Popup: Knopf, darunter (nach Klick) Laufzeit, Firmware und Fehlerzustand. */
+  _devInfoHtml(i, d) {
+    if (d.connection === 'mqtt' || d.connection === 'cloud') return '';   // die Abfrage geht nur lokal per HTTP
+    const NAMES = { MASTER: 'Hauptsteuerung', AC: 'Wechselrichter', MPPT: 'Solarregler', ESP32: 'WLAN-Modul' };
+    const nice = (n) => (NAMES[n] ? NAMES[n] + ' (' + n + ')' : /^BMS/.test(n) ? 'Akku-Steuerung (' + n + ')' : n);
+    const up = (s) => { const dd = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return (dd ? dd + ' d ' : '') + h + ' h ' + m + ' min'; };
+    const r = this._devInfo && this._devInfo[i];
+    let h = '<div class="det-sub">Gerät abfragen</div>';
+    h += `<div class="ctl-row"><button class="ctl-b act" data-act="dev-info" data-i="${i}">${r && r.busy ? 'Frage ab …' : r && r.data ? '↻ Erneut abfragen' : '🔍 Laufzeit, Firmware und Fehler abfragen'}</button></div>`;
+    if (!r) h += '<div class="ctl-hint">Liest direkt am Gerät, schreibt nichts.</div>';
+    if (r && r.error) h += '<div class="ctl-hint ctl-note">⚠ ' + escHtml(r.error) + '</div>';
+    if (r && r.data) {
+      const x = r.data;
+      if (x.uptimeS !== undefined && x.uptimeS !== null) h += this._row('Läuft seit', up(x.uptimeS));
+      if (x.errorCount !== undefined && x.errorCount !== null) h += this._row('Fehlerzustand', x.errorCount === 0 ? 'keine Fehler' : x.errorCount + ' Fehler');
+      else if (x.deviceError) h += this._row('Fehlerzustand', x.deviceError);
+      if ((x.modules || []).length) {
+        h += '<div class="det-sub">Firmware</div>';
+        for (const m of x.modules) h += this._row(nice(m.name), m.version);
+      }
+      h += '<div class="ctl-hint">Abgefragt um ' + new Date(x.at).toLocaleTimeString('de-DE') + '.</div>';
+    }
+    return h;
+  }
+
   _row(label, value) {
     return `<div class="det-row"><span>${escHtml(label)}</span><b>${escHtml(value)}</b></div>`;
   }
@@ -1415,6 +1467,22 @@ class ZoFlow extends HTMLElement {
       if (!r.ok || !j.ok) throw new Error(j && j.error ? j.error : 'Fehler ' + r.status);
       return j;
     };
+    if (act === 'dev-info') {
+      this._devInfo = this._devInfo || {};
+      this._devInfo[i] = Object.assign({}, this._devInfo[i], { busy: true, error: '' });
+      this._openDetail('bat' + i);
+      try {
+        const r = await fetch('/api/device/info?index=' + i);
+        const j = r.status === 404 && !(await r.clone().json().catch(() => null)) ? null : await r.json().catch(() => null);
+        if (!j) this._devInfo[i] = { error: 'Diese Abfrage gibt es in dieser Edition nicht.' };
+        else if (!j.ok) this._devInfo[i] = { error: j.error || 'Keine Antwort vom Gerät.' };
+        else this._devInfo[i] = { data: j };
+      } catch (e) {
+        this._devInfo[i] = { error: 'Abfrage fehlgeschlagen: ' + (e && e.message ? e.message : String(e)) };
+      }
+      this._openDetail('bat' + i);
+      return;
+    }
     btn.disabled = true;
     try {
       if (act === 'ctl-participate') {
@@ -1754,6 +1822,7 @@ class ZoFlow extends HTMLElement {
         }
         html += '</table>';
       }
+      html += this._devInfoHtml(i, d);
     } else {
       return;
     }

@@ -14,6 +14,7 @@ import { readGrid } from "./io/grid.ts";
 import { scanLanDevices } from "./io/lan_scan.ts";
 import type { Regulator } from "./regulator.ts";
 import { checkUpdate, runUpdate } from "./update.ts";
+import { readDeviceInfo } from "./io/device_rpc.ts";
 import { buildDiagnostics, buildLogOnly, collectDeviceInfo, branchWarning, buildSource, editionLabel, GITHUB_REPO } from "./diagnostics.ts";
 import { reportCsv, reportPdf } from "./report_export.ts";
 import { APP_NAME, VERSION } from "./version.ts";
@@ -201,6 +202,15 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
         dryRun: true,
         stage: "M0",
       });
+    }
+
+    if (pathname === "/api/device/info") {
+      const idx = Number(url.searchParams.get("index"));
+      const dc = regulator ? (regulator.cfg as AppConfig).devices?.[idx] : undefined;
+      if (!dc) return sendJson(res, 404, { ok: false, error: "Gerät unbekannt" });
+      if (dc.transport === "mqtt" || !dc.ip) return sendJson(res, 200, { ok: false, error: "Die Abfrage gibt es nur für Geräte mit lokaler Verbindung (HTTP)." });
+      const info = await readDeviceInfo(dc.ip);
+      return sendJson(res, 200, { ok: info.ok, error: info.error, label: dc.label, at: Date.now(), uptimeS: info.uptimeS, modules: info.moduleList ?? [], errorCount: info.errorCount, deviceError: info.deviceError });
     }
 
     if (pathname === "/api/devices/info") {

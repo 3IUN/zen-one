@@ -10,6 +10,10 @@ export interface DeviceRpcInfo {
   uptimeS?: number;
   /** Firmware je Baugruppe, z. B. "MASTER 2.1.47" */
   modules?: string[];
+  /** Firmware je Baugruppe, strukturiert */
+  moduleList?: { name: string; version: string }[];
+  /** Anzahl gemeldeter Fehler (nur wenn das Gerät sie angibt) */
+  errorCount?: number;
   /** Fehlerzustand, kurz als Text */
   deviceError?: string;
 }
@@ -37,13 +41,15 @@ export function summarize(ip: string, status: any, ver: any, err: any): DeviceRp
   const info: DeviceRpcInfo = { ip, ok: true };
   if (status && Number.isFinite(Number(status.uptimeS))) info.uptimeS = Math.round(Number(status.uptimeS));
   const mods: string[] = [];
+  const list: { name: string; version: string }[] = [];
   for (const m of Array.isArray(ver?.modules) ? ver.modules : []) {
     const t = versionText(m?.version);
-    if (t && m?.module) mods.push(`${m.module} ${t}`);
+    if (t && m?.module) { mods.push(`${m.module} ${t}`); list.push({ name: String(m.module), version: t }); }
   }
-  if (mods.length) info.modules = mods;
+  if (mods.length) { info.modules = mods; info.moduleList = list; }
   if (err && typeof err === "object") {
     const n = Number((err as any).errorCount);
+    if (Number.isFinite(n)) info.errorCount = n;
     if (Number.isFinite(n)) info.deviceError = n === 0 ? "keiner" : `${n} Fehler: ${JSON.stringify((err as any).data ?? []).slice(0, 200)}`;
     else info.deviceError = JSON.stringify(err).slice(0, 200);
   }
