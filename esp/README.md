@@ -53,7 +53,7 @@ Eigenständige Firmware für den ESP32-S3: Regler, Dashboard, Konfigurator, Stat
   - **Legacy** (Hyper 2000, Hub 1200/2000, Ace 1500): Automatik-Objekt
   - **SolarFlow:** `acMode` / `outputLimit` / `inputLimit` / `smartMode`
 - **Eingebauter Broker** (optional, Standard an): Port 1883, MQTT 3.1.1, höchstens 3 gleichzeitige Clients, QoS 0/1 (eingehend auch 2), Topics mit `+`/`#`, kein Retained/Will/TLS. ZEN ONE ist selbst Teilnehmer: Bei `broker.host` leer, `local` oder `127.0.0.1` gibt es keinen eigenen Socket, die Meldungen gehen direkt an den Geräte-Handler. Ein anderer Host bedeutet externer Broker. Status in `/api/health`: `brokerPort`, `brokerClients`, `brokerMsgs`.
-- **Zendure-Cloud:** Geräte mit Verbindung „über die Cloud“, Geräteliste und Import aus dem Konto (`/api/cloud/devices`), dazu ein zweiter MQTT-Link zum Cloud-Broker (MQTT 3.1, persistente Session, Zugangsdaten aus der Zendure-API, Reconnect mit Backoff). Der lokale oder externe Broker läuft daneben für lokale Geräte. Beide Links teilen sich den RAM; bei TLS auf beiden Seiten wird es eng. Noch nicht gegen die echte Cloud erprobt. Ein **zweites Konto oder ein zweiter Server** gibt es nur in der Node-Edition und der Android-App.
+- **Zendure-Cloud:** Geräte mit Verbindung „über die Cloud“, Geräteliste und Import aus dem Konto (`/api/cloud/devices`), dazu ein zweiter MQTT-Link zum Cloud-Broker (MQTT 3.1, persistente Session, Zugangsdaten aus der Zendure-API, Reconnect mit Backoff). Der lokale oder externe Broker läuft daneben für lokale Geräte. Beide Links teilen sich den RAM; bei TLS auf beiden Seiten wird es eng. Noch nicht gegen die echte Cloud erprobt.
 
 ### Update
 
