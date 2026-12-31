@@ -27,6 +27,8 @@ Regler, Dashboard und Konfigurator für Zendure SolarFlow – in einem Programm.
 | [`android`](android/README.md) | **Android-App „ZEN ONE“** – zen-one läuft komplett im Handy | Java + nodejs-mobile, WebView |
 | [`android-wrapper`](android-wrapper/README.md) | **Android-App „ZEN ONE Wrapper“** – zeigt das Dashboard deines Pi im Vollbild, wechselt selbst zwischen Heimnetz und Tailscale | Java, WebView (ca. 1 MB) |
 
+**Hintergrund und Befehle:** Im [Wiki](https://github.com/3IUN/zen-one/wiki) stehen alle Befehle je Gerät und die Cloud-Anbindung (inkl. zweites Konto und D0-Zähler).
+
 ## Das kann ZEN ONE
 
 - **Regelung:** Nulleinspeisung nach der Netzmessung (Shelly Pro 3EM, Zendure Smart Meter, HomeWizard, Tasmota, eigener HTTP-Zähler), Verteilung auf mehrere Geräte, Zeitplan mit Sonnenzeiten, PV-Prognose (Forecast.Solar, Solcast). **Dry-Run ist Standard:** erst rechnen und loggen, bis du ihn ausschaltest.
