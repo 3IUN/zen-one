@@ -5,12 +5,12 @@
 <table align="center">
 <tr>
 <td align="center"><b>Kiosk-Modus</b><br><sub>Vollbild</sub></td>
-<td align="center"><b>Dashboard</b><br><sub>Energiefluss</sub></td>
+<td align="center"><b>Dashboard</b><br><sub>Statistik und Bericht</sub></td>
 <td align="center"><b>Konfigurator</b><br><sub>Einstellungen</sub></td>
 </tr>
 <tr>
 <td><a href="docs/dashboard-kiosk.jpg"><img src="docs/thumb-kiosk.jpg" alt="ZEN ONE im Kiosk-Modus (Vollbild)" width="260"></a></td>
-<td><a href="docs/dashboard.jpg"><img src="docs/thumb-dashboard.jpg" alt="ZEN ONE Dashboard" width="260"></a></td>
+<td><a href="docs/dashboard.jpg"><img src="docs/thumb-dashboard-bericht.jpg" alt="ZEN ONE Dashboard" width="260"></a></td>
 <td><a href="docs/configurator.jpg"><img src="docs/thumb-konfigurator.jpg" alt="ZEN ONE Konfigurator" width="260"></a></td>
 </tr>
 </table>
