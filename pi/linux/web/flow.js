@@ -122,12 +122,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .link.on .flow{opacity:1}
 .link.on .track{stroke:rgba(var(--c),.28)}
 .link.rev .flow{animation-direction:reverse}
-.railglow{fill:none;stroke:rgb(var(--c));stroke-width:9;stroke-linecap:round;opacity:0;animation:railpulse 3s ease-in-out infinite}
-.railcore{fill:none;stroke:rgb(var(--c));stroke-width:2.5;stroke-linecap:round;opacity:0;animation:railpulse2 3s ease-in-out infinite}
-.link.on .railglow{opacity:.18}
-.link.on .railcore{opacity:.7}
-@keyframes railpulse{0%,100%{stroke-width:7;opacity:.10}50%{stroke-width:12;opacity:.30}}
-@keyframes railpulse2{0%,100%{opacity:.45}50%{opacity:.95}}
+.lbox{fill:rgba(12,19,34,.38);stroke:rgba(var(--ov),.10);stroke-width:1;transition:stroke .8s,fill .8s}
+.lbox.on{stroke:rgba(var(--load),.38)}
 @keyframes dash{from{stroke-dashoffset:0}to{stroke-dashoffset:-18}}
 .layout{position:relative;z-index:1;display:grid;grid-template-columns:1fr minmax(170px,1.15fr) 1fr;grid-template-areas:"pv hub bat" "grid hub bat";grid-gap:24px 34px;align-items:center}
 .node{position:relative;padding:15px 16px;border-radius:22px;background:linear-gradient(180deg,rgba(12,19,34,.46) 0%,rgba(12,19,34,.76) 42%,rgba(12,19,34,.94) 100%);border:1px solid var(--stroke);cursor:pointer;transition:border-color .5s,box-shadow .5s,transform .25s,opacity .5s;min-width:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
@@ -137,8 +133,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .node:not(.on){border-color:rgba(var(--ov),.05)}
 .node:not(.on) .val,.node:not(.on) .n-top{opacity:.7}
 .pv{grid-area:pv}.grid{grid-area:grid}.bat{grid-area:bat}
-.loads{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:12px 12px;margin-top:34px;justify-content:center}
-.node.load{width:214px;flex:0 0 214px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 8px;padding:8px 12px;border-radius:16px}
+.loads{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:12px 12px;margin-top:38px;justify-content:center}
+.node.load{width:206px;flex:0 0 206px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 8px;padding:8px 12px;border-radius:16px}
 .node.load .n-top{grid-column:1;grid-row:1;margin:0;min-width:0}
 .node.load .n-top .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.04em}
 .node.load .val{grid-column:2;grid-row:1;margin:0;font-size:.62em;line-height:1}
@@ -146,7 +142,7 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .node.load .sub{grid-column:1/3;grid-row:3;margin:0;font-size:.66em;line-height:1.25;opacity:.85}
 .node.load .tag{color:rgb(var(--load))}
 .node.load.run .num{color:rgb(var(--load))}
-.node.load.run{border-color:rgba(var(--load),.55);box-shadow:0 0 18px rgba(var(--load),.18)}
+.node.load.run{border-color:rgba(var(--load),.32);box-shadow:none}
 .node.load.off{opacity:.62}
 :host(.cmp) .loads{gap:10px 12px;margin-top:14px}
 .bats{grid-area:bat;display:flex;flex-direction:column;justify-content:center;gap:18px;min-width:0}
@@ -513,7 +509,7 @@ class ZoFlow extends HTMLElement {
           <slot name="appbar"></slot>
         </header>
         <div class="stage">
-          <svg class="links">${links.map((k) => `<g class="link" data-l="${k}" style="--c:var(--pv)"><path class="track"/><path class="flow"/></g>`).join('')}</svg>
+          <svg class="links"><rect class="lbox" data-b="lh" style="display:none"/><rect class="lbox" data-b="lg" style="display:none"/>${links.map((k) => `<g class="link" data-l="${k}" style="--c:var(--pv)"><path class="track"/><path class="flow"/></g>`).join('')}</svg>
           <div class="layout">
             <div class="node pv" data-k="pv" style="--c:var(--pv)">
               <div class="n-top"><span class="ico">${ICON_PV}</span><span class="lbl">Solar</span></div>
@@ -1479,8 +1475,9 @@ class ZoFlow extends HTMLElement {
     {
       // Verbraucher-Kacheln: zweite Reihe um eine halbe Kachel versetzt
       const lt = this._$$('.node.load');
+      for (const t of lt) t.style.marginLeft = '';
+      { const gs = lt.filter((t) => t.dataset.g === 'g'), hs = lt.filter((t) => t.dataset.g === 'h'); if (gs.length && hs.length) hs[0].style.marginLeft = '28px'; }
       if (lt.length > 1) {
-        for (const t of lt) t.style.marginLeft = '';
         const box = this._$('.loads').getBoundingClientRect();
         const tw = lt[0].getBoundingClientRect().width;
         let rowTop = null, row = -1, cnt = 0;
@@ -1508,14 +1505,26 @@ class ZoFlow extends HTMLElement {
         const rows = tiles.map((t) => t.getBoundingClientRect());
         const minTop = Math.min(...rows.map((r) => r.top));
         const first = rows.filter((r) => Math.abs(r.top - minTop) < 4);
-        // Sammelschiene über der ersten Reihe der Gruppe: die Zuleitung endet auf ihr, kurze Abgänge führen zu jeder Kachel
+        // Mehrere Verbraucher in der Gruppe: ein großer Rahmen um alle, die Zuleitung endet am Rahmen; bei einem Verbraucher direkt an der Kachel
         const srcX = k === 'lh' ? cx : (() => { const gn = this._$('.node.grid'); if (!gn) return cx; const gr = gn.getBoundingClientRect(); return (gr.left + gr.right) / 2 - sr.left; })();
-        const centers = first.map((r) => (r.left + r.right) / 2 - sr.left).sort((u, v) => u - v);
-        const x1 = centers[0], x2 = centers[centers.length - 1];
-        const ty = minTop - sr.top;
-        const multi = centers.length > 1;   // Sammelschiene nur bei mehreren Verbrauchern in der Gruppe
-        const ry = multi ? ty - 14 : ty;
-        const fx = multi0(centers, srcX);
+        const box = this._$(`rect.lbox[data-b="${k}"]`);
+        let ex, ey;
+        if (rows.length > 1) {
+          const pad = 10;
+          const bl = Math.min(...rows.map((r) => r.left)) - sr.left - pad, br = Math.max(...rows.map((r) => r.right)) - sr.left + pad;
+          const bt = minTop - sr.top - pad, bb = Math.max(...rows.map((r) => r.bottom)) - sr.top + pad;
+          if (box) {
+            box.setAttribute('x', bl.toFixed(1)); box.setAttribute('y', bt.toFixed(1));
+            box.setAttribute('width', (br - bl).toFixed(1)); box.setAttribute('height', (bb - bt).toFixed(1));
+            box.setAttribute('rx', '22'); box.style.display = '';
+            box.classList.toggle('on', g.classList.contains('on'));
+          }
+          ex = Math.min(br - 30, Math.max(bl + 30, srcX)); ey = bt;
+        } else {
+          if (box) box.style.display = 'none';
+          const near = rows[0];
+          ex = (near.left + near.right) / 2 - sr.left; ey = near.top - sr.top;
+        }
         let sx, sy;
         if (k === 'lh') { sx = cx; sy = cy + R; }
         else {
@@ -1524,22 +1533,9 @@ class ZoFlow extends HTMLElement {
           const gr = gn.getBoundingClientRect();
           sx = (gr.left + gr.right) / 2 - sr.left; sy = gr.bottom - sr.top;
         }
-        const kk = Math.max(20, Math.abs(ry - sy) * 0.45);
-        const d = `M${sx.toFixed(1)},${sy.toFixed(1)} C${sx.toFixed(1)},${(sy + kk).toFixed(1)} ${fx.toFixed(1)},${(ry - kk).toFixed(1)} ${fx.toFixed(1)},${ry.toFixed(1)}`;
-        for (const p of g.querySelectorAll('path:not([data-r])')) p.setAttribute('d', d);
-        if (!g.querySelector('path[data-r]')) {
-          for (const cls of ['railglow', 'railcore']) {
-            const pr = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-            pr.setAttribute('class', cls); pr.setAttribute('data-r', '1');
-            g.appendChild(pr);
-          }
-        }
-        let rd = '';
-        if (multi) {
-          rd = `M${x1.toFixed(1)},${ry.toFixed(1)} L${x2.toFixed(1)},${ry.toFixed(1)}`;
-          for (const c of centers) rd += ` M${c.toFixed(1)},${ry.toFixed(1)} L${c.toFixed(1)},${ty.toFixed(1)}`;
-        }
-        for (const p of g.querySelectorAll('path[data-r]')) p.setAttribute('d', rd);
+        const kk = Math.max(20, Math.abs(ey - sy) * 0.45);
+        const d = `M${sx.toFixed(1)},${sy.toFixed(1)} C${sx.toFixed(1)},${(sy + kk).toFixed(1)} ${ex.toFixed(1)},${(ey - kk).toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`;
+        for (const p of g.querySelectorAll('path')) p.setAttribute('d', d);
         continue;
       }
       const el = this._$(`.node[data-k="${k}"]`);
