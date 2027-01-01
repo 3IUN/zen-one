@@ -1499,16 +1499,20 @@ class ZoFlow extends HTMLElement {
         const mid = (Math.min(...first.map((r) => r.left)) + Math.max(...first.map((r) => r.right))) / 2;
         const near = first.reduce((a, r) => (Math.abs((r.left + r.right) / 2 - mid) < Math.abs((a.left + a.right) / 2 - mid) ? r : a));
         const ex = (near.left + near.right) / 2 - sr.left, ey = near.top - sr.top;
-        let sx, sy;
-        if (k === 'lh') { sx = cx; sy = cy + R; }
-        else {
+        let sx, sy, sa = Math.PI / 2;
+        if (k === 'lh') {
+          // Startpunkt am Ring in Richtung der Kachel (nur untere Ringhälfte), damit sich keine Linien kreuzen
+          sa = Math.min(Math.PI * 105 / 180, Math.max(Math.PI * 75 / 180, Math.atan2(ey - cy, ex - cx)));
+          sx = cx + Math.cos(sa) * R; sy = cy + Math.sin(sa) * R;
+        } else {
           const gn = this._$('.node.grid');
           if (!gn) continue;
           const gr = gn.getBoundingClientRect();
           sx = (gr.left + gr.right) / 2 - sr.left; sy = gr.bottom - sr.top;
         }
         const kk = Math.max(20, Math.abs(ey - sy) * 0.45);
-        const d = `M${sx.toFixed(1)},${sy.toFixed(1)} C${sx.toFixed(1)},${(sy + kk).toFixed(1)} ${ex.toFixed(1)},${(ey - kk).toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`;
+        const c1x = k === 'lh' ? sx + Math.cos(sa) * kk : sx, c1y = k === 'lh' ? sy + Math.sin(sa) * kk : sy + kk;
+        const d = `M${sx.toFixed(1)},${sy.toFixed(1)} C${c1x.toFixed(1)},${c1y.toFixed(1)} ${ex.toFixed(1)},${(ey - kk).toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`;
         for (const p of g.querySelectorAll('path')) p.setAttribute('d', d);
         continue;
       }
