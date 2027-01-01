@@ -258,6 +258,8 @@ export interface LoadConfig {
   includeInHouse: boolean;
   /** ab dieser Leistung (W) gilt der Verbraucher als „läuft“ bzw. „lädt“ */
   minW: number;
+  /** Zählweise: je zusammenhängendem Vorgang (z. B. Laden) oder je Tag */
+  mode: "sessions" | "days";
 }
 
 export interface AppConfig {

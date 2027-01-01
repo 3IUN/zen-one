@@ -9,7 +9,7 @@ import { parseLoad } from "../src/io/shelly_load.ts";
 import { Stats } from "../src/store/stats.ts";
 import type { LoadConfig } from "../src/core/types.ts";
 
-const lc = (o: Partial<LoadConfig> = {}): LoadConfig => ({ id: "auto", label: "Auto", type: "shelly", ip: "1.2.3.4", channel: 0, icon: "car", includeInHouse: true, minW: 50, ...o });
+const lc = (o: Partial<LoadConfig> = {}): LoadConfig => ({ id: "auto", label: "Auto", type: "shelly", ip: "1.2.3.4", channel: 0, icon: "car", includeInHouse: true, minW: 50, mode: "sessions", ...o });
 
 test("normalizeLoads: freier Name, Kennung, Standardwerte, ohne IP verworfen", () => {
   const r = normalizeLoads([{ label: "Mein Auto", ip: "10.0.0.5" }, { label: "ohne IP" }, { id: "x", label: "WM", ip: "10.0.0.6", icon: "washer", includeInHouse: false, channel: 2, minW: 20 }, { label: "Doppelt", ip: "10.0.0.7", id: "x" }]);
@@ -51,7 +51,7 @@ test("LoadMonitor: Tagesenergie aus dem Zaehler, Vorgang beginnt und endet, Haus
   w = 0; on = true;
   await mon.pollOnce(t0 + 50_000);
   assert.ok(mon.state()[0].session, "noch nicht beendet");
-  await mon.pollOnce(t0 + 200_000);
+  await mon.pollOnce(t0 + 400_000);
   s = mon.state()[0];
   assert.equal(s.session, null);
   assert.ok(s.lastSession && s.lastSession.kwh > 2.9);
@@ -78,4 +78,29 @@ test("Stats.queryLoad: Verlauf je Verbraucher aus den Samples", () => {
   assert.ok(q.length >= 2);
   assert.ok(q.some((b) => b.w > 3000));
   assert.equal(stats.queryLoad(now - 700, now + 10, 300, "wm").every((b) => b.w === 100), true);
+});
+
+test("Vorgaenge: Anzahl, Durchschnitt, Zeitraum; winzige Vorgaenge werden nicht gezaehlt", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "zo-loads3-"));
+  const stats = new Stats(join(dir, "h.db"));
+  const now = Math.floor(Date.now() / 1000);
+  for (const [dAgo, kwh] of [[1, 10], [2, 20], [40, 30]] as const) {
+    const st = now - dAgo * 86400;
+    stats.sessionStart("auto", st);
+    stats.sessionUpdate("auto", st, kwh * 1000, 7000, st + 3600, true);
+  }
+  stats.sessionStart("auto", now - 100);     // laeuft noch: zaehlt nicht
+  const all = stats.sessionSummary("auto", 0);
+  assert.equal(all.count, 3); assert.equal(all.total_kwh, 60); assert.equal(all.avg_kwh, 20);
+  const d30 = stats.sessionSummary("auto", now - 30 * 86400);
+  assert.equal(d30.count, 2); assert.equal(d30.avg_kwh, 15);
+  assert.equal(stats.sessionsBetween("auto", now - 3 * 86400, now).length, 2);
+  // Rauschen: unter 50 Wh wird beim Beenden geloescht
+  let w = 0, total = 5000;
+  const mon = new LoadMonitor(() => [lc({ id: "x" })], stats, () => {}, async () => ({ on: true, powerW: w, voltage: 230, currentA: 0, totalWh: total, tempC: 20 }), 0);
+  const t0 = Date.now();
+  await mon.pollOnce(t0); w = 80; await mon.pollOnce(t0 + 5000); w = 0; total += 5;
+  await mon.pollOnce(t0 + 10_000); await mon.pollOnce(t0 + 400_000);
+  assert.equal(stats.sessions("x", 5).length, 0);
+  assert.equal(mon.state()[0].lastSession, null);
 });

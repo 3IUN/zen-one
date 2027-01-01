@@ -307,6 +307,29 @@ export class Stats {
     this.db.prepare("UPDATE load_sessions SET open = 0 WHERE open = 1").run();
   }
 
+  /** Winzige Vorgänge (Messrauschen) wieder löschen. */
+  sessionDrop(id: string, startTs: number): void {
+    this.db.prepare("DELETE FROM load_sessions WHERE id = ? AND start_ts = ?").run(id, Math.round(startTs));
+  }
+
+  /** Abgeschlossene Vorgänge im Zeitraum (nach Beginn), älteste zuerst. */
+  sessionsBetween(id: string, fromTs: number, toTs: number): Array<{ start: number; end: number; kwh: number; peak_w: number }> {
+    const rows = this.db
+      .prepare("SELECT start_ts, end_ts, wh, peak_w FROM load_sessions WHERE id = ? AND open = 0 AND start_ts >= ? AND start_ts < ? ORDER BY start_ts")
+      .all(id, Math.round(fromTs), Math.round(toTs)) as Array<{ start_ts: number; end_ts: number | null; wh: number; peak_w: number }>;
+    return rows.map((r) => ({ start: Number(r.start_ts), end: Number(r.end_ts ?? r.start_ts), kwh: r2(Math.max(0, Number(r.wh)) / 1000), peak_w: Math.round(Number(r.peak_w)) }));
+  }
+
+  /** Anzahl, Energie gesamt und Durchschnitt der abgeschlossenen Vorgänge (ab sinceTs, 0 = alle). */
+  sessionSummary(id: string, sinceTs = 0): { count: number; total_kwh: number; avg_kwh: number } {
+    const r = this.db
+      .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(wh), 0) AS wh FROM load_sessions WHERE id = ? AND open = 0 AND start_ts >= ?")
+      .get(id, Math.round(sinceTs)) as { n: number; wh: number };
+    const n = Number(r.n);
+    const total = Number(r.wh) / 1000;
+    return { count: n, total_kwh: r2(total), avg_kwh: n ? r2(total / n) : 0 };
+  }
+
   sessions(id: string, limit = 10): Array<{ start: number; end: number | null; kwh: number; peak_w: number }> {
     const rows = this.db
       .prepare("SELECT start_ts, end_ts, wh, peak_w, open FROM load_sessions WHERE id = ? ORDER BY start_ts DESC LIMIT ?")

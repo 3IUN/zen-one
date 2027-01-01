@@ -11,6 +11,7 @@ export interface LoadState {
   label: string;
   icon: string;
   ip: string;
+  mode: "sessions" | "days";
   includeInHouse: boolean;
   available: boolean;
   error: string | null;
@@ -43,7 +44,8 @@ interface Inner {
   lastOk: number;
 }
 
-const ENDE_S = 120;          // so lange unter der Schwelle = Vorgang beendet
+const ENDE_S = 300;          // so lange unter der Schwelle = Vorgang beendet (kurze Pausen beim Laden gehören dazu)
+const MIN_WH = 50;           // kleinere Vorgänge sind Messrauschen und werden nicht gezählt
 const AUSFALL_MS = 30000;    // so lange ohne Antwort = nicht erreichbar
 
 function dayKey(d = new Date()): string {
@@ -91,7 +93,7 @@ export class LoadMonitor {
       if (!it) {
         it = {
           state: {
-            id: lc.id, label: lc.label, icon: lc.icon, ip: lc.ip, includeInHouse: lc.includeInHouse,
+            id: lc.id, label: lc.label, icon: lc.icon, ip: lc.ip, mode: lc.mode, includeInHouse: lc.includeInHouse,
             available: false, error: null, on: false, powerW: 0, voltage: null, currentA: null, totalKwh: null, tempC: null,
             todayKwh: 0, peakTodayW: 0, running: false, session: null, lastSession: null,
           },
@@ -101,7 +103,7 @@ export class LoadMonitor {
         this.inner.set(lc.id, it);
       }
       const s = it.state;
-      s.label = lc.label; s.icon = lc.icon; s.ip = lc.ip; s.includeInHouse = lc.includeInHouse;
+      s.label = lc.label; s.icon = lc.icon; s.ip = lc.ip; s.mode = lc.mode; s.includeInHouse = lc.includeInHouse;
       try {
         const r = await this.read(lc.ip, lc.channel);
         this.apply(it, lc, r, now);
@@ -149,9 +151,13 @@ export class LoadMonitor {
         if (it.belowSince === null) it.belowSince = now;
         if (now - it.belowSince >= ENDE_S * 1000) {
           const done: LoadSession = { start: it.sessStart, end: Math.floor(it.belowSince / 1000), kwh: Math.round(wh) / 1000, peakW: Math.round(it.sessPeak) };
-          try { this.stats?.sessionUpdate(lc.id, it.sessStart, wh, it.sessPeak, done.end ?? ts, true); } catch { /* egal */ }
-          s.lastSession = done; s.session = null; it.sessStart = null; it.belowSince = null;
-          this.log(`${lc.label}: Vorgang beendet (${done.kwh.toFixed(2)} kWh)`);
+          const small = wh < MIN_WH;
+          try {
+            if (small) this.stats?.sessionDrop(lc.id, it.sessStart);
+            else this.stats?.sessionUpdate(lc.id, it.sessStart, wh, it.sessPeak, done.end ?? ts, true);
+          } catch { /* egal */ }
+          if (!small) { s.lastSession = done; this.log(`${lc.label}: Vorgang beendet (${done.kwh.toFixed(2)} kWh)`); }
+          s.session = null; it.sessStart = null; it.belowSince = null;
           return;
         }
       }

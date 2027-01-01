@@ -1035,6 +1035,7 @@ function loadRowHtml(l){
       <label>Symbol <select data-f="icon">${opts}</select></label>
       <label>Kanal <input type="number" data-f="channel" min="0" max="3" value="${Number(l.channel) || 0}"></label>
       <label>Gilt als „läuft“ ab (W) <input type="number" data-f="minW" min="1" max="2000" value="${Number(l.minW) || 50}"></label>
+      <label>Zählweise <select data-f="mode"><option value="sessions" ${l.mode === 'sessions' || (!l.mode && l.icon === 'car') ? 'selected' : ''}>je Vorgang (z. B. Auto laden)</option><option value="days" ${l.mode === 'days' || (!l.mode && l.icon !== 'car') ? 'selected' : ''}>je Tag</option></select></label>
     </div>
     <label class="chk"><input type="checkbox" data-f="includeInHouse" ${l.includeInHouse === false ? '' : 'checked'}> Im Hausverbrauch mitzählen</label>
     <div class="msg" style="margin:2px 0 6px">Aus: Der Hausverbrauch wird ohne diesen Verbraucher angezeigt und gerechnet. An (Standard): er steckt im Hausverbrauch, weil der Netzzähler ihn mitmisst.</div>
@@ -1053,7 +1054,7 @@ async function renderLoads(list){
 }
 function addLoad(){
   const rows = collectLoads(true);
-  rows.push({ id: '', label: '', ip: '', icon: rows.length ? 'plug' : 'car', channel: 0, minW: 50, includeInHouse: true });
+  rows.push({ id: '', label: '', ip: '', icon: rows.length ? 'plug' : 'car', channel: 0, minW: 50, mode: rows.length ? 'days' : 'sessions', includeInHouse: true });
   renderLoads(rows);
 }
 function removeLoad(btn){
@@ -1064,7 +1065,7 @@ function removeLoad(btn){
 function collectLoads(keepEmpty){
   return [...document.querySelectorAll('#loadList .loadrow')].map((row) => {
     const f = (n) => row.querySelector(`[data-f="${n}"]`);
-    return { id: row.dataset.id || '', label: f('label').value.trim(), ip: f('ip').value.trim(), icon: f('icon').value, channel: num(f('channel').value, 0), minW: num(f('minW').value, 50), includeInHouse: f('includeInHouse').checked };
+    return { id: row.dataset.id || '', label: f('label').value.trim(), ip: f('ip').value.trim(), icon: f('icon').value, channel: num(f('channel').value, 0), minW: num(f('minW').value, 50), mode: f('mode').value, includeInHouse: f('includeInHouse').checked };
   }).filter((l) => keepEmpty || l.ip);
 }
 async function testLoad(btn){

@@ -2045,6 +2045,7 @@ export class Regulator {
     buckets: Array<{ ts: number; w: number }>;
     daily: Array<{ date: string; id: string; kwh: number; peak_w: number }>;
     sessions: Array<{ start: number; end: number | null; kwh: number; peak_w: number }>;
+    summary: { d30: { count: number; total_kwh: number; avg_kwh: number }; all: { count: number; total_kwh: number; avg_kwh: number } };
   } | null {
     if (!this.stats) return null;
     const d = (t: number) => { const x = new Date(t * 1000); const p2 = (n: number) => (n < 10 ? "0" + n : String(n)); return `${x.getFullYear()}-${p2(x.getMonth() + 1)}-${p2(x.getDate())}`; };
@@ -2052,16 +2053,37 @@ export class Regulator {
       buckets: this.stats.queryLoad(fromSec, toSec, bucketSec, id),
       daily: this.stats.loadDaily(d(fromSec), d(toSec), id),
       sessions: this.stats.sessions(id, 10),
+      summary: { d30: this.stats.sessionSummary(id, Math.floor(Date.now() / 1000) - 30 * 86400), all: this.stats.sessionSummary(id, 0) },
     };
   }
 
-  /** Tagesenergie aller Verbraucher im Zeitraum (für den Bericht). */
-  loadReport(fromSec: number, toSec: number): { list: Array<{ id: string; label: string; icon: string }>; days: Array<{ date: string; id: string; kwh: number; peak_w: number }> } {
-    const list = (this.cfg.loads ?? []).map((l) => ({ id: l.id, label: l.label, icon: l.icon }));
-    if (!this.stats || !list.length) return { list, days: [] };
-    const d = (t: number) => { const x = new Date(t * 1000); const p2 = (n: number) => (n < 10 ? "0" + n : String(n)); return `${x.getFullYear()}-${p2(x.getMonth() + 1)}-${p2(x.getDate())}`; };
-    const ids = new Set(list.map((l) => l.id));
-    return { list, days: this.stats.loadDaily(d(fromSec), d(toSec)).filter((x) => ids.has(x.id)) };
+  /** Verbraucher im Bericht: je Tag (Zählweise „Tag“) oder je Nacht (Zählweise „Vorgang“, z. B. Auto laden). */
+  loadReport(fromSec: number, toSec: number): {
+    list: Array<{ id: string; label: string; icon: string; mode: string }>;
+    days: Array<{ date: string; id: string; kwh: number; peak_w: number }>;
+    nights: Array<{ night: string; id: string; kwh: number; count: number; peak_w: number }>;
+  } {
+    const loads = this.cfg.loads ?? [];
+    const list = loads.map((l) => ({ id: l.id, label: l.label, icon: l.icon, mode: l.mode }));
+    if (!this.stats || !list.length) return { list, days: [], nights: [] };
+    const p2 = (n: number) => (n < 10 ? "0" + n : String(n));
+    const d = (t: number) => { const x = new Date(t * 1000); return `${x.getFullYear()}-${p2(x.getMonth() + 1)}-${p2(x.getDate())}`; };
+    const dayIds = new Set(loads.filter((l) => l.mode !== "sessions").map((l) => l.id));
+    const days = this.stats.loadDaily(d(fromSec), d(toSec)).filter((x) => dayIds.has(x.id));
+    // Nacht = 12 Uhr mittags bis 12 Uhr am nächsten Tag, benannt nach dem Tag, an dem sie beginnt.
+    const nights: Array<{ night: string; id: string; kwh: number; count: number; peak_w: number }> = [];
+    for (const l of loads.filter((x) => x.mode === "sessions")) {
+      const map = new Map<string, { night: string; id: string; kwh: number; count: number; peak_w: number }>();
+      for (const s of this.stats.sessionsBetween(l.id, fromSec - 86400, toSec + 86400)) {
+        const night = d(s.start - 12 * 3600);
+        if (night < d(fromSec) || night > d(toSec)) continue;
+        const e = map.get(night) ?? { night, id: l.id, kwh: 0, count: 0, peak_w: 0 };
+        e.kwh = Math.round((e.kwh + s.kwh) * 1000) / 1000; e.count += 1; e.peak_w = Math.max(e.peak_w, s.peak_w);
+        map.set(night, e);
+      }
+      nights.push(...[...map.values()].sort((x, y) => (x.night < y.night ? -1 : 1)));
+    }
+    return { list, days, nights };
   }
 
   statsDevSocRange(fromSec: number, toSec: number, bucketSec: number, idx: number): Array<{ ts: number; soc: number | null }> | null {

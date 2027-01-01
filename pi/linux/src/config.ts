@@ -450,6 +450,7 @@ export function normalizeLoads(raw: unknown): LoadConfig[] {
       icon,
       includeInHouse: it.includeInHouse !== false,
       minW: Math.max(1, Math.min(2000, Math.round(Number(it.minW) || 50))),
+      mode: it.mode === "days" ? "days" : it.mode === "sessions" ? "sessions" : icon === "car" ? "sessions" : "days",
     });
   }
   return out;

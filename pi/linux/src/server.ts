@@ -297,11 +297,15 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
         intervalMs: r?.intervalMs ?? null,
         archive: r?.archive ?? null,
         loads: (() => {
-          const days = r?.days ?? [];
-          if (!days.length) return { list: [], days: [] };
-          const f = new Date(days[0].date + "T00:00:00").getTime() / 1000;
-          const t = new Date(days[days.length - 1].date + "T23:59:59").getTime() / 1000;
-          return regulator.loadReport(f, t);
+          let f: number, t: number;
+          if (mf && mt) {
+            f = new Date(Number(mf[1]), Number(mf[2]) - 1, Number(mf[3]), 0, 0, 0).getTime() / 1000;
+            t = new Date(Number(mt[1]), Number(mt[2]) - 1, Number(mt[3]), 23, 59, 59).getTime() / 1000;
+          } else {
+            t = Date.now() / 1000;
+            f = t - Math.max(1, Math.min(days, 3660)) * 86400;
+          }
+          return regulator.loadReport(Math.floor(f), Math.floor(t));
         })(),
       });
     }
@@ -317,7 +321,7 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       if (to - from > 366 * 86400) to = from + 366 * 86400;
       if (!Number.isFinite(bucket) || bucket < 15) bucket = 15;
       const h = regulator.loadHistory(id, from, to, bucket);
-      return sendJson(res, 200, { ok: true, id, from, to, bucket, ...(h ?? { buckets: [], daily: [], sessions: [] }) });
+      return sendJson(res, 200, { ok: true, id, from, to, bucket, ...(h ?? { buckets: [], daily: [], sessions: [], summary: null }) });
     }
 
     if (pathname === "/api/test/load") {

@@ -650,10 +650,19 @@ class ZoFlow extends HTMLElement {
       const num = el.querySelector('.val .num'), tag = el.querySelector('.tag'), sub = el.querySelector('.sub');
       if (num) num.textContent = l.available ? fmtW(l.powerW).num : '—';
       const unit = el.querySelector('.val .unit'); if (unit && l.available) unit.textContent = fmtW(l.powerW).unit;
-      if (tag) tag.textContent = !l.available ? 'NICHT ERREICHBAR' : l.running ? 'LÄDT / LÄUFT' : l.on ? 'AN' : 'AUS';
+      if (tag) tag.textContent = !l.available ? 'NICHT ERREICHBAR' : l.running ? (l.icon === 'car' ? 'LÄDT' : 'LÄUFT') : l.on ? 'AN' : 'AUS';
       if (sub) {
-        const last = l.lastSession && l.lastSession.end ? ' · zuletzt ' + fmtKwh(l.lastSession.kwh) + ' kWh' : '';
-        sub.textContent = l.available ? 'heute ' + fmtKwh(l.todayKwh) + ' kWh' + (l.running && l.session ? ' · Vorgang ' + fmtKwh(l.session.kwh) + ' kWh' : last) : '';
+        const hm = (ts) => new Date(ts * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+        const dm = (ts) => new Date(ts * 1000).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+        if (!l.available) sub.textContent = '';
+        else if (l.mode === 'sessions') {
+          if (l.running && l.session) sub.textContent = 'Ladevorgang ' + fmtKwh(l.session.kwh) + ' kWh · seit ' + hm(l.session.start);
+          else if (l.lastSession && l.lastSession.end) sub.textContent = 'zuletzt ' + fmtKwh(l.lastSession.kwh) + ' kWh · ' + dm(l.lastSession.start);
+          else sub.textContent = 'noch kein Vorgang';
+        } else {
+          const last = l.lastSession && l.lastSession.end ? ' · zuletzt ' + fmtKwh(l.lastSession.kwh) + ' kWh' : '';
+          sub.textContent = 'heute ' + fmtKwh(l.todayKwh) + ' kWh' + (l.running && l.session ? ' · Vorgang ' + fmtKwh(l.session.kwh) + ' kWh' : last);
+        }
       }
       el.classList.toggle('run', !!l.running);
       el.classList.toggle('off', !l.available || (!l.on && !l.running));
@@ -1765,17 +1774,35 @@ class ZoFlow extends HTMLElement {
       const l = (st.loads || [])[Number(k.slice(4))];
       if (!l) { dlg.close(); return; }
       title.textContent = l.label;
-      const st2 = !l.available ? 'nicht erreichbar' : l.running ? 'lädt / läuft' : l.on ? 'an, ohne Last' : 'aus';
+      const st2 = !l.available ? 'nicht erreichbar' : l.running ? (l.icon === 'car' ? 'lädt' : 'läuft') : l.on ? 'an, ohne Last' : 'aus';
       html += this._row('Zustand', st2);
       html += this._row('Leistung jetzt', l.available ? W(l.powerW) : '—');
       if (l.voltage !== null && l.voltage !== undefined && l.available) html += this._row('Spannung', Math.round(l.voltage) + ' V');
       if (l.currentA !== null && l.currentA !== undefined && l.available) html += this._row('Strom', String(Math.round(l.currentA * 10) / 10).replace('.', ',') + ' A');
-      html += this._row('Energie heute', fmtKwh(l.todayKwh) + ' kWh');
-      html += this._row('Spitze heute', W(l.peakTodayW));
+      const sess = l.mode === 'sessions';
+      if (!sess) {
+        html += this._row('Energie heute', fmtKwh(l.todayKwh) + ' kWh');
+        html += this._row('Spitze heute', W(l.peakTodayW));
+      }
       if (l.totalKwh !== null && l.totalKwh !== undefined) html += this._row('Zählerstand gesamt', fmtKwh(l.totalKwh) + ' kWh');
       if (l.tempC !== null && l.tempC !== undefined && l.available) html += this._row('Temperatur Gerät', Math.round(l.tempC) + ' °C');
       html += this._row('Im Hausverbrauch', l.includeInHouse === false ? 'nicht mitgezählt' : 'mitgezählt');
-      if (l.session) html += this._row('Laufender Vorgang', fmtKwh(l.session.kwh) + ' kWh seit ' + new Date(l.session.start * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
+      if (l.session) html += this._row(sess ? 'Laufender Ladevorgang' : 'Laufender Vorgang', fmtKwh(l.session.kwh) + ' kWh seit ' + new Date(l.session.start * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
+      if (sess) {
+        const ls = l.lastSession;
+        const f3 = (v) => (Math.round(Number(v) * 1000) / 1000).toFixed(3).replace('.', ',');
+        const ft = (ts) => new Date(ts * 1000).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        if (ls && ls.end) {
+          const m = Math.max(0, Math.round((ls.end - ls.start) / 60));
+          html += '<div class="det-sub">Letzter Ladevorgang</div>';
+          html += this._row('Energie', f3(ls.kwh) + ' kWh');
+          html += this._row('Start', ft(ls.start));
+          html += this._row('Ende', ft(ls.end));
+          html += this._row('Dauer', Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min');
+          html += this._row('Spitze', W(ls.peakW));
+        }
+        html += '<div class="det-sub">Ladevorgänge</div><div class="load-sum"><div class="ctl-hint">lädt …</div></div>';
+      }
       if (!l.available && l.error) html += '<div class="ctl-hint ctl-note">⚠ ' + escHtml(l.error) + '</div>';
       html += '<div class="det-sub">Letzte Vorgänge</div><div class="load-sess"><div class="ctl-hint">lädt …</div></div>';
     } else if (k.startsWith('bat')) {
@@ -1901,7 +1928,7 @@ class ZoFlow extends HTMLElement {
 
   // Steuerungsrelevante Werte des geöffneten Geräts: ändern sie sich (auch von außen), wird das Popup sofort aufgefrischt
   _detailSig(k) {
-    if (k && k.startsWith('load')) { const l = (this._st?.loads || [])[Number(k.slice(4))]; return l ? JSON.stringify([l.available, l.on, l.running, Math.round(l.powerW / 10), l.todayKwh, l.session && l.session.kwh]) : ''; }
+    if (k && k.startsWith('load')) { const l = (this._st?.loads || [])[Number(k.slice(4))]; return l ? JSON.stringify([l.available, l.on, l.running, Math.round(l.powerW / 10), l.todayKwh, l.session && l.session.kwh, l.lastSession && l.lastSession.start]) : ''; }
     if (!k || !k.startsWith('bat')) return '';
     const d = (this._st?.devices || [])[Number(k.slice(3))];
     if (!d) return '';
@@ -1946,7 +1973,12 @@ class ZoFlow extends HTMLElement {
     this._openDetail(k);
   }
 
-  _fillSessions(list) {
+  _fillSessions(list, summary) {
+    const sm = this._$('.load-sum');
+    if (sm) {
+      const row = (lbl, x) => this._row(lbl, x && x.count ? x.count + (x.count === 1 ? ' Vorgang' : ' Vorgänge') + ' · Ø ' + fmtKwh(x.avg_kwh) + ' kWh · zusammen ' + fmtKwh(x.total_kwh) + ' kWh' : 'keine');
+      sm.innerHTML = summary ? row('Letzte 30 Tage', summary.d30) + row('Gesamt seit Aufzeichnung', summary.all) : '<div class="ctl-hint">keine Daten</div>';
+    }
     const el = this._$('.load-sess');
     if (!el) return;
     if (!list.length) { el.innerHTML = '<div class="ctl-hint">Noch keine Vorgänge aufgezeichnet.</div>'; return; }
@@ -1975,7 +2007,7 @@ class ZoFlow extends HTMLElement {
         const r = await fetch(`/api/loads/history?id=${encodeURIComponent(L.id)}&from=${from}&to=${now}&bucket=300`);
         const j = await r.json();
         bs = j.buckets || [];
-        this._fillSessions(j.sessions || []);
+        this._fillSessions(j.sessions || [], j.summary || null);
       } else {
       let url = `/api/stats?from=${from}&to=${now}&bucket=300`;
       if (devIdx !== null) url += `&dev=${devIdx}`;
