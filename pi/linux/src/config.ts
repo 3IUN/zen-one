@@ -427,7 +427,7 @@ export function normalizeConfig(raw: unknown): AppConfig {
   };
 }
 
-const LOAD_ICONS = ["car", "plug", "heat", "washer", "bolt"];
+const LOAD_ICONS = ["car", "bike", "washer", "dryer", "dish", "fridge", "freezer", "oven", "cooker", "boiler", "heat", "pump", "ac", "pc", "light", "plug", "bolt"];
 
 export function normalizeLoads(raw: unknown): LoadConfig[] {
   if (!Array.isArray(raw)) return [];

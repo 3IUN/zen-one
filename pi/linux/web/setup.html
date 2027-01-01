@@ -1025,7 +1025,7 @@ function renderSummary(){
 
 
 // ---- Verbraucher (Shelly) ----
-const LOAD_ICON_NAMES = { car: 'Auto', plug: 'Steckdose', heat: 'Heizung / Wärmepumpe', washer: 'Waschmaschine', bolt: 'Sonstiges' };
+const LOAD_ICON_NAMES = { car: 'Auto', bike: 'E-Bike / Roller', washer: 'Waschmaschine', dryer: 'Trockner', dish: 'Geschirrspüler', fridge: 'Kühlschrank', freezer: 'Gefrierschrank / Truhe', oven: 'Backofen', cooker: 'Herd / Kochfeld', boiler: 'Warmwasser / Boiler', heat: 'Heizung / Wärmepumpe', pump: 'Pumpe', ac: 'Klimaanlage', pc: 'Computer / Büro', light: 'Beleuchtung', plug: 'Steckdose', bolt: 'Sonstiges' };
 function loadRowHtml(l){
   const opts = Object.keys(LOAD_ICON_NAMES).map((k) => `<option value="${k}" ${l.icon === k ? 'selected' : ''}>${LOAD_ICON_NAMES[k]}</option>`).join('');
   return `<div class="dev loadrow" data-id="${esc(l.id || '')}" style="margin-bottom:12px">

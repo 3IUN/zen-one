@@ -356,6 +356,18 @@ const LOAD_ICONS = {
   plug: '<svg viewBox="0 0 24 24"><path d="M9 3v4M15 3v4"/><path d="M6.5 7h11v4a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.5V21"/></svg>',
   heat: '<svg viewBox="0 0 24 24"><path d="M12 3c1 3 4 4.5 4 8.5a4 4 0 0 1-8 0c0-1.7.8-2.6 1.6-3.6.6 1 1.2 1.3 1.7 1.6C11.4 7.3 11.2 5 12 3z"/><path d="M6 20h12"/></svg>',
   washer: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="13" r="4.5"/><circle cx="8" cy="6.5" r=".7"/><path d="M10.5 13c.8-1 2.2-1 3 0"/></svg>',
+  dryer: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="13" r="4.5"/><circle cx="8" cy="6.5" r=".7"/><path d="M9.5 15.5c1-2 1.5-1 2.5-3s1.5-1 2.5-3"/></svg>',
+  dish: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16"/><circle cx="7" cy="5.5" r=".7"/><path d="M8 15h8M9 12.5h6M10 18h4"/></svg>',
+  fridge: '<svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M6 10h12"/><path d="M9 6v1.5M9 13v3"/></svg>',
+  freezer: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M12 7v10M8.5 9l7 6M15.5 9l-7 6"/></svg>',
+  oven: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16"/><rect x="7" y="11" width="10" height="7" rx="1"/><circle cx="7.5" cy="5.5" r=".7"/><circle cx="11" cy="5.5" r=".7"/></svg>',
+  cooker: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="9" cy="8" r="2"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="14" r="2"/><circle cx="15" cy="14" r="2"/></svg>',
+  boiler: '<svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M12 7c1.2 1.6 2 2.5 2 3.8a2 2 0 0 1-4 0C10 9.5 10.8 8.6 12 7z"/><path d="M9.5 17h5"/></svg>',
+  pump: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12l3.5-3.5M12 12l-3.5-3.5M12 12v5"/><circle cx="12" cy="12" r=".9"/></svg>',
+  ac: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="7" rx="2"/><path d="M7 15.5c0 1.5-1 2-1 3.5M12 15.5c0 1.5-1 2-1 3.5M17 15.5c0 1.5-1 2-1 3.5"/></svg>',
+  bike: '<svg viewBox="0 0 24 24"><circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-7h5l3 7M10 9l2 7h6M9 6.5h3"/></svg>',
+  pc: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/></svg>',
+  light: '<svg viewBox="0 0 24 24"><path d="M9 17h6M10 20h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>',
   bolt: '<svg viewBox="0 0 24 24"><path d="M13 2.5L5.5 13H11l-1 8.5L18.5 10H13z"/></svg>',
 };
 function multi0(centers, srcX) {
