@@ -131,7 +131,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .node:not(.on){border-color:rgba(var(--ov),.05)}
 .node:not(.on) .val,.node:not(.on) .n-top{opacity:.7}
 .pv{grid-area:pv}.grid{grid-area:grid}.bat{grid-area:bat}
-.loads{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:12px 12px;margin-top:30px;justify-content:center}
+.layout.hl{grid-template-areas:"pv hub bat" "grid hub bat" "lo lo bat"}
+.loads{grid-area:lo;align-self:end;position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:12px 12px;margin-top:0;justify-content:center}
 .node.load{min-width:0;flex:0 0 214px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 8px;padding:8px 12px;border-radius:16px}
 .node.load .n-top{grid-column:1;grid-row:1;margin:0;min-width:0}
 .node.load .n-top .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.04em}
@@ -143,7 +144,9 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .node.load.run{border-color:rgba(var(--load),.5);animation:loadpulse 4.5s ease-in-out infinite}
 @keyframes loadpulse{0%,100%{box-shadow:0 0 0 0 rgba(var(--load),0),0 0 6px rgba(var(--load),.10)}50%{box-shadow:0 0 0 2px rgba(var(--load),.07),0 0 13px rgba(var(--load),.24)}}
 .node.load.off{opacity:.62}
-:host(.cmp) .loads{gap:10px 12px;margin-top:14px}
+:host(.cmp) .loads{gap:10px 12px}
+:host(.cmp) .layout.hl{grid-template-areas:"hub pv grid" "hub bat bat" "lo lo lo"}
+:host(.cmp.cmp-p) .layout.hl{grid-template-areas:"hub hub" "pv grid" "bat bat" "lo lo"}
 .bats{grid-area:bat;display:flex;flex-direction:column;justify-content:center;gap:18px;min-width:0}
 .bats .bat{grid-area:auto}
 .n-top{display:flex;align-items:center;color:rgb(var(--mut));font-size:.7em;text-transform:uppercase;letter-spacing:.1em;font-weight:650}
@@ -508,7 +511,7 @@ class ZoFlow extends HTMLElement {
         </header>
         <div class="stage">
           <svg class="links">${links.map((k) => `<g class="link" data-l="${k}" style="--c:var(--pv)"><path class="track"/><path class="flow"/></g>`).join('')}</svg>
-          <div class="layout">
+          <div class="layout${(st.loads || []).length ? ' hl' : ''}">
             <div class="node pv" data-k="pv" style="--c:var(--pv)">
               <div class="n-top"><span class="ico">${ICON_PV}</span><span class="lbl">Solar</span></div>
               <div class="val"><span class="num">—</span><span class="unit">W</span></div>
@@ -546,8 +549,8 @@ class ZoFlow extends HTMLElement {
                 </div>
               </div>
             </div>
-          </div>
           ${loadsHtml}
+          </div>
         </div>
         <footer>
           <div class="stat" data-s="pv" style="--c:var(--pv)"><span><i></i>Solar heute</span><b>—</b></div>
@@ -2186,8 +2189,14 @@ class ZoFlow extends HTMLElement {
     const h = content.offsetHeight;
     if (h && h * s > bh + 0.5) s = bh / h;
     content.style.transform = `scale(${s})`;
+    this._fitS = s;
     const vw = content.offsetWidth * s;
     if (vw < bw - 1) content.style.marginLeft = Math.max(0, (bw - vw) / 2) + 'px';
+    // Aendert sich die Inhaltshoehe spaeter (Kachelzeilen kommen/gehen), neu einpassen
+    if (this._roC && this._roCEl !== content) {
+      try { this._roC.disconnect(); } catch (e) { /* egal */ }
+      this._roC.observe(content); this._roCEl = content;
+    }
   }
 
   connectedCallback() {
@@ -2196,6 +2205,15 @@ class ZoFlow extends HTMLElement {
       this._layout();
     });
     this._ro.observe(this);
+    this._roC = new ResizeObserver(() => {
+      if (this._refitRaf || !this.hasAttribute('fill')) return;
+      this._refitRaf = requestAnimationFrame(() => {
+        this._refitRaf = 0;
+        const wrap = this._$('.wrap'), content = this._$('.content');
+        if (!wrap || !content || !this._fitS) return;
+        if (Math.abs(content.offsetHeight * this._fitS - wrap.clientHeight) > 3) { this._fitFill(); this._layout(); }
+      });
+    });
     this._win = () => {
       this._fitFill();
       this._layout();
@@ -2208,6 +2226,7 @@ class ZoFlow extends HTMLElement {
     this._wxRaf = 0;
     this._stopDetailRefresh();
     if (this._ro) this._ro.disconnect();
+    if (this._roC) this._roC.disconnect();
     window.removeEventListener('resize', this._win);
   }
 }
