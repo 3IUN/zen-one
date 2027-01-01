@@ -131,12 +131,18 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .node:not(.on){border-color:rgba(var(--ov),.05)}
 .node:not(.on) .val,.node:not(.on) .n-top{opacity:.7}
 .pv{grid-area:pv}.grid{grid-area:grid}.bat{grid-area:bat}
-.loads{position:relative;z-index:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:18px 34px;margin-top:26px}
+.loads{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:12px 16px;margin-top:34px;justify-content:center}
+.node.load{width:240px;flex:0 0 240px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 8px;padding:8px 12px;border-radius:16px}
+.node.load .n-top{grid-column:1;grid-row:1;margin:0;min-width:0}
+.node.load .n-top .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.node.load .val{grid-column:2;grid-row:1;margin:0;font-size:.62em;line-height:1}
+.node.load .tag{grid-column:1;grid-row:2;justify-self:start;margin:0;font-size:.62em;padding:2px 8px}
+.node.load .sub{grid-column:1/3;grid-row:3;margin:0;font-size:.66em;line-height:1.25;opacity:.85}
 .node.load .tag{color:rgb(var(--load))}
 .node.load.run .num{color:rgb(var(--load))}
 .node.load.run{border-color:rgba(var(--load),.55);box-shadow:0 0 18px rgba(var(--load),.18)}
 .node.load.off{opacity:.62}
-:host(.cmp) .loads{gap:12px 14px;margin-top:14px}
+:host(.cmp) .loads{gap:10px 12px;margin-top:14px}
 .bats{grid-area:bat;display:flex;flex-direction:column;justify-content:center;gap:18px;min-width:0}
 .bats .bat{grid-area:auto}
 .n-top{display:flex;align-items:center;color:rgb(var(--mut));font-size:.7em;text-transform:uppercase;letter-spacing:.1em;font-weight:650}
@@ -402,7 +408,7 @@ class ZoFlow extends HTMLElement {
     this._st = st;
     const n = (st.devices || []).length;
     const invSig = (st.devices || []).map((d) => (flowIsInv(d) ? 1 : 0)).join('');
-    const loadSig = (st.loads || []).map((l) => l.id + ':' + l.icon).join('|');
+    const loadSig = (st.loads || []).map((l) => l.id + ':' + l.icon + ':' + (l.includeInHouse === false ? 'g' : 'h')).join('|');
     if (!this._built || this._devs !== n || this._invSig !== invSig || this._loadSig !== loadSig) this._build();
     this._update();
     this._syncDetail();
@@ -427,9 +433,9 @@ class ZoFlow extends HTMLElement {
     const devices = st.devices || [];
     this._devs = devices.length;
     this._invSig = devices.map((d) => (flowIsInv(d) ? 1 : 0)).join('');
-    this._loadSig = (st.loads || []).map((l) => l.id + ':' + l.icon).join('|');
+    this._loadSig = (st.loads || []).map((l) => l.id + ':' + l.icon + ':' + (l.includeInHouse === false ? 'g' : 'h')).join('|');
     const loadsHtml = (st.loads || []).length ? '<div class="loads">' + (st.loads || []).map((l, i) => `
-      <div class="node load" data-k="load${i}" data-i="${i}" style="--c:var(--load)">
+      <div class="node load" data-k="load${i}" data-i="${i}" data-g="${l.includeInHouse === false ? 'g' : 'h'}" style="--c:var(--load)">
         <div class="n-top"><span class="ico">${LOAD_ICONS[l.icon] || LOAD_ICONS.plug}</span><span class="lbl">${escHtml(l.label)}</span></div>
         <div class="val"><span class="num">—</span><span class="unit">W</span></div>
         <div class="tag"></div>
@@ -451,7 +457,8 @@ class ZoFlow extends HTMLElement {
       </div>`;
     }).join('');
 
-    const links = ['pv', 'grid', ...devices.map((_, i) => 'bat' + i)];
+    const lg = st.loads || [];
+    const links = ['pv', 'grid', ...devices.map((_, i) => 'bat' + i), ...(lg.some((l) => l.includeInHouse !== false) ? ['lh'] : []), ...(lg.some((l) => l.includeInHouse === false) ? ['lg'] : [])];
 
     this.shadowRoot.innerHTML = `
       <style>${FLOW_CSS}</style>
@@ -945,6 +952,11 @@ class ZoFlow extends HTMLElement {
         } else {
           color = 'var(--dis)';
         }
+      }
+      if (k === 'lh' || k === 'lg') {
+        const grp = (st.loads || []).filter((l) => l.available && (k === 'lh' ? l.includeInHouse !== false : l.includeInHouse === false));
+        power = grp.reduce((a, l) => a + (Number(l.powerW) || 0), 0);
+        on = power > 20; rev = false; color = 'var(--load)';
       }
       g.classList.toggle('on', on);
       g.classList.toggle('rev', on && rev);
@@ -1441,6 +1453,21 @@ class ZoFlow extends HTMLElement {
     if (!stage || !hub) return;
     const sr = stage.getBoundingClientRect();
     if (!sr.width || !sr.height) return;
+    {
+      // Verbraucher-Kacheln: zweite Reihe um eine halbe Kachel versetzt
+      const lt = this._$$('.node.load');
+      if (lt.length > 1) {
+        for (const t of lt) t.style.marginLeft = '';
+        const box = this._$('.loads').getBoundingClientRect();
+        const tw = lt[0].getBoundingClientRect().width;
+        let rowTop = null, row = -1, cnt = 0;
+        for (const t of lt) {
+          const top = Math.round(t.getBoundingClientRect().top);
+          if (rowTop === null || Math.abs(top - rowTop) > 4) { rowTop = top; row++; cnt = 0; if (row % 2 === 1 && box.width >= tw * (lt.filter((x) => Math.abs(Math.round(x.getBoundingClientRect().top) - top) <= 4).length) + tw / 2 + 16) t.style.marginLeft = Math.round(tw / 2 + 8) + 'px'; }
+          cnt++;
+        }
+      }
+    }
     const hr = hub.getBoundingClientRect();
     const cx = hr.left + hr.width / 2 - sr.left;
     const cy = hr.top + hr.height / 2 - sr.top;
@@ -1452,6 +1479,28 @@ class ZoFlow extends HTMLElement {
 
     for (const g of this._$$('g.link')) {
       const k = g.dataset.l;
+      if (k === 'lh' || k === 'lg') {
+        const tiles = this._$$(`.node.load[data-g="${k === 'lh' ? 'h' : 'g'}"]`);
+        if (!tiles.length) continue;
+        const rows = tiles.map((t) => t.getBoundingClientRect());
+        const minTop = Math.min(...rows.map((r) => r.top));
+        const first = rows.filter((r) => Math.abs(r.top - minTop) < 4);
+        const mid = (Math.min(...first.map((r) => r.left)) + Math.max(...first.map((r) => r.right))) / 2;
+        const near = first.reduce((a, r) => (Math.abs((r.left + r.right) / 2 - mid) < Math.abs((a.left + a.right) / 2 - mid) ? r : a));
+        const ex = (near.left + near.right) / 2 - sr.left, ey = near.top - sr.top;
+        let sx, sy;
+        if (k === 'lh') { sx = cx; sy = cy + R; }
+        else {
+          const gn = this._$('.node.grid');
+          if (!gn) continue;
+          const gr = gn.getBoundingClientRect();
+          sx = (gr.left + gr.right) / 2 - sr.left; sy = gr.bottom - sr.top;
+        }
+        const kk = Math.max(20, Math.abs(ey - sy) * 0.45);
+        const d = `M${sx.toFixed(1)},${sy.toFixed(1)} C${sx.toFixed(1)},${(sy + kk).toFixed(1)} ${ex.toFixed(1)},${(ey - kk).toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`;
+        for (const p of g.querySelectorAll('path')) p.setAttribute('d', d);
+        continue;
+      }
       const el = this._$(`.node[data-k="${k}"]`);
       if (!el) continue;
       const r = el.getBoundingClientRect();
