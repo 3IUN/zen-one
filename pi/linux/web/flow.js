@@ -131,10 +131,10 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .node:not(.on){border-color:rgba(var(--ov),.05)}
 .node:not(.on) .val,.node:not(.on) .n-top{opacity:.7}
 .pv{grid-area:pv}.grid{grid-area:grid}.bat{grid-area:bat}
-.loads{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:12px 16px;margin-top:34px;justify-content:center}
-.node.load{width:240px;flex:0 0 240px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 8px;padding:8px 12px;border-radius:16px}
+.loads{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:12px 12px;margin-top:34px;justify-content:center}
+.node.load{width:214px;flex:0 0 214px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 8px;padding:8px 12px;border-radius:16px}
 .node.load .n-top{grid-column:1;grid-row:1;margin:0;min-width:0}
-.node.load .n-top .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.node.load .n-top .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.04em}
 .node.load .val{grid-column:2;grid-row:1;margin:0;font-size:.62em;line-height:1}
 .node.load .tag{grid-column:1;grid-row:2;justify-self:start;margin:0;font-size:.62em;padding:2px 8px}
 .node.load .sub{grid-column:1/3;grid-row:3;margin:0;font-size:.66em;line-height:1.25;opacity:.85}
@@ -411,7 +411,9 @@ class ZoFlow extends HTMLElement {
         const b = (st.loads && st.loads[0]) || { id: 'l1', label: 'Auto', icon: 'car', ip: '', mode: 'sessions', available: true, error: null, on: true, powerW: 7200, voltage: 230, currentA: 31, totalKwh: 1, tempC: 20, todayKwh: 1, peakTodayW: 7200, session: null, lastSession: null };
         st = Object.assign({}, st, { loads: [
           Object.assign({}, b, { id: 'l1', label: 'Auto', icon: 'car', includeInHouse: true, available: true, on: true, running: true, powerW: 7200 }),
-          Object.assign({}, b, { id: 'l2', label: 'Wärmepumpe (direkt)', icon: 'heat', includeInHouse: false, available: true, on: true, running: true, powerW: 1800, mode: 'days' }),
+          Object.assign({}, b, { id: 'l2', label: 'Wärmepumpe', icon: 'heat', includeInHouse: false, available: true, on: true, running: true, powerW: 1800, mode: 'days' }),
+          Object.assign({}, b, { id: 'l3', label: 'Waschmaschine', icon: 'washer', includeInHouse: true, available: true, on: true, running: true, powerW: 900, mode: 'days' }),
+          Object.assign({}, b, { id: 'l4', label: 'Boiler', icon: 'bolt', includeInHouse: false, available: true, on: true, running: true, powerW: 2000, mode: 'days' }),
         ] });
       }
     } catch (e) { /* egal */ }
@@ -1496,8 +1498,9 @@ class ZoFlow extends HTMLElement {
         const rows = tiles.map((t) => t.getBoundingClientRect());
         const minTop = Math.min(...rows.map((r) => r.top));
         const first = rows.filter((r) => Math.abs(r.top - minTop) < 4);
-        const mid = (Math.min(...first.map((r) => r.left)) + Math.max(...first.map((r) => r.right))) / 2;
-        const near = first.reduce((a, r) => (Math.abs((r.left + r.right) / 2 - mid) < Math.abs((a.left + a.right) / 2 - mid) ? r : a));
+        // Ziel: die Kachel der Gruppe, die dem Ausgangspunkt (Ring bzw. Netz-Kachel) waagerecht am nächsten liegt – so bleibt die Linie kurz und kreuzt nichts
+        const srcX = k === 'lh' ? cx : (() => { const gn = this._$('.node.grid'); if (!gn) return cx; const gr = gn.getBoundingClientRect(); return (gr.left + gr.right) / 2 - sr.left; })();
+        const near = first.reduce((a, r) => (Math.abs((r.left + r.right) / 2 - sr.left - srcX) < Math.abs((a.left + a.right) / 2 - sr.left - srcX) ? r : a));
         const ex = (near.left + near.right) / 2 - sr.left, ey = near.top - sr.top;
         let sx, sy;
         if (k === 'lh') { sx = cx; sy = cy + R; }
