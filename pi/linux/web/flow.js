@@ -122,6 +122,12 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .link.on .flow{opacity:1}
 .link.on .track{stroke:rgba(var(--c),.28)}
 .link.rev .flow{animation-direction:reverse}
+.railglow{fill:none;stroke:rgb(var(--c));stroke-width:9;stroke-linecap:round;opacity:0;animation:railpulse 3s ease-in-out infinite}
+.railcore{fill:none;stroke:rgb(var(--c));stroke-width:2.5;stroke-linecap:round;opacity:0;animation:railpulse2 3s ease-in-out infinite}
+.link.on .railglow{opacity:.18}
+.link.on .railcore{opacity:.7}
+@keyframes railpulse{0%,100%{stroke-width:7;opacity:.10}50%{stroke-width:12;opacity:.30}}
+@keyframes railpulse2{0%,100%{opacity:.45}50%{opacity:.95}}
 @keyframes dash{from{stroke-dashoffset:0}to{stroke-dashoffset:-18}}
 .layout{position:relative;z-index:1;display:grid;grid-template-columns:1fr minmax(170px,1.15fr) 1fr;grid-template-areas:"pv hub bat" "grid hub bat";grid-gap:24px 34px;align-items:center}
 .node{position:relative;padding:15px 16px;border-radius:22px;background:linear-gradient(180deg,rgba(12,19,34,.46) 0%,rgba(12,19,34,.76) 42%,rgba(12,19,34,.94) 100%);border:1px solid var(--stroke);cursor:pointer;transition:border-color .5s,box-shadow .5s,transform .25s,opacity .5s;min-width:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
@@ -1522,7 +1528,7 @@ class ZoFlow extends HTMLElement {
         const d = `M${sx.toFixed(1)},${sy.toFixed(1)} C${sx.toFixed(1)},${(sy + kk).toFixed(1)} ${fx.toFixed(1)},${(ry - kk).toFixed(1)} ${fx.toFixed(1)},${ry.toFixed(1)}`;
         for (const p of g.querySelectorAll('path:not([data-r])')) p.setAttribute('d', d);
         if (!g.querySelector('path[data-r]')) {
-          for (const cls of ['track', 'flow']) {
+          for (const cls of ['railglow', 'railcore']) {
             const pr = document.createElementNS('http://www.w3.org/2000/svg', 'path');
             pr.setAttribute('class', cls); pr.setAttribute('data-r', '1');
             g.appendChild(pr);
