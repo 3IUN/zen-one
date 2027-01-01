@@ -21,6 +21,7 @@ Meist stellst du alles im Konfigurator ein. Die wichtigsten Felder:
 - `grid` – `{ "type": "shelly3em", "ip": "...", "emId": 0 }` (RPC `EM.GetStatus`, `total_act_power`) oder `{ "type": "http_json", "url": "...", "field": "total_power", "invert": false }`.
 - `devices[]` – `id`, `label`, `ip`, `minSoc`, `maxSoc`, `maxInputPower`, `maxOutput`, `dischargeAllowed`, `reverse`, `inputLimit`, `gridOffMode`; bei MQTT-Geräten `via` (`local` | `cloud`).
   Geräte **ohne Akku** (reine Wechselrichter, Report ohne `electricLevel`) bleiben erreichbar: Sie gelten nach etwa 150 s (oder bei `packNum: 0` bzw. `"battery": false`) als „voll“ (SoC 100 %, kein Laden, Einspeisen möglich). `"battery": true` erzwingt ein Akku-Gerät. Akku-Geräte behalten bei einem kurzen Teil-Report ihren letzten SoC.
+- `loads[]` – Shelly (Gen2 und neuer, lokal, nur lesend): `id`, `label`, `ip`, `channel`, `minW`. `kind` ist `load` (Verbraucher, Standard), `solar` (Solarquelle, z. B. Wechselrichter am Shelly) oder `battery` (externer Akku; `invert` dreht das Vorzeichen, positiv = lädt). Verbraucher haben zusätzlich `icon`, `includeInHouse` und `mode` (`sessions` = je Ladevorgang, `days` = je Tag). Solar und Akku gehen in Solar, Batterie geladen/entladen und den Hausverbrauch ein, die Regelung bleibt unverändert. Für den Akku muss der Shelly die Richtung messen (PM Mini, Pro EM). Entfernte Einträge verschwinden sofort, ihre Daten werden nach 30 Tagen gelöscht.
 - `regulation` – `intervalMs` (Standard 4000), `setpoint`, `hysteresis`, `dampingFactor`, `discharge`/`charge` (`concentrateBelow`, `spreadAbove`), `dischargeStartupPower`, `dischargeStopPower`, `reverseStartupPower`, `reverseStopPower`, `gridReverseMode`, `chargeResetMargin`, `dischargeResetMargin`, `directionChangeHoldCycles`, `idleSkip`, `jumpBothWays` (Standard aus) …
 - `ui.password` – optionale Anmeldung (Basic Auth, `ui.user` Standard `admin`); leer = offen.
 
@@ -50,7 +51,7 @@ Rangfolge je Gerät: **Schutz** (Zellspannungs-Schutz, Kälte-Weckruf, Kalibrier
 | `POST /api/app/restart` | Neustart (systemd startet neu) |
 | `GET /api/stats?from&to&bucket` | Historie (Buckets, Energie) |
 | `GET /api/report?days=N` | Bericht: Tageswerte, Regelgüte, Stellbefehle, Störungen, Zyklusdauer |
-| `GET /api/loads/history` | Verbraucher (Shelly): Verlauf, Ladevorgänge, Summen |
+| `GET /api/loads/history` | Shelly-Einträge (Verbraucher, Solar, Akku): Verlauf, Ladevorgänge, Summen |
 | `GET /api/devices/info` | Geräteabfrage für den Hilfe-Bericht (nur lesend) |
 | `GET /api/schedule/timeline` | Zeitplan-Zeitleiste und Sonnenzeiten |
 | `POST /api/device/control` | Schalter je Gerät: `{index, dischargeAllowed?, reverse?, inputLimit?, minSoc?, participates?}` |
