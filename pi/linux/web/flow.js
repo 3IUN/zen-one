@@ -405,6 +405,16 @@ class ZoFlow extends HTMLElement {
 
   setState(st) {
     if (!st) return;
+    // TEMPORAERER TEST (?linientest=1): alle Linien an, zwei Test-Verbraucher (Haus und direkt vom Netz)
+    try {
+      if (/[?&]linientest=1/.test(location.search)) {
+        const b = (st.loads && st.loads[0]) || { id: 'l1', label: 'Auto', icon: 'car', ip: '', mode: 'sessions', available: true, error: null, on: true, powerW: 7200, voltage: 230, currentA: 31, totalKwh: 1, tempC: 20, todayKwh: 1, peakTodayW: 7200, session: null, lastSession: null };
+        st = Object.assign({}, st, { loads: [
+          Object.assign({}, b, { id: 'l1', label: 'Auto', icon: 'car', includeInHouse: true, available: true, on: true, running: true, powerW: 7200 }),
+          Object.assign({}, b, { id: 'l2', label: 'Wärmepumpe (direkt)', icon: 'heat', includeInHouse: false, available: true, on: true, running: true, powerW: 1800, mode: 'days' }),
+        ] });
+      }
+    } catch (e) { /* egal */ }
     this._st = st;
     const n = (st.devices || []).length;
     const invSig = (st.devices || []).map((d) => (flowIsInv(d) ? 1 : 0)).join('');
@@ -435,7 +445,7 @@ class ZoFlow extends HTMLElement {
     this._invSig = devices.map((d) => (flowIsInv(d) ? 1 : 0)).join('');
     this._loadSig = (st.loads || []).map((l) => l.id + ':' + l.icon + ':' + (l.includeInHouse === false ? 'g' : 'h')).join('|');
     const loadsHtml = (st.loads || []).length ? '<div class="loads">' + (st.loads || []).map((l, i) => `
-      <div class="node load" data-k="load${i}" data-i="${i}" data-g="${l.includeInHouse === false ? 'g' : 'h'}" style="--c:var(--load)">
+      <div class="node load" data-k="load${i}" data-i="${i}" data-g="${l.includeInHouse === false ? 'g' : 'h'}" style="--c:var(--load);order:${l.includeInHouse === false ? 0 : 1}">
         <div class="n-top"><span class="ico">${LOAD_ICONS[l.icon] || LOAD_ICONS.plug}</span><span class="lbl">${escHtml(l.label)}</span></div>
         <div class="val"><span class="num">—</span><span class="unit">W</span></div>
         <div class="tag"></div>
@@ -958,6 +968,7 @@ class ZoFlow extends HTMLElement {
         power = grp.reduce((a, l) => a + (Number(l.powerW) || 0), 0);
         on = power > 20; rev = false; color = 'var(--load)';
       }
+      if (/[?&]linientest=1/.test(location.search)) { on = true; power = Math.max(power, 1500); }
       g.classList.toggle('on', on);
       g.classList.toggle('rev', on && rev);
       g.style.setProperty('--c', color);
