@@ -50,6 +50,8 @@ Rangfolge je Gerät: **Schutz** (Zellspannungs-Schutz, Kälte-Weckruf, Kalibrier
 | `POST /api/app/restart` | Neustart (systemd startet neu) |
 | `GET /api/stats?from&to&bucket` | Historie (Buckets, Energie) |
 | `GET /api/report?days=N` | Bericht: Tageswerte, Regelgüte, Stellbefehle, Störungen, Zyklusdauer |
+| `GET /api/loads/history` | Verbraucher (Shelly): Verlauf, Ladevorgänge, Summen |
+| `GET /api/devices/info` | Geräteabfrage für den Hilfe-Bericht (nur lesend) |
 | `GET /api/schedule/timeline` | Zeitplan-Zeitleiste und Sonnenzeiten |
 | `POST /api/device/control` | Schalter je Gerät: `{index, dischargeAllowed?, reverse?, inputLimit?, minSoc?, participates?}` |
 | `POST /api/device/manual` | Manuell: `{index, action:"start"\|"stop"\|"discharge"\|"discharge-stop", inputLimit? \| dischargeW?}` – bei erreichter Grenze oder aktivem Schutz abgelehnt |

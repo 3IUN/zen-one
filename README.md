@@ -35,6 +35,7 @@ Regler, Dashboard und Konfigurator für Zendure SolarFlow – in einem Programm.
 - **Schutz geht vor:** Zellspannungs-Schutz, Kälte-Weckruf und Kalibrierung haben Vorrang vor manuellem Laden/Entladen, das wiederum vor Ladefenster und Regelung (jeweils nur, wenn eingeschaltet).
 - **Geräte:** lokal per HTTP oder MQTT (SolarFlow, Hyper, AIO, Ace, Hub), wahlweise über die Zendure-Cloud, auch mit **zwei Konten oder Servern**. Geräte ohne Akku (reine Wechselrichter) gelten als „voll“ und nie als offline. Auf dem ESP läuft ein eigener MQTT-Broker für bis zu 3 Geräte. **Alles lässt sich mischen:** Jedes Gerät hat seine eigene Verbindung (HTTP lokal, MQTT lokal oder Zendure-Cloud), und **eine** gemeinsame Regelung steuert alle zusammen, zum Beispiel einen SolarFlow per HTTP, einen Hyper per lokalem MQTT und ein Cloud-Gerät.
 - **Dashboard:** Energiefluss mit Wetter, Sonne, Mond und Sternen, Ansicht Vollansicht oder Kompakt, Kiosk-Modus (für Alexa/Silk optimiert).
+- **Verbraucher (Shelly):** Shelly-Steckdosen und -Schalter lokal einbinden (Gen2/Plus, ohne Cloud), zum Beispiel Wallbox, Trockner oder Kühlschrank. Jeder bekommt Name, Symbol und eine Kachel im Dashboard. Du wählst, ob er im Hausverbrauch mitgezählt wird. Ein Auto zählt pro zusammenhängendem Ladevorgang (Anzahl, Durchschnitt, letzter Vorgang, Summe pro Nacht), andere pro Tag. Im Bericht hat jeder Verbraucher einen eigenen Block.
 - **Auswertung:** Statistik, Bericht mit Kalender und Tagesarchiv, CSV/PDF-Export.
 - **Überwachung:** Watchdog mit Meldungen per Signal/WhatsApp (CallMeBot) oder Webhook, Morgen- und Abendbericht.
 - **Update** per Knopf im Dashboard.
@@ -146,6 +147,7 @@ Beim ersten Öffnen startet ein **Assistent** (Netzmessung → Geräte → MQTT 
 - **Zeitplan:** Fenster mit Tagen und Uhrzeiten (auch Sonnenauf-/-untergang mit Versatz), Modi zero/fixed/charge/locked, Verhalten außerhalb, Ausschluss einzelner Geräte, minSoc-Reserve je Monat.
 - **Benachrichtigungen und Watchdog:** Signal/WhatsApp (CallMeBot) oder Webhook. Hauptschalter „Watchdog aktiv“ und je Ereignis wählbar: offline, voll, Pack-Spannung, Temperatur (zu heiß/zu kalt), Heizung, Kalibrierung, Morgen-/Abendbericht.
 - **Standort** (Breite/Länge für Sonnenzeiten, Prognose, Kälte-Weckruf) und **PV-Prognose** (Forecast.Solar, Solcast oder aus; Neigung, Azimut, kWp).
+- **Verbraucher (Shelly):** Name, IP-Adresse, Symbol (17 zur Auswahl), Kanal, Schwelle für „läuft“, Zählweise (pro Ladevorgang oder pro Tag), „Im Hausverbrauch mitzählen“. „Testen“ liest den Shelly einmal. Entfernte Verbraucher verschwinden sofort, ihre Daten werden nach 30 Tagen gelöscht. Nicht auf dem ESP.
 - **Hilfe & Bug melden:** Der Bericht enthält Version, Edition, System, Geräte, Regelparameter und einen Log-Ausschnitt. Passwörter, Tokens und Keys sind geschwärzt, Seriennummern gekürzt, Koordinaten gekürzt (`52.***14`). Er lässt sich auf GitHub melden (Formular vorausgefüllt), als .txt speichern, kopieren oder als Log herunterladen.
 
 ## Struktur

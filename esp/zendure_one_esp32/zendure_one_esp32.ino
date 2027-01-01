@@ -46,7 +46,7 @@
 #define ZO_OTA_PASSWORD "zendure-ota"
 #endif
 #ifndef ZO_VERSION
-#define ZO_VERSION "1.3.1"
+#define ZO_VERSION "1.4.0"
 #endif
 
 static const char* APP_NAME = "zendure-one";
