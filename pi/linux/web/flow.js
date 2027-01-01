@@ -122,8 +122,6 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .link.on .flow{opacity:1}
 .link.on .track{stroke:rgba(var(--c),.28)}
 .link.rev .flow{animation-direction:reverse}
-.lbox{fill:rgba(12,19,34,.38);stroke:rgba(var(--ov),.10);stroke-width:1;transition:stroke .8s,fill .8s}
-.lbox.on{stroke:rgba(var(--load),.38)}
 @keyframes dash{from{stroke-dashoffset:0}to{stroke-dashoffset:-18}}
 .layout{position:relative;z-index:1;display:grid;grid-template-columns:1fr minmax(170px,1.15fr) 1fr;grid-template-areas:"pv hub bat" "grid hub bat";grid-gap:24px 34px;align-items:center}
 .node{position:relative;padding:15px 16px;border-radius:22px;background:linear-gradient(180deg,rgba(12,19,34,.46) 0%,rgba(12,19,34,.76) 42%,rgba(12,19,34,.94) 100%);border:1px solid var(--stroke);cursor:pointer;transition:border-color .5s,box-shadow .5s,transform .25s,opacity .5s;min-width:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
@@ -133,8 +131,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .node:not(.on){border-color:rgba(var(--ov),.05)}
 .node:not(.on) .val,.node:not(.on) .n-top{opacity:.7}
 .pv{grid-area:pv}.grid{grid-area:grid}.bat{grid-area:bat}
-.loads{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:12px 12px;margin-top:38px;justify-content:center}
-.node.load{width:206px;flex:0 0 206px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 8px;padding:8px 12px;border-radius:16px}
+.loads{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:12px 12px;margin-top:30px;justify-content:center}
+.node.load{width:214px;flex:0 0 214px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 8px;padding:8px 12px;border-radius:16px}
 .node.load .n-top{grid-column:1;grid-row:1;margin:0;min-width:0}
 .node.load .n-top .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.04em}
 .node.load .val{grid-column:2;grid-row:1;margin:0;font-size:.62em;line-height:1}
@@ -142,7 +140,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .node.load .sub{grid-column:1/3;grid-row:3;margin:0;font-size:.66em;line-height:1.25;opacity:.85}
 .node.load .tag{color:rgb(var(--load))}
 .node.load.run .num{color:rgb(var(--load))}
-.node.load.run{border-color:rgba(var(--load),.32);box-shadow:none}
+.node.load.run{border-color:rgba(var(--load),.6);animation:loadpulse 2.6s ease-in-out infinite}
+@keyframes loadpulse{0%,100%{box-shadow:0 0 0 0 rgba(var(--load),0),0 0 7px rgba(var(--load),.22)}50%{box-shadow:0 0 0 3px rgba(var(--load),.16),0 0 24px rgba(var(--load),.55)}}
 .node.load.off{opacity:.62}
 :host(.cmp) .loads{gap:10px 12px;margin-top:14px}
 .bats{grid-area:bat;display:flex;flex-direction:column;justify-content:center;gap:18px;min-width:0}
@@ -418,7 +417,7 @@ class ZoFlow extends HTMLElement {
         st = Object.assign({}, st, { loads: [
           Object.assign({}, b, { id: 'l1', label: 'Auto', icon: 'car', includeInHouse: true, available: true, on: true, running: true, powerW: 7200 }),
           Object.assign({}, b, { id: 'l2', label: 'Wärmepumpe', icon: 'heat', includeInHouse: false, available: true, on: true, running: true, powerW: 1800, mode: 'days' }),
-          Object.assign({}, b, { id: 'l3', label: 'Waschmaschine', icon: 'washer', includeInHouse: true, available: true, on: true, running: true, powerW: 900, mode: 'days' }),
+          Object.assign({}, b, { id: 'l3', label: 'Waschmaschine', icon: 'washer', includeInHouse: true, available: true, on: true, running: false, powerW: 0, mode: 'days' }),
           Object.assign({}, b, { id: 'l4', label: 'Boiler', icon: 'bolt', includeInHouse: false, available: true, on: true, running: true, powerW: 2000, mode: 'days' }),
         ] });
       }
@@ -453,7 +452,7 @@ class ZoFlow extends HTMLElement {
     this._invSig = devices.map((d) => (flowIsInv(d) ? 1 : 0)).join('');
     this._loadSig = (st.loads || []).map((l) => l.id + ':' + l.icon + ':' + (l.includeInHouse === false ? 'g' : 'h')).join('|');
     const loadsHtml = (st.loads || []).length ? '<div class="loads">' + (st.loads || []).map((l, i) => `
-      <div class="node load" data-k="load${i}" data-i="${i}" data-g="${l.includeInHouse === false ? 'g' : 'h'}" style="--c:var(--load);order:${l.includeInHouse === false ? 0 : 1}">
+      <div class="node load" data-k="load${i}" data-i="${i}" data-g="${l.includeInHouse === false ? 'g' : 'h'}" style="--c:var(--load)">
         <div class="n-top"><span class="ico">${LOAD_ICONS[l.icon] || LOAD_ICONS.plug}</span><span class="lbl">${escHtml(l.label)}</span></div>
         <div class="val"><span class="num">—</span><span class="unit">W</span></div>
         <div class="tag"></div>
@@ -475,8 +474,7 @@ class ZoFlow extends HTMLElement {
       </div>`;
     }).join('');
 
-    const lg = st.loads || [];
-    const links = ['pv', 'grid', ...devices.map((_, i) => 'bat' + i), ...(lg.some((l) => l.includeInHouse !== false) ? ['lh'] : []), ...(lg.some((l) => l.includeInHouse === false) ? ['lg'] : [])];
+    const links = ['pv', 'grid', ...devices.map((_, i) => 'bat' + i)];
 
     this.shadowRoot.innerHTML = `
       <style>${FLOW_CSS}</style>
@@ -509,7 +507,7 @@ class ZoFlow extends HTMLElement {
           <slot name="appbar"></slot>
         </header>
         <div class="stage">
-          <svg class="links"><rect class="lbox" data-b="lh" style="display:none"/><rect class="lbox" data-b="lg" style="display:none"/>${links.map((k) => `<g class="link" data-l="${k}" style="--c:var(--pv)"><path class="track"/><path class="flow"/></g>`).join('')}</svg>
+          <svg class="links">${links.map((k) => `<g class="link" data-l="${k}" style="--c:var(--pv)"><path class="track"/><path class="flow"/></g>`).join('')}</svg>
           <div class="layout">
             <div class="node pv" data-k="pv" style="--c:var(--pv)">
               <div class="n-top"><span class="ico">${ICON_PV}</span><span class="lbl">Solar</span></div>
@@ -971,12 +969,6 @@ class ZoFlow extends HTMLElement {
           color = 'var(--dis)';
         }
       }
-      if (k === 'lh' || k === 'lg') {
-        const grp = (st.loads || []).filter((l) => l.available && (k === 'lh' ? l.includeInHouse !== false : l.includeInHouse === false));
-        power = grp.reduce((a, l) => a + (Number(l.powerW) || 0), 0);
-        on = power > 20; rev = false; color = 'var(--load)';
-      }
-      if (/[?&]linientest=1/.test(location.search)) { on = true; power = Math.max(power, 1500); }
       g.classList.toggle('on', on);
       g.classList.toggle('rev', on && rev);
       g.style.setProperty('--c', color);
@@ -1476,7 +1468,6 @@ class ZoFlow extends HTMLElement {
       // Verbraucher-Kacheln: zweite Reihe um eine halbe Kachel versetzt
       const lt = this._$$('.node.load');
       for (const t of lt) t.style.marginLeft = '';
-      { const gs = lt.filter((t) => t.dataset.g === 'g'), hs = lt.filter((t) => t.dataset.g === 'h'); if (gs.length && hs.length) hs[0].style.marginLeft = '28px'; }
       if (lt.length > 1) {
         const box = this._$('.loads').getBoundingClientRect();
         const tw = lt[0].getBoundingClientRect().width;
@@ -1499,45 +1490,6 @@ class ZoFlow extends HTMLElement {
 
     for (const g of this._$$('g.link')) {
       const k = g.dataset.l;
-      if (k === 'lh' || k === 'lg') {
-        const tiles = this._$$(`.node.load[data-g="${k === 'lh' ? 'h' : 'g'}"]`);
-        if (!tiles.length) continue;
-        const rows = tiles.map((t) => t.getBoundingClientRect());
-        const minTop = Math.min(...rows.map((r) => r.top));
-        const first = rows.filter((r) => Math.abs(r.top - minTop) < 4);
-        // Mehrere Verbraucher in der Gruppe: ein großer Rahmen um alle, die Zuleitung endet am Rahmen; bei einem Verbraucher direkt an der Kachel
-        const srcX = k === 'lh' ? cx : (() => { const gn = this._$('.node.grid'); if (!gn) return cx; const gr = gn.getBoundingClientRect(); return (gr.left + gr.right) / 2 - sr.left; })();
-        const box = this._$(`rect.lbox[data-b="${k}"]`);
-        let ex, ey;
-        if (rows.length > 1) {
-          const pad = 10;
-          const bl = Math.min(...rows.map((r) => r.left)) - sr.left - pad, br = Math.max(...rows.map((r) => r.right)) - sr.left + pad;
-          const bt = minTop - sr.top - pad, bb = Math.max(...rows.map((r) => r.bottom)) - sr.top + pad;
-          if (box) {
-            box.setAttribute('x', bl.toFixed(1)); box.setAttribute('y', bt.toFixed(1));
-            box.setAttribute('width', (br - bl).toFixed(1)); box.setAttribute('height', (bb - bt).toFixed(1));
-            box.setAttribute('rx', '22'); box.style.display = '';
-            box.classList.toggle('on', g.classList.contains('on'));
-          }
-          ex = Math.min(br - 30, Math.max(bl + 30, srcX)); ey = bt;
-        } else {
-          if (box) box.style.display = 'none';
-          const near = rows[0];
-          ex = (near.left + near.right) / 2 - sr.left; ey = near.top - sr.top;
-        }
-        let sx, sy;
-        if (k === 'lh') { sx = cx; sy = cy + R; }
-        else {
-          const gn = this._$('.node.grid');
-          if (!gn) continue;
-          const gr = gn.getBoundingClientRect();
-          sx = (gr.left + gr.right) / 2 - sr.left; sy = gr.bottom - sr.top;
-        }
-        const kk = Math.max(20, Math.abs(ey - sy) * 0.45);
-        const d = `M${sx.toFixed(1)},${sy.toFixed(1)} C${sx.toFixed(1)},${(sy + kk).toFixed(1)} ${ex.toFixed(1)},${(ey - kk).toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`;
-        for (const p of g.querySelectorAll('path')) p.setAttribute('d', d);
-        continue;
-      }
       const el = this._$(`.node[data-k="${k}"]`);
       if (!el) continue;
       const r = el.getBoundingClientRect();
