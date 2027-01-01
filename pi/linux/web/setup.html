@@ -1031,7 +1031,7 @@ function loadRowHtml(l){
   return `<div class="dev loadrow" data-id="${esc(l.id || '')}" style="margin-bottom:12px">
     <div class="grid2">
       <label>Name <input type="text" data-f="label" value="${esc(l.label || '')}" placeholder="z. B. Auto"></label>
-      <label>IP-Adresse des Shelly <input type="text" data-f="ip" value="${esc(l.ip || '')}" placeholder="z. B. 192.168.0.33"></label>
+      <label>IP-Adresse des Shelly <input type="text" data-f="ip" value="${esc(l.ip || '')}" placeholder="z. B. 192.168.1.50"></label>
       <label>Symbol <select data-f="icon">${opts}</select></label>
       <label>Kanal <input type="number" data-f="channel" min="0" max="3" value="${Number(l.channel) || 0}"></label>
       <label>Gilt als „läuft“ ab (W) <input type="number" data-f="minW" min="1" max="2000" value="${Number(l.minW) || 50}"></label>

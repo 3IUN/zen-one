@@ -422,26 +422,6 @@ class ZoFlow extends HTMLElement {
 
   setState(st) {
     if (!st) return;
-    // TEMPORAERER TEST (?symboltest=1): alle Verbraucher-Symbole
-    try {
-      if (/[?&]symboltest=1/.test(location.search)) {
-        const b = (st.loads && st.loads[0]) || { available: true, error: null, on: true, powerW: 0, voltage: 230, currentA: 0, totalKwh: 1, tempC: 20, todayKwh: 1, peakTodayW: 0, session: null, lastSession: null, mode: 'days' };
-        const nm = { car: 'Auto', bike: 'E-Bike', washer: 'Waschmaschine', dryer: 'Trockner', dish: 'Geschirrspüler', fridge: 'Kühlschrank', freezer: 'Gefrierschrank', oven: 'Backofen', cooker: 'Herd', boiler: 'Boiler', heat: 'Wärmepumpe', pump: 'Pumpe', ac: 'Klimaanlage', pc: 'Computer', light: 'Licht', plug: 'Steckdose', bolt: 'Sonstiges' };
-        st = Object.assign({}, st, { loads: Object.keys(nm).map((k, i) => Object.assign({}, b, { id: 's' + i, label: nm[k], icon: k, mode: 'days', includeInHouse: true, available: true, on: true, running: i % 3 === 0, powerW: i % 3 === 0 ? 900 : 0 })) });
-      }
-    } catch (e) {}
-    // TEMPORAERER TEST (?linientest=1): alle Linien an, zwei Test-Verbraucher (Haus und direkt vom Netz)
-    try {
-      if (/[?&]linientest=1/.test(location.search)) {
-        const b = (st.loads && st.loads[0]) || { id: 'l1', label: 'Auto', icon: 'car', ip: '', mode: 'sessions', available: true, error: null, on: true, powerW: 7200, voltage: 230, currentA: 31, totalKwh: 1, tempC: 20, todayKwh: 1, peakTodayW: 7200, session: null, lastSession: null };
-        st = Object.assign({}, st, { loads: [
-          Object.assign({}, b, { id: 'l1', label: 'Auto', icon: 'car', includeInHouse: true, available: true, on: true, running: true, powerW: 7200 }),
-          Object.assign({}, b, { id: 'l2', label: 'Wärmepumpe', icon: 'heat', includeInHouse: false, available: true, on: true, running: true, powerW: 1800, mode: 'days' }),
-          Object.assign({}, b, { id: 'l3', label: 'Waschmaschine', icon: 'washer', includeInHouse: true, available: true, on: true, running: false, powerW: 0, mode: 'days' }),
-          Object.assign({}, b, { id: 'l4', label: 'Boiler', icon: 'bolt', includeInHouse: false, available: true, on: true, running: true, powerW: 2000, mode: 'days' }),
-        ] });
-      }
-    } catch (e) { /* egal */ }
     this._st = st;
     const n = (st.devices || []).length;
     const invSig = (st.devices || []).map((d) => (flowIsInv(d) ? 1 : 0)).join('');
