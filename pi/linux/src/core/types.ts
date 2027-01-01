@@ -242,11 +242,31 @@ export interface SafetyConfig {
   releaseAbove: number;
 }
 
+/** Verbraucher (nur Anzeige und Statistik), z. B. Auto-Lader an einem Shelly. */
+export interface LoadConfig {
+  /** stabile Kennung (für den Verlauf), z. B. "l1" */
+  id: string;
+  /** frei wählbarer Name */
+  label: string;
+  type: "shelly";
+  ip: string;
+  /** Schalter-/Messkanal des Shelly (Standard 0) */
+  channel: number;
+  /** Symbol in der Kachel: car | plug | heat | washer | bolt */
+  icon: string;
+  /** im Hausverbrauch mitgezählt (Standard: ja, der Netzzähler misst ihn ohnehin mit) */
+  includeInHouse: boolean;
+  /** ab dieser Leistung (W) gilt der Verbraucher als „läuft“ bzw. „lädt“ */
+  minW: number;
+}
+
 export interface AppConfig {
   port: number;
   dryRun: boolean;
   grid: GridConfig;
   devices: DeviceConfig[];
+  /** Verbraucher (Shelly), optional */
+  loads?: LoadConfig[];
   regulation: RegulationConfig;
   ui: UiConfig;
   broker: BrokerConfig;

@@ -19,6 +19,8 @@ export interface SampleInput {
   devChg?: number[] | null;
   /** Ladestand je Gerät (Index) in % (analog devDis/devChg) */
   devSoc?: (number | null)[] | null;
+  /** Leistung je Verbraucher (Kennung → W) */
+  loads?: Record<string, number> | null;
 }
 
 export interface StatsBucket {
@@ -123,9 +125,19 @@ export class Stats {
     if (!cols.some((c) => c.name === "dev_dis")) this.db.exec("ALTER TABLE samples ADD COLUMN dev_dis TEXT");
     if (!cols.some((c) => c.name === "dev_chg")) this.db.exec("ALTER TABLE samples ADD COLUMN dev_chg TEXT");
     if (!cols.some((c) => c.name === "dev_soc")) this.db.exec("ALTER TABLE samples ADD COLUMN dev_soc TEXT");
+    if (!cols.some((c) => c.name === "loads")) this.db.exec("ALTER TABLE samples ADD COLUMN loads TEXT");
     this.ins = this.db.prepare(
-      "INSERT OR REPLACE INTO samples(ts, grid, pv, dis, chg, home, soc, setpoint, cycle_ms, dev_dis, dev_chg, dev_soc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO samples(ts, grid, pv, dis, chg, home, soc, setpoint, cycle_ms, dev_dis, dev_chg, dev_soc, loads) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
+    // Verbraucher: Tagesenergie (aus dem Zählerstand des Geräts) und einzelne Vorgänge (z. B. Ladevorgänge)
+    this.db.exec(`CREATE TABLE IF NOT EXISTS load_daily (
+      date TEXT NOT NULL, id TEXT NOT NULL, start_wh REAL NOT NULL, end_wh REAL NOT NULL, peak_w REAL NOT NULL DEFAULT 0,
+      PRIMARY KEY (date, id)
+    )`);
+    this.db.exec(`CREATE TABLE IF NOT EXISTS load_sessions (
+      id TEXT NOT NULL, start_ts INTEGER NOT NULL, end_ts INTEGER, wh REAL NOT NULL DEFAULT 0, peak_w REAL NOT NULL DEFAULT 0, open INTEGER NOT NULL DEFAULT 1,
+      PRIMARY KEY (id, start_ts)
+    )`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS device_writes (
       ts INTEGER NOT NULL,
       device TEXT NOT NULL
@@ -166,6 +178,7 @@ export class Stats {
       Array.isArray(s.devDis) ? JSON.stringify(s.devDis) : null,
       Array.isArray(s.devChg) ? JSON.stringify(s.devChg) : null,
       Array.isArray(s.devSoc) ? JSON.stringify(s.devSoc) : null,
+      s.loads && Object.keys(s.loads).length ? JSON.stringify(s.loads) : null,
     );
   }
 
@@ -248,6 +261,74 @@ export class Stats {
       setpoint: r.setpoint === null || r.setpoint === undefined ? null : r2(Number(r.setpoint)),
       n: Number(r.n ?? 0),
     }));
+  }
+
+  // ---- Verbraucher (Shelly) -------------------------------------------------
+
+  /** Zählerstand des Tages fortschreiben (Energie heute = Ende − Start). */
+  loadTick(date: string, id: string, totalWh: number, powerW: number): void {
+    const row = this.db.prepare("SELECT start_wh, end_wh, peak_w FROM load_daily WHERE date = ? AND id = ?").get(date, id) as
+      | { start_wh: number; end_wh: number; peak_w: number }
+      | undefined;
+    if (!row) {
+      this.db.prepare("INSERT INTO load_daily(date, id, start_wh, end_wh, peak_w) VALUES (?, ?, ?, ?, ?)").run(date, id, totalWh, totalWh, Math.max(0, powerW));
+      return;
+    }
+    // Zähler zurückgesetzt (Neustart/Reset des Geräts): neu ansetzen
+    const start = totalWh < row.start_wh ? totalWh : row.start_wh;
+    this.db
+      .prepare("UPDATE load_daily SET start_wh = ?, end_wh = ?, peak_w = ? WHERE date = ? AND id = ?")
+      .run(start, Math.max(totalWh, start), Math.max(row.peak_w, powerW), date, id);
+  }
+
+  loadDaily(fromDate: string, toDate: string, id?: string): Array<{ date: string; id: string; kwh: number; peak_w: number }> {
+    const rows = this.db
+      .prepare(
+        `SELECT date, id, end_wh - start_wh AS wh, peak_w FROM load_daily WHERE date >= ? AND date <= ? ${id ? "AND id = ?" : ""} ORDER BY date, id`,
+      )
+      .all(...(id ? [fromDate, toDate, id] : [fromDate, toDate])) as Array<{ date: string; id: string; wh: number; peak_w: number }>;
+    return rows.map((r) => ({ date: String(r.date), id: String(r.id), kwh: r2(Math.max(0, Number(r.wh)) / 1000), peak_w: Math.round(Number(r.peak_w)) }));
+  }
+
+  /** Vorgang starten (z. B. Ladevorgang). */
+  sessionStart(id: string, startTs: number): void {
+    this.db.prepare("INSERT OR IGNORE INTO load_sessions(id, start_ts, end_ts, wh, peak_w) VALUES (?, ?, NULL, 0, 0)").run(id, Math.round(startTs));
+  }
+
+  /** Vorgang fortschreiben (wh = Energie seit Beginn, ts = letzte Meldung); done = beendet. */
+  sessionUpdate(id: string, startTs: number, wh: number, peakW: number, ts: number, done: boolean): void {
+    this.db
+      .prepare("UPDATE load_sessions SET wh = ?, peak_w = ?, end_ts = ?, open = ? WHERE id = ? AND start_ts = ?")
+      .run(Math.max(0, wh), Math.max(0, peakW), Math.round(ts), done ? 0 : 1, id, Math.round(startTs));
+  }
+
+  /** Beim Start offene Vorgänge abschließen (Dienst war aus). */
+  sessionsCloseOpen(): void {
+    this.db.prepare("UPDATE load_sessions SET open = 0 WHERE open = 1").run();
+  }
+
+  sessions(id: string, limit = 10): Array<{ start: number; end: number | null; kwh: number; peak_w: number }> {
+    const rows = this.db
+      .prepare("SELECT start_ts, end_ts, wh, peak_w, open FROM load_sessions WHERE id = ? ORDER BY start_ts DESC LIMIT ?")
+      .all(id, Math.max(1, Math.round(limit))) as Array<{ start_ts: number; end_ts: number | null; wh: number; peak_w: number; open: number }>;
+    return rows.map((r) => ({
+      start: Number(r.start_ts),
+      end: r.open ? null : r.end_ts === null ? null : Number(r.end_ts),
+      kwh: r2(Math.max(0, Number(r.wh)) / 1000),
+      peak_w: Math.round(Number(r.peak_w)),
+    }));
+  }
+
+  /** Leistung EINES Verbrauchers (Kennung) in Buckets (W). */
+  queryLoad(fromSec: number, toSec: number, bucketSec: number, id: string): Array<{ ts: number; w: number }> {
+    const bucket = Math.max(1, Math.round(bucketSec));
+    const rows = this.db
+      .prepare(
+        `SELECT CAST(ts / $b AS INTEGER) * $b AS b, AVG(CAST(json_extract(loads, $p) AS REAL)) AS w
+         FROM samples WHERE ts >= $f AND ts < $t AND loads IS NOT NULL GROUP BY b ORDER BY b`,
+      )
+      .all({ b: bucket, p: `$."${id.replace(/[^a-zA-Z0-9_-]/g, "")}"`, f: Math.round(fromSec), t: Math.round(toSec) }) as Array<Record<string, number | null>>;
+    return rows.map((r) => ({ ts: Number(r.b), w: r2(Number(r.w ?? 0)) }));
   }
 
   /** Leistung EINES Geräts (Index) in Buckets: Entladen/Laden in W. */

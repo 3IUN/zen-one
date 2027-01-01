@@ -1,0 +1,81 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { LoadMonitor } from "../src/loads.ts";
+import { normalizeLoads } from "../src/config.ts";
+import { parseLoad } from "../src/io/shelly_load.ts";
+import { Stats } from "../src/store/stats.ts";
+import type { LoadConfig } from "../src/core/types.ts";
+
+const lc = (o: Partial<LoadConfig> = {}): LoadConfig => ({ id: "auto", label: "Auto", type: "shelly", ip: "1.2.3.4", channel: 0, icon: "car", includeInHouse: true, minW: 50, ...o });
+
+test("normalizeLoads: freier Name, Kennung, Standardwerte, ohne IP verworfen", () => {
+  const r = normalizeLoads([{ label: "Mein Auto", ip: "10.0.0.5" }, { label: "ohne IP" }, { id: "x", label: "WM", ip: "10.0.0.6", icon: "washer", includeInHouse: false, channel: 2, minW: 20 }, { label: "Doppelt", ip: "10.0.0.7", id: "x" }]);
+  assert.equal(r.length, 3);
+  assert.equal(r[0].label, "Mein Auto"); assert.equal(r[0].includeInHouse, true); assert.equal(r[0].icon, "plug"); assert.equal(r[0].minW, 50);
+  assert.equal(r[1].includeInHouse, false); assert.equal(r[1].channel, 2); assert.equal(r[1].icon, "washer");
+  assert.equal(new Set(r.map((x) => x.id)).size, 3, "Kennungen eindeutig");
+  assert.deepEqual(normalizeLoads(undefined), []);
+});
+
+test("parseLoad: Switch-Status des Shelly", () => {
+  const r = parseLoad({ output: true, apower: 7210.4, voltage: 231.2, current: 31.2, aenergy: { total: 310339.8 }, temperature: { tC: 18 } });
+  assert.equal(r.on, true); assert.equal(r.powerW, 7210.4); assert.equal(r.totalWh, 310339.8); assert.equal(r.tempC, 18);
+  assert.equal(parseLoad({ apower: 0 }).on, false);
+});
+
+test("LoadMonitor: Tagesenergie aus dem Zaehler, Vorgang beginnt und endet, Haus-Ausschluss", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "zo-loads-"));
+  const stats = new Stats(join(dir, "h.db"));
+  let w = 0, total = 1000000, on = false;
+  const mon = new LoadMonitor(() => [lc({ includeInHouse: false })], stats, () => {}, async () => ({ on, powerW: w, voltage: 230, currentA: w / 230, totalWh: total, tempC: 20 }), 0);
+  const t0 = Date.now();
+  await mon.pollOnce(t0);
+  assert.equal(mon.state()[0].running, false);
+  assert.equal(mon.excludedW(), 0);
+  // laedt 7 kW
+  on = true; w = 7000; total += 500;
+  await mon.pollOnce(t0 + 10_000);
+  let s = mon.state()[0];
+  assert.equal(s.running, true); assert.ok(s.session);
+  assert.equal(mon.excludedW(), 7000, "nicht mitgezaehlt -> wird vom Haus abgezogen");
+  total += 3000;
+  await mon.pollOnce(t0 + 40_000);
+  s = mon.state()[0];
+  assert.ok(Math.abs((s.session?.kwh ?? 0) - 3.0) < 0.01, "Vorgang seit Beginn (3,0 kWh nach Start bei +0,5)");
+  assert.ok(s.todayKwh >= 3.4 && s.todayKwh <= 3.6, "heute = Zaehler jetzt - Zaehler am Tagesanfang: " + s.todayKwh);
+  assert.equal(s.peakTodayW, 7000);
+  // Ladevorgang endet: erst nach 120 s unter der Schwelle
+  w = 0; on = true;
+  await mon.pollOnce(t0 + 50_000);
+  assert.ok(mon.state()[0].session, "noch nicht beendet");
+  await mon.pollOnce(t0 + 200_000);
+  s = mon.state()[0];
+  assert.equal(s.session, null);
+  assert.ok(s.lastSession && s.lastSession.kwh > 2.9);
+  assert.equal(stats.sessions("auto", 5).length, 1);
+  assert.ok(stats.sessions("auto", 5)[0].end);
+  const d = stats.loadDaily("2000-01-01", "2100-01-01", "auto");
+  assert.equal(d.length, 1); assert.ok(d[0].kwh > 3.4);
+});
+
+test("LoadMonitor: nicht erreichbar -> available false nach Ausfallzeit, Fehlertext", async () => {
+  const mon = new LoadMonitor(() => [lc()], undefined, () => {}, async () => { throw new Error("Zeitüberschreitung"); }, 0);
+  await mon.pollOnce(Date.now());
+  const s = mon.state()[0];
+  assert.equal(s.available, false); assert.match(String(s.error), /Zeit/);
+  assert.equal(mon.excludedW(), 0);
+});
+
+test("Stats.queryLoad: Verlauf je Verbraucher aus den Samples", () => {
+  const dir = mkdtempSync(join(tmpdir(), "zo-loads2-"));
+  const stats = new Stats(join(dir, "h.db"));
+  const now = Math.floor(Date.now() / 1000);
+  for (let i = 0; i < 6; i++) stats.add({ ts: now - 600 + i * 60, grid: 0, pv: 0, dis: 0, chg: 0, home: 100, soc: 50, loads: { auto: i < 3 ? 0 : 7000, wm: 100 } });
+  const q = stats.queryLoad(now - 700, now + 10, 300, "auto");
+  assert.ok(q.length >= 2);
+  assert.ok(q.some((b) => b.w > 3000));
+  assert.equal(stats.queryLoad(now - 700, now + 10, 300, "wm").every((b) => b.w === 100), true);
+});

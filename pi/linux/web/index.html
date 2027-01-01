@@ -265,6 +265,13 @@
     </div>
   </div>
 
+  <div class="panel" id="loadPanel" style="display:none">
+    <h2>Verbraucher pro Tag</h2>
+    <svg class="chart" id="loadChart" viewBox="0 0 900 180" preserveAspectRatio="none" style="height:180px"></svg>
+    <div class="legend" id="loadLegend"></div>
+    <div id="loadTotals" class="muted" style="margin-top:6px"></div>
+  </div>
+
   <div class="panel">
     <h2>Typischer Tagesverlauf (Mittel je Uhrzeit)</h2>
     <svg class="chart" id="hourChart" viewBox="0 0 900 200" preserveAspectRatio="none" style="height:200px"></svg>
@@ -897,6 +904,7 @@ function renderReport(j) {
     <div class="kpi"><span>Regelgüte</span><b>${pctR(avgRegel)}</b><small>im ±20 W</small></div>`;
   drawRegel(j.days || []);
   drawDays(j.days || []);
+  drawLoads(j.loads || null, j.days || []);
   drawHours(j.hourly || []);
   drawBefehl(j);
   drawStoer(j);
@@ -1021,6 +1029,46 @@ function drawZyklus(j) {
   drawDayLines('zyklusChart', days, ser, { intFmt: true, minMax: j.intervalMs || 0, unit: ' ms' });
   const em = document.getElementById('zyklusEmpty');
   if (em) em.style.display = any ? 'none' : 'block';
+}
+
+const LOAD_COLORS = ['#a78bfa', '#f472b6', '#fbbf24', '#2dd4bf', '#fb923c', '#93c5fd'];
+function drawLoads(L, days) {
+  const panel = document.getElementById('loadPanel');
+  if (!L || !L.list || !L.list.length) { panel.style.display = 'none'; return; }
+  panel.style.display = '';
+  const svg = document.getElementById('loadChart');
+  const W = 900, H = 180, padL = 44, padR = 6, padT = 8, padB = 22;
+  const dates = (days || []).map(d => d.date);
+  const byKey = new Map((L.days || []).map(x => [x.date + '|' + x.id, x]));
+  const n = dates.length;
+  if (!n) { svg.innerHTML = ''; return; }
+  const max = Math.max(1, ...L.days.map(x => x.kwh));
+  const slot = (W - padL - padR) / n;
+  const k = L.list.length;
+  const bw = Math.max(2, Math.min(14, slot / (k + 1) - 1));
+  const y = v => H - padB - (v / max) * (H - padT - padB);
+  let out = '';
+  for (let g = 0; g <= 4; g++) {
+    const val = max * g / 4, yy = y(val);
+    out += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" stroke="rgba(255,255,255,.06)" stroke-width="1"/>`;
+    out += `<text x="${padL - 5}" y="${yy + 3}" fill="#8b98a8" font-size="10" text-anchor="end">${val.toFixed(1)}</text>`;
+  }
+  dates.forEach((date, i) => {
+    const x0 = padL + i * slot;
+    const tip = [date.slice(8, 10) + '.' + date.slice(5, 7) + '.' + date.slice(0, 4)];
+    L.list.forEach((l, li) => {
+      const e = byKey.get(date + '|' + l.id);
+      const v = e ? e.kwh : 0;
+      tip.push(l.label + ': ' + fmtR(v, 2) + ' kWh' + (e && e.peak_w ? ' (Spitze ' + e.peak_w + ' W)' : ''));
+      if (v <= 0) return;
+      out += `<rect x="${(x0 + 1 + li * (bw + 1)).toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, H - padB - y(v)).toFixed(1)}" fill="${LOAD_COLORS[li % LOAD_COLORS.length]}" rx="1"/>`;
+    });
+    if (i % Math.max(1, Math.ceil(n / 10)) === 0) out += `<text x="${(x0 + slot / 2).toFixed(1)}" y="${H - 6}" fill="#8b98a8" font-size="9" text-anchor="middle">${esc(date.slice(8, 10) + '.' + date.slice(5, 7))}</text>`;
+    out += `<rect class="hit" x="${x0.toFixed(1)}" y="${padT}" width="${slot.toFixed(1)}" height="${H - padT - padB}" data-tip="${esc(tip.join('\n'))}"/>`;
+  });
+  svg.innerHTML = out;
+  document.getElementById('loadLegend').innerHTML = L.list.map((l, li) => `<span><i style="background:${LOAD_COLORS[li % LOAD_COLORS.length]}"></i>${esc(l.label)}</span>`).join('');
+  document.getElementById('loadTotals').textContent = 'Summe im Zeitraum: ' + L.list.map(l => l.label + ' ' + fmtR((L.days || []).filter(x => x.id === l.id).reduce((a, x) => a + x.kwh, 0), 1) + ' kWh').join(' · ');
 }
 
 function drawDays(days) {

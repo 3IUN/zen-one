@@ -99,7 +99,7 @@ function cloudTexture() {
 }
 
 const FLOW_CSS = `
-:host{display:block;font-size:17.5px;--ov:255,255,255;--bg0:#070b14;--bg1:#121b30;--bg2:#172440;--panel:#0c1322;--txt:#e8eefc;--mut:139,151,179;--stroke:rgba(255,255,255,.08);--glass:rgba(255,255,255,.035);--pv:255,197,61;--imp:255,92,122;--exp:52,211,153;--bat:96,165,250;--np:167,139,250;--chg:56,189,248;--dis:96,165,250;--home:34,211,238;color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+:host{display:block;font-size:17.5px;--ov:255,255,255;--bg0:#070b14;--bg1:#121b30;--bg2:#172440;--panel:#0c1322;--txt:#e8eefc;--mut:139,151,179;--stroke:rgba(255,255,255,.08);--glass:rgba(255,255,255,.035);--pv:255,197,61;--imp:255,92,122;--exp:52,211,153;--bat:96,165,250;--load:167,139,250;--np:167,139,250;--chg:56,189,248;--dis:96,165,250;--home:34,211,238;color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box}
 .wrap{padding:22px;position:relative;border-radius:24px;background:radial-gradient(120% 80% at 50% 0%,var(--bg1) 0%,var(--bg0) 65%);border:1px solid rgba(var(--ov),.06);overflow:hidden}
 .wrap:before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(40% 30% at 18% 18%,rgba(var(--pv),.11),transparent 70%),radial-gradient(40% 35% at 85% 40%,rgba(var(--bat),.09),transparent 70%),radial-gradient(35% 30% at 50% 45%,rgba(var(--home),.10),transparent 70%)}
@@ -131,6 +131,12 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .node:not(.on){border-color:rgba(var(--ov),.05)}
 .node:not(.on) .val,.node:not(.on) .n-top{opacity:.7}
 .pv{grid-area:pv}.grid{grid-area:grid}.bat{grid-area:bat}
+.loads{position:relative;z-index:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:18px 34px;margin-top:26px}
+.node.load .tag{color:rgb(var(--load))}
+.node.load.run .num{color:rgb(var(--load))}
+.node.load.run{border-color:rgba(var(--load),.55);box-shadow:0 0 18px rgba(var(--load),.18)}
+.node.load.off{opacity:.62}
+:host(.cmp) .loads{gap:12px 14px;margin-top:14px}
 .bats{grid-area:bat;display:flex;flex-direction:column;justify-content:center;gap:18px;min-width:0}
 .bats .bat{grid-area:auto}
 .n-top{display:flex;align-items:center;color:rgb(var(--mut));font-size:.7em;text-transform:uppercase;letter-spacing:.1em;font-weight:650}
@@ -338,6 +344,16 @@ const ICON_CONN = {
 const CONN_TXT = { cloud: 'Zendure-Cloud (MQTT)', mqtt: 'MQTT – lokaler Broker', http: 'HTTP lokal (zenSDK)' };
 const ICON_BAT = '<svg viewBox="0 0 24 24"><rect x="3" y="8" width="16" height="9" rx="2"/><path d="M21 11v3"/><path d="M6.5 11v3M9.5 11v3"/></svg>';
 const ICON_HOME = '<svg viewBox="0 0 24 24"><path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 10.5V20h13v-9.5"/><path d="M12.8 12.2l-2.6 3.6h2.2l-.6 2.7 2.9-3.9h-2.2z"/></svg>';
+const LOAD_ICONS = {
+  car: '<svg viewBox="0 0 24 24"><path d="M4 15l1.7-4.6A2 2 0 0 1 7.6 9h8.8a2 2 0 0 1 1.9 1.4L20 15"/><rect x="3" y="15" width="18" height="4" rx="1.6"/><circle cx="7.5" cy="19" r="1.5"/><circle cx="16.5" cy="19" r="1.5"/><path d="M11 3l-1.6 3h3.2L11 9"/></svg>',
+  plug: '<svg viewBox="0 0 24 24"><path d="M9 3v4M15 3v4"/><path d="M6.5 7h11v4a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.5V21"/></svg>',
+  heat: '<svg viewBox="0 0 24 24"><path d="M12 3c1 3 4 4.5 4 8.5a4 4 0 0 1-8 0c0-1.7.8-2.6 1.6-3.6.6 1 1.2 1.3 1.7 1.6C11.4 7.3 11.2 5 12 3z"/><path d="M6 20h12"/></svg>',
+  washer: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="13" r="4.5"/><circle cx="8" cy="6.5" r=".7"/><path d="M10.5 13c.8-1 2.2-1 3 0"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24"><path d="M13 2.5L5.5 13H11l-1 8.5L18.5 10H13z"/></svg>',
+};
+function flowExclW(st) {
+  return ((st && st.loads) || []).reduce((a, l) => a + (l.available && l.includeInHouse === false ? Number(l.powerW) || 0 : 0), 0);
+}
 
 function fmtW(v) {
   const n = Math.round(Math.abs(Number(v) || 0));
@@ -386,7 +402,8 @@ class ZoFlow extends HTMLElement {
     this._st = st;
     const n = (st.devices || []).length;
     const invSig = (st.devices || []).map((d) => (flowIsInv(d) ? 1 : 0)).join('');
-    if (!this._built || this._devs !== n || this._invSig !== invSig) this._build();
+    const loadSig = (st.loads || []).map((l) => l.id + ':' + l.icon).join('|');
+    if (!this._built || this._devs !== n || this._invSig !== invSig || this._loadSig !== loadSig) this._build();
     this._update();
     this._syncDetail();
   }
@@ -410,6 +427,14 @@ class ZoFlow extends HTMLElement {
     const devices = st.devices || [];
     this._devs = devices.length;
     this._invSig = devices.map((d) => (flowIsInv(d) ? 1 : 0)).join('');
+    this._loadSig = (st.loads || []).map((l) => l.id + ':' + l.icon).join('|');
+    const loadsHtml = (st.loads || []).length ? '<div class="loads">' + (st.loads || []).map((l, i) => `
+      <div class="node load" data-k="load${i}" data-i="${i}" style="--c:var(--load)">
+        <div class="n-top"><span class="ico">${LOAD_ICONS[l.icon] || LOAD_ICONS.plug}</span><span class="lbl">${escHtml(l.label)}</span></div>
+        <div class="val"><span class="num">—</span><span class="unit">W</span></div>
+        <div class="tag"></div>
+        <div class="sub"></div>
+      </div>`).join('') + '</div>' : '';
 
     const bats = devices.map((d, i) => {
       const inv = flowIsInv(d);
@@ -499,6 +524,7 @@ class ZoFlow extends HTMLElement {
               </div>
             </div>
           </div>
+          ${loadsHtml}
         </div>
         <footer>
           <div class="stat" data-s="pv" style="--c:var(--pv)"><span><i></i>Solar heute</span><b>—</b></div>
@@ -615,8 +641,23 @@ class ZoFlow extends HTMLElement {
     const imp = Math.max(0, grid);
     const exp = Math.max(0, -grid);
     const invSolarSum = (st.devices || []).reduce((a, d) => a + (flowIsInv(d) ? flowInvSolar(d) : 0), 0);
-    const home = Math.max(0, (pv - invSolarSum) + imp + dis - exp - chg);
+    const home = Math.max(0, (pv - invSolarSum) + imp + dis - exp - chg - flowExclW(st));
     const t = st.today || null;
+
+    this._$$('.node.load').forEach((el) => {
+      const l = (st.loads || [])[Number(el.dataset.i)];
+      if (!l) return;
+      const num = el.querySelector('.val .num'), tag = el.querySelector('.tag'), sub = el.querySelector('.sub');
+      if (num) num.textContent = l.available ? fmtW(l.powerW).num : '—';
+      const unit = el.querySelector('.val .unit'); if (unit && l.available) unit.textContent = fmtW(l.powerW).unit;
+      if (tag) tag.textContent = !l.available ? 'NICHT ERREICHBAR' : l.running ? 'LÄDT / LÄUFT' : l.on ? 'AN' : 'AUS';
+      if (sub) {
+        const last = l.lastSession && l.lastSession.end ? ' · zuletzt ' + fmtKwh(l.lastSession.kwh) + ' kWh' : '';
+        sub.textContent = l.available ? 'heute ' + fmtKwh(l.todayKwh) + ' kWh' + (l.running && l.session ? ' · Vorgang ' + fmtKwh(l.session.kwh) + ' kWh' : last) : '';
+      }
+      el.classList.toggle('run', !!l.running);
+      el.classList.toggle('off', !l.available || (!l.on && !l.running));
+    });
 
     const clk = this._$('.clock');
     if (clk) clk.textContent = fmtClock();
@@ -1641,7 +1682,7 @@ class ZoFlow extends HTMLElement {
     const imp = Math.max(0, grid);
     const exp = Math.max(0, -grid);
     const invSolarSum = devices.reduce((a, d) => a + (flowIsInv(d) ? flowInvSolar(d) : 0), 0);
-    const home = Math.max(0, (pv - invSolarSum) + imp + dis - exp - chg);
+    const home = Math.max(0, (pv - invSolarSum) + imp + dis - exp - chg - flowExclW(st));
     const t = st.today || null;
     const fc = st.forecast || null;
     const W = (v) => (v === null || v === undefined ? '—' : Math.round(v) + ' W');
@@ -1655,6 +1696,7 @@ class ZoFlow extends HTMLElement {
     if (k === 'pv') cVar = '--pv';
     else if (k === 'grid') cVar = grid >= 0 ? '--imp' : '--exp';
     else if (k === 'hub') cVar = '--home';
+    else if (k.startsWith('load')) cVar = '--load';
     else if (k.startsWith('bat')) {
       const bd = devices[Number(k.slice(3))] || {};
       const bc = Number(bd.outputPackPower) || 0;
@@ -1719,6 +1761,23 @@ class ZoFlow extends HTMLElement {
       html += this._row('Solar', W(pv));
       html += this._row('Batterie', W(dis));
       html += this._row('Netz', W(imp));
+    } else if (k.startsWith('load')) {
+      const l = (st.loads || [])[Number(k.slice(4))];
+      if (!l) { dlg.close(); return; }
+      title.textContent = l.label;
+      const st2 = !l.available ? 'nicht erreichbar' : l.running ? 'lädt / läuft' : l.on ? 'an, ohne Last' : 'aus';
+      html += this._row('Zustand', st2);
+      html += this._row('Leistung jetzt', l.available ? W(l.powerW) : '—');
+      if (l.voltage !== null && l.voltage !== undefined && l.available) html += this._row('Spannung', Math.round(l.voltage) + ' V');
+      if (l.currentA !== null && l.currentA !== undefined && l.available) html += this._row('Strom', String(Math.round(l.currentA * 10) / 10).replace('.', ',') + ' A');
+      html += this._row('Energie heute', fmtKwh(l.todayKwh) + ' kWh');
+      html += this._row('Spitze heute', W(l.peakTodayW));
+      if (l.totalKwh !== null && l.totalKwh !== undefined) html += this._row('Zählerstand gesamt', fmtKwh(l.totalKwh) + ' kWh');
+      if (l.tempC !== null && l.tempC !== undefined && l.available) html += this._row('Temperatur Gerät', Math.round(l.tempC) + ' °C');
+      html += this._row('Im Hausverbrauch', l.includeInHouse === false ? 'nicht mitgezählt' : 'mitgezählt');
+      if (l.session) html += this._row('Laufender Vorgang', fmtKwh(l.session.kwh) + ' kWh seit ' + new Date(l.session.start * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
+      if (!l.available && l.error) html += '<div class="ctl-hint ctl-note">⚠ ' + escHtml(l.error) + '</div>';
+      html += '<div class="det-sub">Letzte Vorgänge</div><div class="load-sess"><div class="ctl-hint">lädt …</div></div>';
     } else if (k.startsWith('bat')) {
       const i = Number(k.slice(3));
       const d = devices[i];
@@ -1827,8 +1886,8 @@ class ZoFlow extends HTMLElement {
       return;
     }
 
-    if (k === 'pv' || k === 'grid' || k === 'hub' || k.startsWith('bat')) {
-      const lbl = k === 'grid' ? 'Netzleistung heute (Bezug + / Einspeisung −)' : k === 'pv' ? 'Solarleistung heute' : k === 'hub' ? 'Hausverbrauch heute' : 'Batterieleistung heute';
+    if (k === 'pv' || k === 'grid' || k === 'hub' || k.startsWith('bat') || k.startsWith('load')) {
+      const lbl = k.startsWith('load') ? 'Leistung heute' : k === 'grid' ? 'Netzleistung heute (Bezug + / Einspeisung −)' : k === 'pv' ? 'Solarleistung heute' : k === 'hub' ? 'Hausverbrauch heute' : 'Batterieleistung heute';
       html += `<div class="det-sub">${lbl}</div><svg class="dchart" viewBox="0 0 470 130" preserveAspectRatio="none"></svg>`;
     }
 
@@ -1842,6 +1901,7 @@ class ZoFlow extends HTMLElement {
 
   // Steuerungsrelevante Werte des geöffneten Geräts: ändern sie sich (auch von außen), wird das Popup sofort aufgefrischt
   _detailSig(k) {
+    if (k && k.startsWith('load')) { const l = (this._st?.loads || [])[Number(k.slice(4))]; return l ? JSON.stringify([l.available, l.on, l.running, Math.round(l.powerW / 10), l.todayKwh, l.session && l.session.kwh]) : ''; }
     if (!k || !k.startsWith('bat')) return '';
     const d = (this._st?.devices || [])[Number(k.slice(3))];
     if (!d) return '';
@@ -1886,6 +1946,16 @@ class ZoFlow extends HTMLElement {
     this._openDetail(k);
   }
 
+  _fillSessions(list) {
+    const el = this._$('.load-sess');
+    if (!el) return;
+    if (!list.length) { el.innerHTML = '<div class="ctl-hint">Noch keine Vorgänge aufgezeichnet.</div>'; return; }
+    const fd = (ts) => new Date(ts * 1000).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const dur = (a, b) => { const m = Math.max(0, Math.round(((b || a) - a) / 60)); return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min'; };
+    el.innerHTML = '<table class="packs"><tr><th>Start</th><th>Dauer</th><th>Energie</th><th>Spitze</th></tr>' + list.map((x) =>
+      `<tr><td>${fd(x.start)}</td><td>${x.end ? dur(x.start, x.end) : 'läuft'}</td><td>${fmtKwh(x.kwh)} kWh</td><td>${Math.round(x.peak_w)} W</td></tr>`).join('') + '</table>';
+  }
+
   async _loadDetailChart(kind) {
     const svg = this._$('svg.dchart');
     if (!svg) return;
@@ -1897,7 +1967,16 @@ class ZoFlow extends HTMLElement {
     let bs;
     const mb = /^bat(\d+)$/.exec(kind || '');
     const devIdx = mb ? Number(mb[1]) : null;
+    const ml = /^load(\d+)$/.exec(kind || '');
     try {
+      if (ml) {
+        const L = (this._st?.loads || [])[Number(ml[1])];
+        if (!L) return;
+        const r = await fetch(`/api/loads/history?id=${encodeURIComponent(L.id)}&from=${from}&to=${now}&bucket=300`);
+        const j = await r.json();
+        bs = j.buckets || [];
+        this._fillSessions(j.sessions || []);
+      } else {
       let url = `/api/stats?from=${from}&to=${now}&bucket=300`;
       if (devIdx !== null) url += `&dev=${devIdx}`;
       const r = await fetch(url);
@@ -1909,6 +1988,7 @@ class ZoFlow extends HTMLElement {
         const j2 = await r2.json();
         bs = j2.buckets || [];
       }
+      }
     } catch (e) {
       return;
     }
@@ -1917,7 +1997,8 @@ class ZoFlow extends HTMLElement {
       return;
     }
     let series = [];
-    if (kind === 'grid') series = [{ vals: bs.map((b) => b.grid), color: '#ff5c7a', zero: true }];
+    if (ml) series = [{ vals: bs.map((b) => Number(b.w) || 0), color: '#a78bfa', area: true }];
+    else if (kind === 'grid') series = [{ vals: bs.map((b) => b.grid), color: '#ff5c7a', zero: true }];
     else if (kind === 'pv') series = [{ vals: bs.map((b) => b.pv), color: '#f6c453', area: true }];
     else if (kind === 'hub') series = [{ vals: bs.map((b) => b.home), color: '#22d3ee', area: true }];
     else if (devIdx !== null) {

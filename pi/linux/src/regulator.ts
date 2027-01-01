@@ -25,6 +25,7 @@ import {
 import { fetchForecast, type ForecastData } from "./io/forecast.ts";
 import { fetchWeather, type WeatherData } from "./io/weather.ts";
 import { readGrid as ioReadGrid } from "./io/grid.ts";
+import { LoadMonitor, type LoadState } from "./loads.ts";
 import { readDeviceReport, writeDeviceProperties, type DeviceReport } from "./io/device_http.ts";
 import { Notifier } from "./notify.ts";
 import type { DaySummary, HourProfile, Stats } from "./store/stats.ts";
@@ -123,6 +124,7 @@ export interface Snapshot {
     allMaxedLogged: boolean;
     idleSkipRemaining: number;
   };
+  loads: LoadState[];
   devices: Array<{
     id: string;
     label: string;
@@ -222,6 +224,7 @@ export class Regulator {
 
   private io: RegulatorIo;
   private stats?: Stats;
+  private loadMon: LoadMonitor;
   private stateStore?: StateStore;
   private saveConfig?: (cfg: AppConfig) => void;
   private notifier: Notifier;
@@ -289,6 +292,7 @@ export class Regulator {
     this.io = io;
     this.st = emptyRegulatorState(this.cfg.devices.length);
     this.stats = extras.stats;
+    this.loadMon = new LoadMonitor(() => this.cfg.loads ?? [], this.stats, (m) => this.log(m));
     this.stateStore = extras.state;
     this.cloudStatusFn = extras.cloudStatus;
     this.cloudDefaultsFn = extras.cloudDefaults;
@@ -962,6 +966,7 @@ export class Regulator {
       }
     }
 
+    this.loadMon.poll();
     this.sampleStats(st.idleSkipActiveThisCycle ? null : Date.now() - cycleStarted);
     if (this.stats && now.getTime() - this.lastMaintainAt > 3600 * 1000) {
       this.lastMaintainAt = now.getTime();
@@ -1533,7 +1538,7 @@ export class Regulator {
     const grid = st.gridOnline ? st.gridPower : 0;
     const imp = Math.max(0, grid);
     const exp = Math.max(0, -grid);
-    const home = Math.max(0, pv + imp + dis - exp - chg);
+    const home = Math.max(0, pv + imp + dis - exp - chg - this.loadMon.excludedW());
     const socVals = avail.map((d) => d.soc).filter((v): v is number => v !== null);
     const soc = socVals.length ? socVals.reduce((a, v) => a + v, 0) / socVals.length : null;
     const devDis = st.devices.map((d) => (d.available ? Math.round(deviceDischarge(d)) : 0));
@@ -1552,6 +1557,7 @@ export class Regulator {
       devDis,
       devChg,
       devSoc,
+      loads: this.loadMon.powers(),
     });
   }
 
@@ -2034,6 +2040,30 @@ export class Regulator {
     return this.stats.queryDevice(fromSec, toSec, bucketSec, idx);
   }
 
+  /** Verlauf, Tagesenergie und Vorgänge eines Verbrauchers (Shelly). */
+  loadHistory(id: string, fromSec: number, toSec: number, bucketSec: number): {
+    buckets: Array<{ ts: number; w: number }>;
+    daily: Array<{ date: string; id: string; kwh: number; peak_w: number }>;
+    sessions: Array<{ start: number; end: number | null; kwh: number; peak_w: number }>;
+  } | null {
+    if (!this.stats) return null;
+    const d = (t: number) => { const x = new Date(t * 1000); const p2 = (n: number) => (n < 10 ? "0" + n : String(n)); return `${x.getFullYear()}-${p2(x.getMonth() + 1)}-${p2(x.getDate())}`; };
+    return {
+      buckets: this.stats.queryLoad(fromSec, toSec, bucketSec, id),
+      daily: this.stats.loadDaily(d(fromSec), d(toSec), id),
+      sessions: this.stats.sessions(id, 10),
+    };
+  }
+
+  /** Tagesenergie aller Verbraucher im Zeitraum (für den Bericht). */
+  loadReport(fromSec: number, toSec: number): { list: Array<{ id: string; label: string; icon: string }>; days: Array<{ date: string; id: string; kwh: number; peak_w: number }> } {
+    const list = (this.cfg.loads ?? []).map((l) => ({ id: l.id, label: l.label, icon: l.icon }));
+    if (!this.stats || !list.length) return { list, days: [] };
+    const d = (t: number) => { const x = new Date(t * 1000); const p2 = (n: number) => (n < 10 ? "0" + n : String(n)); return `${x.getFullYear()}-${p2(x.getMonth() + 1)}-${p2(x.getDate())}`; };
+    const ids = new Set(list.map((l) => l.id));
+    return { list, days: this.stats.loadDaily(d(fromSec), d(toSec)).filter((x) => ids.has(x.id)) };
+  }
+
   statsDevSocRange(fromSec: number, toSec: number, bucketSec: number, idx: number): Array<{ ts: number; soc: number | null }> | null {
     if (!this.stats) return null;
     return this.stats.queryDevSoc(fromSec, toSec, bucketSec, idx);
@@ -2231,6 +2261,10 @@ export class Regulator {
         idleSkipRemaining: st.idleSkipRemaining,
       },
       devices,
+      loads: this.loadMon.state(),
     };
   }
+
+  /** Verbraucher (Shelly): Abfrage für Tests und Verlauf. */
+  getLoadMonitor(): LoadMonitor { return this.loadMon; }
 }

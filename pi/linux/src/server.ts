@@ -15,6 +15,7 @@ import { scanLanDevices } from "./io/lan_scan.ts";
 import type { Regulator } from "./regulator.ts";
 import { checkUpdate, runUpdate } from "./update.ts";
 import { readDeviceInfo } from "./io/device_rpc.ts";
+import { readShellyLoad, shellyName } from "./io/shelly_load.ts";
 import { buildDiagnostics, buildLogOnly, collectDeviceInfo, branchWarning, buildSource, editionLabel, GITHUB_REPO } from "./diagnostics.ts";
 import { reportCsv, reportPdf } from "./report_export.ts";
 import { APP_NAME, VERSION } from "./version.ts";
@@ -295,7 +296,43 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
         devices: r?.devices ?? [],
         intervalMs: r?.intervalMs ?? null,
         archive: r?.archive ?? null,
+        loads: (() => {
+          const days = r?.days ?? [];
+          if (!days.length) return { list: [], days: [] };
+          const f = new Date(days[0].date + "T00:00:00").getTime() / 1000;
+          const t = new Date(days[days.length - 1].date + "T23:59:59").getTime() / 1000;
+          return regulator.loadReport(f, t);
+        })(),
       });
+    }
+
+    if (pathname === "/api/loads/history") {
+      if (!regulator) return sendJson(res, 404, { ok: false, error: "not found" });
+      const id = String(url.searchParams.get("id") ?? "");
+      const now = Math.floor(Date.now() / 1000);
+      let from = Number(url.searchParams.get("from") ?? "") || now - 86400;
+      let to = Number(url.searchParams.get("to") ?? "") || now;
+      let bucket = Number(url.searchParams.get("bucket") ?? "") || 300;
+      if (to < from) [from, to] = [to, from];
+      if (to - from > 366 * 86400) to = from + 366 * 86400;
+      if (!Number.isFinite(bucket) || bucket < 15) bucket = 15;
+      const h = regulator.loadHistory(id, from, to, bucket);
+      return sendJson(res, 200, { ok: true, id, from, to, bucket, ...(h ?? { buckets: [], daily: [], sessions: [] }) });
+    }
+
+    if (pathname === "/api/test/load") {
+      if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });
+      const body = await readJsonBody(req);
+      const ip = String(body?.ip ?? "").trim();
+      if (!ip) return sendJson(res, 400, { ok: false, error: "ip fehlt" });
+      try {
+        const r = await readShellyLoad(ip, Number(body?.channel) || 0, 4000);
+        let name = "";
+        try { name = await shellyName(ip, 3000); } catch { /* Name ist optional */ }
+        return sendJson(res, 200, { ok: true, name, reading: r });
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
     }
 
     // Erweiterte Bericht-Verlaeufe (Sollwert/Netzsaldo/SOC je Zeitpunkt) im gewaehlten Zeitraum

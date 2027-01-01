@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { isMacApp } from "./standalone.ts";
 import type {
+  LoadConfig,
   AppConfig,
   BrokerConfig,
   CalibConfig,
@@ -416,6 +417,7 @@ export function normalizeConfig(raw: unknown): AppConfig {
       webhook: { url: String(noRaw.webhook?.url ?? "") },
     },
     schedule: normalizeSchedule(r.schedule),
+    loads: normalizeLoads(r.loads),
     watchdog: normalizeWatchdog(r.watchdog),
     calib: normalizeCalib(r.calib),
     coldKick: normalizeColdKick(r.coldKick),
@@ -423,6 +425,34 @@ export function normalizeConfig(raw: unknown): AppConfig {
     location: normalizeLocation(r.location),
     safety: normalizeSafety(r.safety),
   };
+}
+
+const LOAD_ICONS = ["car", "plug", "heat", "washer", "bolt"];
+
+export function normalizeLoads(raw: unknown): LoadConfig[] {
+  if (!Array.isArray(raw)) return [];
+  const out: LoadConfig[] = [];
+  const used = new Set<string>();
+  for (const it of raw as Array<Record<string, any>>) {
+    if (!it || typeof it !== "object") continue;
+    const ip = String(it.ip ?? "").trim();
+    if (!ip) continue;
+    let id = String(it.id ?? "").trim().replace(/[^a-zA-Z0-9_-]/g, "");
+    if (!id || used.has(id)) { let n = 1; while (used.has("l" + n)) n++; id = "l" + n; }
+    used.add(id);
+    const icon = LOAD_ICONS.includes(String(it.icon)) ? String(it.icon) : "plug";
+    out.push({
+      id,
+      label: String(it.label ?? "").trim().slice(0, 40) || "Verbraucher",
+      type: "shelly",
+      ip,
+      channel: Math.max(0, Math.min(3, Math.round(Number(it.channel) || 0))),
+      icon,
+      includeInHouse: it.includeInHouse !== false,
+      minW: Math.max(1, Math.min(2000, Math.round(Number(it.minW) || 50))),
+    });
+  }
+  return out;
 }
 
 export function loadConfig(): AppConfig {
