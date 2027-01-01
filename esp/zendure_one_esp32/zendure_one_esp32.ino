@@ -1294,6 +1294,122 @@ static String diagLog(bool all, int n) {
   return diagMask(out);
 }
 
+// ---------------------------------------------------------------- Geraete-Abfrage (lesend, nur auf Knopfdruck)
+// Sys.GetStatus / Device.GetVer / Device.GetError per POST /rpc, nur "Get"-Befehle (wie die Node-Edition).
+static bool devRpcGet(const String& ip, const char* method, JsonDocument& out, String& err) {
+  HTTPClient http;
+  http.setTimeout(2500);
+  http.setConnectTimeout(2000);
+  if (!http.begin(String("http://") + ip + "/rpc")) { err = "begin"; return false; }
+  http.addHeader("Content-Type", "application/json");
+  int code = http.POST(String("{\"id\":1,\"method\":\"") + method + "\",\"params\":{}}");
+  if (code != 200) { err = code > 0 ? String("HTTP ") + code : String(HTTPClient::errorToString(code)); http.end(); return false; }
+  String body = http.getString();
+  http.end();
+  JsonDocument raw;
+  if (deserializeJson(raw, body)) { err = "Antwort unlesbar"; return false; }
+  if (!raw["error"].isNull()) { err = raw["error"].is<const char*>() ? String((const char*)raw["error"]) : String("Fehler"); return false; }
+  if (raw["result"].is<JsonObject>()) out.set(raw["result"]);
+  else out.set(raw);
+  return true;
+}
+
+static String devVersionText(long v) {
+  if (v < 0 || v == 65535) return "";
+  return String((v >> 12) & 0xf) + "." + String((v >> 8) & 0xf) + "." + String(v & 0xff);
+}
+
+static String devUptimeText(long s) {
+  long d = s / 86400, h = (s % 86400) / 3600, m = (s % 3600) / 60;
+  return (d ? String(d) + " d " : String("")) + String(h) + " h " + String(m) + " min";
+}
+
+// Fragt ein Geraet ab. out: ok, error, uptimeS, modules[{name,version}], errorCount, deviceError
+static void readDeviceInfoEsp(const String& ip, JsonDocument& out) {
+  JsonDocument st, ver, er;
+  String e1, e2, e3;
+  bool okS = devRpcGet(ip, "Sys.GetStatus", st, e1);
+  bool okV = false, okE = false;
+  if (okS || e1.startsWith("HTTP")) {   // nur weiter, wenn das Geraet ueberhaupt antwortet
+    okV = devRpcGet(ip, "Device.GetVer", ver, e2);
+    okE = devRpcGet(ip, "Device.GetError", er, e3);
+  }
+  if (!okS && !okV && !okE) { out["ok"] = false; out["error"] = e1.length() ? e1 : String("keine Antwort"); return; }
+  out["ok"] = true;
+  if (okS && !st["uptimeS"].isNull()) out["uptimeS"] = (long)(st["uptimeS"] | 0L);
+  JsonArray mods = out["modules"].to<JsonArray>();
+  if (okV) {
+    for (JsonObject m : ver["modules"].as<JsonArray>()) {
+      String vt = devVersionText(m["version"] | -1L);
+      const char* nm = m["module"] | "";
+      if (vt.length() && nm[0]) { JsonObject o = mods.add<JsonObject>(); o["name"] = nm; o["version"] = vt; }
+    }
+  }
+  if (okE && !er["errorCount"].isNull()) {
+    long n = er["errorCount"] | 0L;
+    out["errorCount"] = n;
+    if (n == 0) out["deviceError"] = "keiner";
+    else { String d; serializeJson(er["data"], d); if (d.length() > 200) d = d.substring(0, 200); out["deviceError"] = String(n) + " Fehler: " + d; }
+  } else if (okE) {
+    String d; serializeJson(er, d); if (d.length() > 200) d = d.substring(0, 200); out["deviceError"] = d;
+  }
+}
+
+static String formatDeviceInfoEsp(const String& label, JsonDocument& i) {
+  if (!(i["ok"] | false)) return String("- **") + label + "**: keine Antwort (" + String((const char*)(i["error"] | "?")) + ")";
+  String o = String("- **") + label + "**: ";
+  bool first = true;
+  if (!i["uptimeS"].isNull()) { o += "läuft seit " + devUptimeText(i["uptimeS"] | 0L); first = false; }
+  String mods;
+  for (JsonObject m : i["modules"].as<JsonArray>()) { if (mods.length()) mods += ", "; mods += String((const char*)(m["name"] | "")) + " " + String((const char*)(m["version"] | "")); }
+  if (mods.length()) { o += String(first ? "" : "; ") + "Firmware " + mods; first = false; }
+  o += String(first ? "" : "; ") + "Fehlerzustand: " + String((const char*)(i["deviceError"] | "nicht abfragbar"));
+  return o;
+}
+
+// Zeilen fuer alle Geraete mit lokaler HTTP-Verbindung
+static void collectDeviceInfoLines(JsonArray lines) {
+  for (int i = 0; i < nDev() && i < MAX_RDEV; i++) {
+    if (g_rd[i].transport == "mqtt" || g_rd[i].ip.length() == 0) continue;
+    JsonDocument r;
+    readDeviceInfoEsp(g_rd[i].ip, r);
+    lines.add(formatDeviceInfoEsp(g_rd[i].label.length() ? g_rd[i].label : g_rd[i].id, r));
+    yield();
+  }
+}
+
+static void h_devices_info() {
+  addCors();
+  JsonDocument d;
+  d["ok"] = true;
+  collectDeviceInfoLines(d["lines"].to<JsonArray>());
+  String out; serializeJson(d, out);
+  sendJson(200, out);
+}
+
+static void h_device_info() {
+  addCors();
+  int idx = g_server->arg("index").toInt();
+  if (idx < 0 || idx >= nDev() || idx >= MAX_RDEV) { sendJson(404, "{\"ok\":false,\"error\":\"Gerät unbekannt\"}"); return; }
+  if (g_rd[idx].transport == "mqtt" || g_rd[idx].ip.length() == 0) {
+    sendJson(200, "{\"ok\":false,\"error\":\"Die Abfrage gibt es nur für Geräte mit lokaler Verbindung (HTTP).\"}");
+    return;
+  }
+  JsonDocument r;
+  readDeviceInfoEsp(g_rd[idx].ip, r);
+  JsonDocument d;
+  d["ok"] = r["ok"] | false;
+  if (!r["error"].isNull()) d["error"] = r["error"];
+  d["label"] = g_rd[idx].label;
+  d["at"] = (long long)time(nullptr) * 1000LL;
+  if (!r["uptimeS"].isNull()) d["uptimeS"] = r["uptimeS"];
+  d["modules"] = r["modules"];
+  if (!r["errorCount"].isNull()) d["errorCount"] = r["errorCount"];
+  if (!r["deviceError"].isNull()) d["deviceError"] = r["deviceError"];
+  String out; serializeJson(d, out);
+  sendJson(200, out);
+}
+
 static void h_diag() {
   addCors();
   bool all = g_server->arg("mode") == "all";
@@ -1337,6 +1453,14 @@ static void h_diag() {
       idx++;
     }
     if (idx == 0) o += "(keine konfiguriert)\n";
+    {
+      JsonDocument dl;
+      collectDeviceInfoLines(dl["l"].to<JsonArray>());
+      if (dl["l"].as<JsonArray>().size()) {
+        o += "\n#### Geraete-Abfrage (lesend, direkt am Geraet)\n";
+        for (JsonVariant v : dl["l"].as<JsonArray>()) { o += String((const char*)(v.as<const char*>())); o += "\n"; }
+      }
+    }
     o += "\n#### Regelung (Auszug aus der Config)\n```json\n";
     String reg;
     serializeJson(g_cfg["regulation"], reg);
@@ -4772,6 +4896,8 @@ void setup() {
   g_server->on("/api/wifi", h_wifi_save);
   g_server->on("/api/log", h_log);
   g_server->on("/api/diagnostics", h_diag);
+  g_server->on("/api/devices/info", h_devices_info);
+  g_server->on("/api/device/info", h_device_info);
   g_server->on("/api/buildinfo", h_buildinfo);
   g_server->on("/api/stats", h_stats);
   g_server->on("/api/report", h_report);
