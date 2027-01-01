@@ -357,6 +357,10 @@ const LOAD_ICONS = {
   washer: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="13" r="4.5"/><circle cx="8" cy="6.5" r=".7"/><path d="M10.5 13c.8-1 2.2-1 3 0"/></svg>',
   bolt: '<svg viewBox="0 0 24 24"><path d="M13 2.5L5.5 13H11l-1 8.5L18.5 10H13z"/></svg>',
 };
+function multi0(centers, srcX) {
+  const x1 = centers[0], x2 = centers[centers.length - 1];
+  return centers.length > 1 ? Math.min(x2, Math.max(x1, srcX)) : x1;
+}
 function flowExclW(st) {
   return ((st && st.loads) || []).reduce((a, l) => a + (l.available && l.includeInHouse === false ? Number(l.powerW) || 0 : 0), 0);
 }
@@ -1498,10 +1502,14 @@ class ZoFlow extends HTMLElement {
         const rows = tiles.map((t) => t.getBoundingClientRect());
         const minTop = Math.min(...rows.map((r) => r.top));
         const first = rows.filter((r) => Math.abs(r.top - minTop) < 4);
-        // Ziel: die Kachel der Gruppe, die dem Ausgangspunkt (Ring bzw. Netz-Kachel) waagerecht am nächsten liegt – so bleibt die Linie kurz und kreuzt nichts
+        // Sammelschiene über der ersten Reihe der Gruppe: die Zuleitung endet auf ihr, kurze Abgänge führen zu jeder Kachel
         const srcX = k === 'lh' ? cx : (() => { const gn = this._$('.node.grid'); if (!gn) return cx; const gr = gn.getBoundingClientRect(); return (gr.left + gr.right) / 2 - sr.left; })();
-        const near = first.reduce((a, r) => (Math.abs((r.left + r.right) / 2 - sr.left - srcX) < Math.abs((a.left + a.right) / 2 - sr.left - srcX) ? r : a));
-        const ex = (near.left + near.right) / 2 - sr.left, ey = near.top - sr.top;
+        const centers = first.map((r) => (r.left + r.right) / 2 - sr.left).sort((u, v) => u - v);
+        const x1 = centers[0], x2 = centers[centers.length - 1];
+        const ty = minTop - sr.top;
+        const multi = centers.length > 1;   // Sammelschiene nur bei mehreren Verbrauchern in der Gruppe
+        const ry = multi ? ty - 14 : ty;
+        const fx = multi0(centers, srcX);
         let sx, sy;
         if (k === 'lh') { sx = cx; sy = cy + R; }
         else {
@@ -1510,9 +1518,22 @@ class ZoFlow extends HTMLElement {
           const gr = gn.getBoundingClientRect();
           sx = (gr.left + gr.right) / 2 - sr.left; sy = gr.bottom - sr.top;
         }
-        const kk = Math.max(20, Math.abs(ey - sy) * 0.45);
-        const d = `M${sx.toFixed(1)},${sy.toFixed(1)} C${sx.toFixed(1)},${(sy + kk).toFixed(1)} ${ex.toFixed(1)},${(ey - kk).toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`;
-        for (const p of g.querySelectorAll('path')) p.setAttribute('d', d);
+        const kk = Math.max(20, Math.abs(ry - sy) * 0.45);
+        const d = `M${sx.toFixed(1)},${sy.toFixed(1)} C${sx.toFixed(1)},${(sy + kk).toFixed(1)} ${fx.toFixed(1)},${(ry - kk).toFixed(1)} ${fx.toFixed(1)},${ry.toFixed(1)}`;
+        for (const p of g.querySelectorAll('path:not([data-r])')) p.setAttribute('d', d);
+        if (!g.querySelector('path[data-r]')) {
+          for (const cls of ['track', 'flow']) {
+            const pr = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            pr.setAttribute('class', cls); pr.setAttribute('data-r', '1');
+            g.appendChild(pr);
+          }
+        }
+        let rd = '';
+        if (multi) {
+          rd = `M${x1.toFixed(1)},${ry.toFixed(1)} L${x2.toFixed(1)},${ry.toFixed(1)}`;
+          for (const c of centers) rd += ` M${c.toFixed(1)},${ry.toFixed(1)} L${c.toFixed(1)},${ty.toFixed(1)}`;
+        }
+        for (const p of g.querySelectorAll('path[data-r]')) p.setAttribute('d', rd);
         continue;
       }
       const el = this._$(`.node[data-k="${k}"]`);
