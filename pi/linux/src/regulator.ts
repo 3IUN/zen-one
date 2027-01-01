@@ -973,6 +973,8 @@ export class Regulator {
       try {
         const m = this.stats.maintain(now, undefined, this.regelLimitW());
         if (m.archived || m.deleted) this.log(`Statistik aufgeraeumt: ${m.archived} Tag(e) archiviert, ${m.deleted} Rohwerte geloescht`);
+        const gone = this.stats.pruneLoads((this.cfg.loads ?? []).map((l) => l.id), Math.floor(now.getTime() / 1000));
+        if (gone.length) this.log(`Verbraucher-Daten geloescht (30 Tage nicht mehr in der Konfiguration): ${gone.join(", ")}`);
       } catch (e) {
         this.log(`Statistik-Wartung Fehler: ${msg(e)}`);
       }

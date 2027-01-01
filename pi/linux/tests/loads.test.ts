@@ -17,6 +17,7 @@ test("normalizeLoads: freier Name, Kennung, Standardwerte, ohne IP verworfen", (
   assert.equal(r[0].label, "Mein Auto"); assert.equal(r[0].includeInHouse, true); assert.equal(r[0].icon, "plug"); assert.equal(r[0].minW, 50);
   assert.equal(r[1].includeInHouse, false); assert.equal(r[1].channel, 2); assert.equal(r[1].icon, "washer");
   assert.equal(new Set(r.map((x) => x.id)).size, 3, "Kennungen eindeutig");
+  assert.ok(r.every((x) => /^[a-zA-Z0-9_-]+$/.test(x.id)));
   assert.deepEqual(normalizeLoads(undefined), []);
 });
 
@@ -103,4 +104,24 @@ test("Vorgaenge: Anzahl, Durchschnitt, Zeitraum; winzige Vorgaenge werden nicht 
   await mon.pollOnce(t0 + 10_000); await mon.pollOnce(t0 + 400_000);
   assert.equal(stats.sessions("x", 5).length, 0);
   assert.equal(mon.state()[0].lastSession, null);
+});
+
+test("Verbraucher-Daten: 30 Tage nach Entfernen aus der Konfiguration geloescht, Rueckkehr setzt die Frist zurueck", () => {
+  const dir = mkdtempSync(join(tmpdir(), "zo-loads4-"));
+  const stats = new Stats(join(dir, "h.db"));
+  const t0 = 1_800_000_000;
+  stats.loadTick("2027-01-01", "alt", 1000, 0); stats.loadTick("2027-01-01", "alt", 6000, 100);
+  stats.sessionStart("alt", t0); stats.sessionUpdate("alt", t0, 5000, 3000, t0 + 3600, true);
+  stats.loadTick("2027-01-01", "neu", 1000, 0);
+  assert.deepEqual(stats.pruneLoads(["neu"], t0), [], "erst vormerken");
+  assert.deepEqual(stats.pruneLoads(["neu"], t0 + 29 * 86400), [], "nach 29 Tagen noch da");
+  assert.equal(stats.loadDaily("2000-01-01", "2100-01-01", "alt").length, 1);
+  // zwischendurch wieder eingetragen: Frist beginnt neu
+  assert.deepEqual(stats.pruneLoads(["neu", "alt"], t0 + 29.5 * 86400), []);
+  assert.deepEqual(stats.pruneLoads(["neu"], t0 + 30 * 86400), []);
+  assert.equal(stats.loadDaily("2000-01-01", "2100-01-01", "alt").length, 1);
+  assert.deepEqual(stats.pruneLoads(["neu"], t0 + 61 * 86400), ["alt"]);
+  assert.equal(stats.loadDaily("2000-01-01", "2100-01-01", "alt").length, 0);
+  assert.equal(stats.sessions("alt", 5).length, 0);
+  assert.equal(stats.loadDaily("2000-01-01", "2100-01-01", "neu").length, 1, "aktiver Verbraucher bleibt");
 });

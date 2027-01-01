@@ -438,7 +438,7 @@ export function normalizeLoads(raw: unknown): LoadConfig[] {
     const ip = String(it.ip ?? "").trim();
     if (!ip) continue;
     let id = String(it.id ?? "").trim().replace(/[^a-zA-Z0-9_-]/g, "");
-    if (!id || used.has(id)) { let n = 1; while (used.has("l" + n)) n++; id = "l" + n; }
+    if (!id || used.has(id)) { do { id = "l" + Math.random().toString(36).slice(2, 8); } while (used.has(id)); }
     used.add(id);
     const icon = LOAD_ICONS.includes(String(it.icon)) ? String(it.icon) : "plug";
     out.push({

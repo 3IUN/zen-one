@@ -134,6 +134,7 @@ export class Stats {
       date TEXT NOT NULL, id TEXT NOT NULL, start_wh REAL NOT NULL, end_wh REAL NOT NULL, peak_w REAL NOT NULL DEFAULT 0,
       PRIMARY KEY (date, id)
     )`);
+    this.db.exec(`CREATE TABLE IF NOT EXISTS load_removed (id TEXT PRIMARY KEY, since INTEGER NOT NULL)`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS load_sessions (
       id TEXT NOT NULL, start_ts INTEGER NOT NULL, end_ts INTEGER, wh REAL NOT NULL DEFAULT 0, peak_w REAL NOT NULL DEFAULT 0, open INTEGER NOT NULL DEFAULT 1,
       PRIMARY KEY (id, start_ts)
@@ -288,6 +289,32 @@ export class Stats {
       )
       .all(...(id ? [fromDate, toDate, id] : [fromDate, toDate])) as Array<{ date: string; id: string; wh: number; peak_w: number }>;
     return rows.map((r) => ({ date: String(r.date), id: String(r.id), kwh: r2(Math.max(0, Number(r.wh)) / 1000), peak_w: Math.round(Number(r.peak_w)) }));
+  }
+
+  /**
+   * Daten von Verbrauchern, die nicht mehr in der Konfiguration stehen, nach `days` Tagen löschen.
+   * Steht ein Verbraucher wieder in der Konfiguration, beginnt die Frist von vorn.
+   */
+  pruneLoads(activeIds: string[], nowSec: number, days = 30): string[] {
+    const active = new Set(activeIds);
+    const known = new Set<string>();
+    for (const t of ["load_daily", "load_sessions"]) {
+      for (const r of this.db.prepare(`SELECT DISTINCT id FROM ${t}`).all() as Array<{ id: string }>) known.add(String(r.id));
+    }
+    for (const r of this.db.prepare("SELECT id FROM load_removed").all() as Array<{ id: string }>) known.add(String(r.id));
+    const deleted: string[] = [];
+    for (const id of known) {
+      if (active.has(id)) { this.db.prepare("DELETE FROM load_removed WHERE id = ?").run(id); continue; }
+      const row = this.db.prepare("SELECT since FROM load_removed WHERE id = ?").get(id) as { since: number } | undefined;
+      if (!row) { this.db.prepare("INSERT INTO load_removed(id, since) VALUES (?, ?)").run(id, Math.round(nowSec)); continue; }
+      if (nowSec - row.since >= days * 86400) {
+        this.db.prepare("DELETE FROM load_daily WHERE id = ?").run(id);
+        this.db.prepare("DELETE FROM load_sessions WHERE id = ?").run(id);
+        this.db.prepare("DELETE FROM load_removed WHERE id = ?").run(id);
+        deleted.push(id);
+      }
+    }
+    return deleted;
   }
 
   /** Vorgang starten (z. B. Ladevorgang). */
