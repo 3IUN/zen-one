@@ -140,8 +140,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .node.load .sub{grid-column:1/3;grid-row:3;margin:0;font-size:.66em;line-height:1.25;opacity:.85}
 .node.load .tag{color:rgb(var(--load))}
 .node.load.run .num{color:rgb(var(--load))}
-.node.load.run{border-color:rgba(var(--load),.6);animation:loadpulse 2.6s ease-in-out infinite}
-@keyframes loadpulse{0%,100%{box-shadow:0 0 0 0 rgba(var(--load),0),0 0 7px rgba(var(--load),.22)}50%{box-shadow:0 0 0 3px rgba(var(--load),.16),0 0 24px rgba(var(--load),.55)}}
+.node.load.run{border-color:rgba(var(--load),.5);animation:loadpulse 4.5s ease-in-out infinite}
+@keyframes loadpulse{0%,100%{box-shadow:0 0 0 0 rgba(var(--load),0),0 0 6px rgba(var(--load),.10)}50%{box-shadow:0 0 0 2px rgba(var(--load),.07),0 0 13px rgba(var(--load),.24)}}
 .node.load.off{opacity:.62}
 :host(.cmp) .loads{gap:10px 12px;margin-top:14px}
 .bats{grid-area:bat;display:flex;flex-direction:column;justify-content:center;gap:18px;min-width:0}
@@ -1464,21 +1464,6 @@ class ZoFlow extends HTMLElement {
     if (!stage || !hub) return;
     const sr = stage.getBoundingClientRect();
     if (!sr.width || !sr.height) return;
-    {
-      // Verbraucher-Kacheln: zweite Reihe um eine halbe Kachel versetzt
-      const lt = this._$$('.node.load');
-      for (const t of lt) t.style.marginLeft = '';
-      if (lt.length > 1) {
-        const box = this._$('.loads').getBoundingClientRect();
-        const tw = lt[0].getBoundingClientRect().width;
-        let rowTop = null, row = -1, cnt = 0;
-        for (const t of lt) {
-          const top = Math.round(t.getBoundingClientRect().top);
-          if (rowTop === null || Math.abs(top - rowTop) > 4) { rowTop = top; row++; cnt = 0; if (row % 2 === 1 && box.width >= tw * (lt.filter((x) => Math.abs(Math.round(x.getBoundingClientRect().top) - top) <= 4).length) + tw / 2 + 16) t.style.marginLeft = Math.round(tw / 2 + 8) + 'px'; }
-          cnt++;
-        }
-      }
-    }
     const hr = hub.getBoundingClientRect();
     const cx = hr.left + hr.width / 2 - sr.left;
     const cy = hr.top + hr.height / 2 - sr.top;
