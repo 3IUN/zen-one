@@ -1,5 +1,6 @@
-// Regelkern — eigene Umsetzung nach bewährtem Vorbild (MIT),
-// aber ohne Shelly-Abhängigkeiten und ohne KVS. Alle Funktionen sind rein
+// Regelkern — eigene Umsetzung (TypeScript) der Regelung aus surfer1264/Zendure-Stuff (MIT):
+// Copyright (c) 2025-2026 Jörg Ihlefeld, https://github.com/surfer1264/Zendure-Stuff, https://surfer1264.github.io/Zendure-Stuff/
+// Ohne Shelly-Abhängigkeiten und ohne KVS. Alle Funktionen sind rein
 // (kein I/O, keine Timer); der Regulator (src/regulator.ts) ruft sie auf.
 
 import type {
