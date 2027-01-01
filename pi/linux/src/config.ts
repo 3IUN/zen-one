@@ -440,17 +440,20 @@ export function normalizeLoads(raw: unknown): LoadConfig[] {
     let id = String(it.id ?? "").trim().replace(/[^a-zA-Z0-9_-]/g, "");
     if (!id || used.has(id)) { do { id = "l" + Math.random().toString(36).slice(2, 8); } while (used.has(id)); }
     used.add(id);
-    const icon = LOAD_ICONS.includes(String(it.icon)) ? String(it.icon) : "plug";
+    const kind: "load" | "solar" | "battery" = it.kind === "solar" ? "solar" : it.kind === "battery" ? "battery" : "load";
+    const icon = kind === "solar" ? "solar" : kind === "battery" ? "battery" : LOAD_ICONS.includes(String(it.icon)) ? String(it.icon) : "plug";
     out.push({
       id,
-      label: String(it.label ?? "").trim().slice(0, 40) || "Verbraucher",
+      label: String(it.label ?? "").trim().slice(0, 40) || (kind === "solar" ? "Solar" : kind === "battery" ? "Akku" : "Verbraucher"),
       type: "shelly",
       ip,
       channel: Math.max(0, Math.min(3, Math.round(Number(it.channel) || 0))),
       icon,
-      includeInHouse: it.includeInHouse !== false,
+      includeInHouse: kind === "load" ? it.includeInHouse !== false : true,
       minW: Math.max(1, Math.min(2000, Math.round(Number(it.minW) || 50))),
-      mode: it.mode === "days" ? "days" : it.mode === "sessions" ? "sessions" : icon === "car" ? "sessions" : "days",
+      mode: kind !== "load" ? "days" : it.mode === "days" ? "days" : it.mode === "sessions" ? "sessions" : icon === "car" ? "sessions" : "days",
+      kind,
+      invert: kind === "battery" && it.invert === true,
     });
   }
   return out;

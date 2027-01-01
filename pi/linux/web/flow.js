@@ -143,6 +143,8 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .node.load.run .num{color:rgb(var(--load))}
 .node.load.run{border-color:rgba(var(--load),.5);animation:loadpulse 4.5s ease-in-out infinite}
 @keyframes loadpulse{0%,100%{box-shadow:0 0 0 0 rgba(var(--load),0),0 0 6px rgba(var(--load),.10)}50%{box-shadow:0 0 0 2px rgba(var(--load),.07),0 0 13px rgba(var(--load),.24)}}
+.node.load.k-solar{--load:255,197,61}
+.node.load.k-battery{--load:96,165,250}
 .node.load.off{opacity:.62}
 :host(.cmp) .loads{gap:10px 12px}
 :host(.cmp) .layout.hl{grid-template-areas:"hub pv grid" "hub bat bat" "lo lo lo"}
@@ -372,6 +374,8 @@ const LOAD_ICONS = {
   pc: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/></svg>',
   light: '<svg viewBox="0 0 24 24"><path d="M9 17h6M10 20h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>',
   bolt: '<svg viewBox="0 0 24 24"><path d="M13 2.5L5.5 13H11l-1 8.5L18.5 10H13z"/></svg>',
+  solar: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/></svg>',
+  battery: '<svg viewBox="0 0 24 24"><rect x="3" y="8" width="16" height="9" rx="2"/><path d="M21 11v3"/><path d="M10.5 10.2l-1.6 2.6h2.2l-1 2.4"/></svg>',
 };
 function multi0(centers, srcX) {
   const x1 = centers[0], x2 = centers[centers.length - 1];
@@ -428,7 +432,7 @@ class ZoFlow extends HTMLElement {
     this._st = st;
     const n = (st.devices || []).length;
     const invSig = (st.devices || []).map((d) => (flowIsInv(d) ? 1 : 0)).join('');
-    const loadSig = (st.loads || []).map((l) => l.id + ':' + l.icon + ':' + (l.includeInHouse === false ? 'g' : 'h')).join('|');
+    const loadSig = (st.loads || []).map((l) => l.id + ':' + l.icon + ':' + (l.includeInHouse === false ? 'g' : 'h') + ':' + (l.kind || 'load')).join('|');
     if (!this._built || this._devs !== n || this._invSig !== invSig || this._loadSig !== loadSig) this._build();
     this._update();
     this._syncDetail();
@@ -453,9 +457,9 @@ class ZoFlow extends HTMLElement {
     const devices = st.devices || [];
     this._devs = devices.length;
     this._invSig = devices.map((d) => (flowIsInv(d) ? 1 : 0)).join('');
-    this._loadSig = (st.loads || []).map((l) => l.id + ':' + l.icon + ':' + (l.includeInHouse === false ? 'g' : 'h')).join('|');
+    this._loadSig = (st.loads || []).map((l) => l.id + ':' + l.icon + ':' + (l.includeInHouse === false ? 'g' : 'h') + ':' + (l.kind || 'load')).join('|');
     const loadsHtml = (st.loads || []).length ? '<div class="loads">' + (st.loads || []).map((l, i) => `
-      <div class="node load" data-k="load${i}" data-i="${i}" data-g="${l.includeInHouse === false ? 'g' : 'h'}" style="--c:var(--load)">
+      <div class="node load k-${l.kind || 'load'}" data-k="load${i}" data-i="${i}" data-g="${l.includeInHouse === false ? 'g' : 'h'}" style="--c:var(--load)">
         <div class="n-top"><span class="ico">${LOAD_ICONS[l.icon] || LOAD_ICONS.plug}</span><span class="lbl">${escHtml(l.label)}</span></div>
         <div class="val"><span class="num">—</span><span class="unit">W</span></div>
         <div class="tag"></div>
@@ -676,11 +680,14 @@ class ZoFlow extends HTMLElement {
       const num = el.querySelector('.val .num'), tag = el.querySelector('.tag'), sub = el.querySelector('.sub');
       if (num) num.textContent = l.available ? fmtW(l.powerW).num : '—';
       const unit = el.querySelector('.val .unit'); if (unit && l.available) unit.textContent = fmtW(l.powerW).unit;
-      if (tag) tag.textContent = !l.available ? 'NICHT ERREICHBAR' : l.running ? (l.icon === 'car' ? 'LÄDT' : 'LÄUFT') : l.on ? 'AN' : 'AUS';
+      const isSolar = l.kind === 'solar', isBat = l.kind === 'battery';
+      if (tag) tag.textContent = !l.available ? 'NICHT ERREICHBAR' : isSolar ? (l.running ? 'ERZEUGT' : 'RUHT') : isBat ? (l.running ? (l.powerW > 0 ? 'LÄDT' : 'ENTLÄDT') : 'RUHT') : l.running ? (l.icon === 'car' ? 'LÄDT' : 'LÄUFT') : l.on ? 'AN' : 'AUS';
       if (sub) {
         const hm = (ts) => new Date(ts * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
         const dm = (ts) => new Date(ts * 1000).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
         if (!l.available) sub.textContent = '';
+        else if (isSolar) sub.textContent = 'heute ' + fmtKwh(l.todayKwh) + ' kWh';
+        else if (isBat) sub.textContent = 'geladen ' + fmtKwh(l.todayKwh) + ' · entl. ' + fmtKwh(l.todayKwh2);
         else if (l.mode === 'sessions') {
           if (l.running && l.session) sub.textContent = 'Ladevorgang ' + fmtKwh(l.session.kwh) + ' kWh · seit ' + hm(l.session.start);
           else if (l.lastSession && l.lastSession.end) sub.textContent = 'zuletzt ' + fmtKwh(l.lastSession.kwh) + ' kWh · ' + dm(l.lastSession.start);
@@ -1813,19 +1820,27 @@ class ZoFlow extends HTMLElement {
       const l = (st.loads || [])[Number(k.slice(4))];
       if (!l) { dlg.close(); return; }
       title.textContent = l.label;
-      const st2 = !l.available ? 'nicht erreichbar' : l.running ? (l.icon === 'car' ? 'lädt' : 'läuft') : l.on ? 'an, ohne Last' : 'aus';
+      const isSrc = l.kind === 'solar' || l.kind === 'battery';
+      const st2 = !l.available ? 'nicht erreichbar' : l.kind === 'solar' ? (l.running ? 'erzeugt' : 'keine Erzeugung') : l.kind === 'battery' ? (l.running ? (l.powerW > 0 ? 'lädt' : 'entlädt') : 'ruht') : l.running ? (l.icon === 'car' ? 'lädt' : 'läuft') : l.on ? 'an, ohne Last' : 'aus';
       html += this._row('Zustand', st2);
-      html += this._row('Leistung jetzt', l.available ? W(l.powerW) : '—');
+      html += this._row(l.kind === 'battery' ? (l.powerW > 0 ? 'Ladeleistung jetzt' : 'Entladeleistung jetzt') : l.kind === 'solar' ? 'Erzeugung jetzt' : 'Leistung jetzt', l.available ? W(Math.abs(l.powerW)) : '—');
       if (l.voltage !== null && l.voltage !== undefined && l.available) html += this._row('Spannung', Math.round(l.voltage) + ' V');
       if (l.currentA !== null && l.currentA !== undefined && l.available) html += this._row('Strom', String(Math.round(l.currentA * 10) / 10).replace('.', ',') + ' A');
       const sess = l.mode === 'sessions';
-      if (!sess) {
+      if (l.kind === 'solar') {
+        html += this._row('Erzeugt heute', fmtKwh(l.todayKwh) + ' kWh');
+        html += this._row('Spitze heute', W(l.peakTodayW));
+      } else if (l.kind === 'battery') {
+        html += this._row('Geladen heute', fmtKwh(l.todayKwh) + ' kWh');
+        html += this._row('Entladen heute', fmtKwh(l.todayKwh2) + ' kWh');
+      } else if (!sess) {
         html += this._row('Energie heute', fmtKwh(l.todayKwh) + ' kWh');
         html += this._row('Spitze heute', W(l.peakTodayW));
       }
       if (l.totalKwh !== null && l.totalKwh !== undefined) html += this._row('Zählerstand gesamt', fmtKwh(l.totalKwh) + ' kWh');
       if (l.tempC !== null && l.tempC !== undefined && l.available) html += this._row('Temperatur Gerät', Math.round(l.tempC) + ' °C');
-      html += this._row('Im Hausverbrauch', l.includeInHouse === false ? 'nicht mitgezählt' : 'mitgezählt');
+      if (!isSrc) html += this._row('Im Hausverbrauch', l.includeInHouse === false ? 'nicht mitgezählt' : 'mitgezählt');
+      else html += this._row('Bilanz', l.kind === 'solar' ? 'zählt zu Solar und Hausverbrauch' : 'zählt zu Laden/Entladen und Hausverbrauch');
       if (l.session) html += this._row(sess ? 'Laufender Ladevorgang' : 'Laufender Vorgang', fmtKwh(l.session.kwh) + ' kWh seit ' + new Date(l.session.start * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
       if (sess) {
         const ls = l.lastSession;
@@ -1843,7 +1858,7 @@ class ZoFlow extends HTMLElement {
         html += '<div class="det-sub">Ladevorgänge</div><div class="load-sum"><div class="ctl-hint">lädt …</div></div>';
       }
       if (!l.available && l.error) html += '<div class="ctl-hint ctl-note">⚠ ' + escHtml(l.error) + '</div>';
-      html += '<div class="det-sub">Letzte Vorgänge</div><div class="load-sess"><div class="ctl-hint">lädt …</div></div>';
+      if (!isSrc) html += '<div class="det-sub">Letzte Vorgänge</div><div class="load-sess"><div class="ctl-hint">lädt …</div></div>';
     } else if (k.startsWith('bat')) {
       const i = Number(k.slice(3));
       const d = devices[i];

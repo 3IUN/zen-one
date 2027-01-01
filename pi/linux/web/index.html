@@ -316,7 +316,7 @@
   </div>
 
   <div class="panel" id="loadsSection" style="display:none">
-    <h2>Verbraucher</h2>
+    <h2>Verbraucher, Solar und Speicher</h2>
     <div id="loadBlocks"></div>
   </div>
 
@@ -1051,15 +1051,18 @@ function drawLoadBlocks(L, days) {
   box.innerHTML = L.list.map((l, li) => {
     const ses = l.mode === 'sessions';
     const rows = ses ? (L.nights || []).filter(x => x.id === l.id).map(x => ({ date: x.night, kwh: x.kwh, count: x.count }))
-                     : (L.days || []).filter(x => x.id === l.id).map(x => ({ date: x.date, kwh: x.kwh, peak: x.peak_w }));
+                     : (L.days || []).filter(x => x.id === l.id).map(x => ({ date: x.date, kwh: x.kwh, kwh2: x.kwh2 || 0, peak: x.peak_w }));
     const by = new Map(rows.map(r => [r.date, r]));
     const kwh = rows.reduce((a, r) => a + r.kwh, 0), cnt = rows.reduce((a, r) => a + (r.count || 0), 0);
-    const color = LOAD_COLORS[li % LOAD_COLORS.length];
+    const bat = l.kind === 'battery', sol = l.kind === 'solar';
+    const color = sol ? '#fbbf24' : bat ? '#60a5fa' : LOAD_COLORS[li % LOAD_COLORS.length];
+    const color2 = '#2dd4bf';
+    const kwh2 = rows.reduce((a, r) => a + (r.kwh2 || 0), 0);
     const W = 900, H = 180, padL = 44, padR = 6, padT = 8, padB = 22, n = dates.length;
     let svg = '';
     if (n) {
-      const max = Math.max(1, ...rows.map(r => r.kwh));
-      const slot = (W - padL - padR) / n, bw = Math.max(2, Math.min(18, slot - 2));
+      const max = Math.max(1, ...rows.map(r => Math.max(r.kwh, r.kwh2 || 0)));
+      const slot = (W - padL - padR) / n, bw = Math.max(2, Math.min(18, (bat ? slot / 2 : slot) - 2));
       const y = v => H - padB - (v / max) * (H - padT - padB);
       for (let g = 0; g <= 4; g++) {
         const val = max * g / 4, yy = y(val);
@@ -1067,20 +1070,24 @@ function drawLoadBlocks(L, days) {
         svg += `<text x="${padL - 5}" y="${yy + 3}" fill="#8b98a8" font-size="10" text-anchor="end">${val.toFixed(max < 5 ? 1 : 0)}</text>`;
       }
       dates.forEach((date, i) => {
-        const x0 = padL + i * slot, r = by.get(date), v = r ? r.kwh : 0;
+        const x0 = padL + i * slot, r = by.get(date), v = r ? r.kwh : 0, v2 = r ? (r.kwh2 || 0) : 0;
         const tip = [ses ? 'Nacht ' + fd(date) + ' → ' + fd(next(date)) : date.slice(8, 10) + '.' + date.slice(5, 7) + '.' + date.slice(0, 4)];
         tip.push(ses ? (r ? fmtR(v, 2) + ' kWh in ' + r.count + (r.count === 1 ? ' Vorgang' : ' Vorgängen') : 'kein Laden')
-                     : fmtR(v, 2) + ' kWh' + (r && r.peak ? ' (Spitze ' + r.peak + ' W)' : ''));
-        if (v > 0) svg += `<rect x="${(x0 + (slot - bw) / 2).toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, H - padB - y(v)).toFixed(1)}" fill="${color}" rx="1"/>`;
+                     : bat ? 'geladen ' + fmtR(v, 2) + ' kWh, entladen ' + fmtR(v2, 2) + ' kWh' : fmtR(v, 2) + (sol ? ' kWh erzeugt' : ' kWh') + (r && r.peak ? ' (Spitze ' + r.peak + ' W)' : ''));
+        if (bat) {
+          if (v > 0) svg += `<rect x="${(x0 + slot / 2 - bw - 1).toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, H - padB - y(v)).toFixed(1)}" fill="${color}" rx="1"/>`;
+          if (v2 > 0) svg += `<rect x="${(x0 + slot / 2 + 1).toFixed(1)}" y="${y(v2).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, H - padB - y(v2)).toFixed(1)}" fill="${color2}" rx="1"/>`;
+        } else if (v > 0) svg += `<rect x="${(x0 + (slot - bw) / 2).toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, H - padB - y(v)).toFixed(1)}" fill="${color}" rx="1"/>`;
         if (i % Math.max(1, Math.ceil(n / 10)) === 0) svg += `<text x="${(x0 + slot / 2).toFixed(1)}" y="${H - 6}" fill="#8b98a8" font-size="9" text-anchor="middle">${esc(fd(date))}</text>`;
         svg += `<rect class="hit" x="${x0.toFixed(1)}" y="${padT}" width="${slot.toFixed(1)}" height="${H - padT - padB}" data-tip="${esc(tip.join('\n'))}"/>`;
       });
     }
     const totals = ses
       ? fmtR(kwh, 1) + ' kWh in ' + cnt + (cnt === 1 ? ' Vorgang' : ' Vorgängen') + ' (' + rows.length + (rows.length === 1 ? ' Nacht' : ' Nächten') + (cnt ? ', Ø ' + fmtR(kwh / cnt, 1) + ' kWh je Vorgang' : '') + ')'
+      : bat ? 'Im Zeitraum: geladen ' + fmtR(kwh, 1) + ' kWh, entladen ' + fmtR(kwh2, 1) + ' kWh'
       : 'Summe im Zeitraum: ' + fmtR(kwh, 1) + ' kWh';
     const note = ses ? '<div class="muted" style="font-size:11px">Nacht = 12 Uhr mittags bis 12 Uhr am Folgetag, benannt nach dem Starttag</div>' : '';
-    return `<div class="loadBlock"><h3 style="margin:14px 0 6px;font-size:13px;color:var(--mut);font-weight:600"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${color};margin-right:6px"></i>${esc(l.label)} – ${ses ? 'Ladevorgänge pro Nacht (kWh)' : 'Verbrauch pro Tag (kWh)'}</h3>`
+    return `<div class="loadBlock"><h3 style="margin:14px 0 6px;font-size:13px;color:var(--mut);font-weight:600"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${color};margin-right:6px"></i>${esc(l.label)} – ${ses ? 'Ladevorgänge pro Nacht (kWh)' : sol ? 'Erzeugung pro Tag (kWh)' : bat ? 'Laden (blau) und Entladen (grün) pro Tag (kWh)' : 'Verbrauch pro Tag (kWh)'}</h3>`
       + `<svg class="chart" viewBox="0 0 900 180" preserveAspectRatio="none" style="height:180px">${svg}</svg>`
       + `<div class="muted" style="margin-top:6px">${totals}</div>${note}</div>`;
   }).join('');

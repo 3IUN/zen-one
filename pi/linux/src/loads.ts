@@ -1,7 +1,7 @@
 // Verbraucher (Shelly): lokal lesen, Tagesenergie und Vorgänge (z. B. Ladevorgänge) mitführen.
 // Nur Anzeige und Statistik, es wird nie geschaltet.
 import type { LoadConfig } from "./core/types.ts";
-import { readShellyLoad, type LoadReading } from "./io/shelly_load.ts";
+import { readShellyLoad, readShellySource, type LoadReading } from "./io/shelly_load.ts";
 import type { Stats } from "./store/stats.ts";
 
 export interface LoadSession { start: number; end: number | null; kwh: number; peakW: number }
@@ -12,6 +12,7 @@ export interface LoadState {
   icon: string;
   ip: string;
   mode: "sessions" | "days";
+  kind: "load" | "solar" | "battery";
   includeInHouse: boolean;
   available: boolean;
   error: string | null;
@@ -21,8 +22,10 @@ export interface LoadState {
   currentA: number | null;
   totalKwh: number | null;
   tempC: number | null;
-  /** Energie heute in kWh */
+  /** Energie heute in kWh (Solar: erzeugt, Akku: geladen) */
   todayKwh: number;
+  /** Akku: entladen heute in kWh */
+  todayKwh2: number;
   peakTodayW: number;
   /** Leistung liegt über der Schwelle (lädt/läuft) */
   running: boolean;
@@ -42,6 +45,7 @@ interface Inner {
   sessPeak: number;
   belowSince: number | null;
   lastOk: number;
+  lastTick: number;
 }
 
 const ENDE_S = 300;          // so lange unter der Schwelle = Vorgang beendet (kurze Pausen beim Laden gehören dazu)
@@ -63,6 +67,7 @@ export class LoadMonitor {
   private log: (m: string) => void;
   private read: (ip: string, ch: number) => Promise<LoadReading>;
   private intervalMs: number;
+  private readSrc: (ip: string, ch: number) => Promise<LoadReading>;
 
   constructor(
     cfgLoads: () => LoadConfig[],
@@ -70,7 +75,9 @@ export class LoadMonitor {
     log: (m: string) => void = () => {},
     read: (ip: string, ch: number) => Promise<LoadReading> = (ip, ch) => readShellyLoad(ip, ch),
     intervalMs = 4000,
+    readSrc: (ip: string, ch: number) => Promise<LoadReading> = (ip, ch) => readShellySource(ip, ch),
   ) {
+    this.readSrc = readSrc;
     this.cfgLoads = cfgLoads; this.stats = stats; this.log = log; this.read = read; this.intervalMs = intervalMs;
     try { this.stats?.sessionsCloseOpen(); } catch { /* egal */ }
   }
@@ -93,25 +100,63 @@ export class LoadMonitor {
       if (!it) {
         it = {
           state: {
-            id: lc.id, label: lc.label, icon: lc.icon, ip: lc.ip, mode: lc.mode, includeInHouse: lc.includeInHouse,
+            id: lc.id, label: lc.label, icon: lc.icon, ip: lc.ip, mode: lc.mode, kind: lc.kind ?? "load", includeInHouse: lc.includeInHouse,
             available: false, error: null, on: false, powerW: 0, voltage: null, currentA: null, totalKwh: null, tempC: null,
-            todayKwh: 0, peakTodayW: 0, running: false, session: null, lastSession: null,
+            todayKwh: 0, todayKwh2: 0, peakTodayW: 0, running: false, session: null, lastSession: null,
           },
-          dayKey: "", dayStartWh: null, dayPeak: 0, sessStart: null, sessStartWh: 0, sessPeak: 0, belowSince: null, lastOk: 0,
+          dayKey: "", dayStartWh: null, dayPeak: 0, sessStart: null, sessStartWh: 0, sessPeak: 0, belowSince: null, lastOk: 0, lastTick: 0,
         };
         try { const last = this.stats?.sessions(lc.id, 1)[0]; if (last && last.end) it.state.lastSession = { start: last.start, end: last.end, kwh: last.kwh, peakW: last.peak_w }; } catch { /* egal */ }
         this.inner.set(lc.id, it);
       }
       const s = it.state;
-      s.label = lc.label; s.icon = lc.icon; s.ip = lc.ip; s.mode = lc.mode; s.includeInHouse = lc.includeInHouse;
+      s.label = lc.label; s.icon = lc.icon; s.ip = lc.ip; s.mode = lc.mode; s.kind = lc.kind ?? "load"; s.includeInHouse = lc.includeInHouse;
       try {
-        const r = await this.read(lc.ip, lc.channel);
-        this.apply(it, lc, r, now);
+        const isSrc = (lc.kind ?? "load") !== "load";
+        const r = isSrc ? await this.readSrc(lc.ip, lc.channel) : await this.read(lc.ip, lc.channel);
+        if (isSrc) this.applySource(it, lc, r, now); else this.apply(it, lc, r, now);
       } catch (e) {
         s.error = e instanceof Error ? e.message : String(e);
         if (now - it.lastOk > AUSFALL_MS) { s.available = false; s.powerW = 0; s.on = false; s.running = false; }
       }
     }));
+  }
+
+  /** Solar und externer Akku: Leistung und Tagesenergie (aus der Leistung aufsummiert). */
+  private applySource(it: Inner, lc: LoadConfig, r: LoadReading, now: number): void {
+    const s = it.state;
+    s.available = true; s.error = null; it.lastOk = now;
+    s.voltage = r.voltage; s.currentA = r.currentA; s.tempC = r.tempC; s.totalKwh = null;
+    let p = r.powerW;
+    if (lc.kind === "solar") p = Math.abs(p);
+    else if (lc.invert) p = -p;
+    p = Math.round(p * 10) / 10;
+    s.powerW = p; s.on = Math.abs(p) >= 1; s.running = Math.abs(p) >= lc.minW;
+    const dk = dayKey(new Date(now));
+    if (it.dayKey !== dk) { it.dayKey = dk; it.dayPeak = 0; }
+    it.dayPeak = Math.max(it.dayPeak, Math.abs(p));
+    if (it.lastTick > 0) {
+      const h = Math.min(now - it.lastTick, 15000) / 3.6e6;
+      const a = lc.kind === "solar" ? Math.max(0, p) * h : Math.max(0, p) * h;
+      const b = lc.kind === "battery" ? Math.max(0, -p) * h : 0;
+      try { this.stats?.sourceAdd(dk, lc.id, a, b, Math.abs(p)); } catch { /* egal */ }
+    }
+    it.lastTick = now;
+    try {
+      const row = this.stats?.sourceDaily(dk, dk, lc.id)[0];
+      if (row) { s.todayKwh = row.kwh; s.todayKwh2 = row.kwh2; s.peakTodayW = row.peak_w; }
+    } catch { /* egal */ }
+  }
+
+  /** Summe der externen Quellen für die Energiebilanz (W). */
+  extra(): { pv: number; chg: number; dis: number } {
+    const o = { pv: 0, chg: 0, dis: 0 };
+    for (const s of this.state()) {
+      if (!s.available) continue;
+      if (s.kind === "solar") o.pv += Math.max(0, s.powerW);
+      else if (s.kind === "battery") { if (s.powerW >= 0) o.chg += s.powerW; else o.dis += -s.powerW; }
+    }
+    return o;
   }
 
   private apply(it: Inner, lc: LoadConfig, r: LoadReading, now: number): void {
@@ -179,6 +224,6 @@ export class LoadMonitor {
 
   /** Leistung der Verbraucher, die NICHT im Hausverbrauch mitgezählt werden sollen. */
   excludedW(): number {
-    return this.state().reduce((a, s) => a + (s.available && !s.includeInHouse ? s.powerW : 0), 0);
+    return this.state().reduce((a, s) => a + (s.available && s.kind === "load" && !s.includeInHouse ? s.powerW : 0), 0);
   }
 }

@@ -125,3 +125,35 @@ test("Verbraucher-Daten: 30 Tage nach Entfernen aus der Konfiguration geloescht,
   assert.equal(stats.sessions("alt", 5).length, 0);
   assert.equal(stats.loadDaily("2000-01-01", "2100-01-01", "neu").length, 1, "aktiver Verbraucher bleibt");
 });
+
+test("Solar und Akku: Quellen gehen in Solar, Laden/Entladen und Hausverbrauch ein, Tagesenergie wird aufsummiert", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "zo-src-"));
+  const stats = new Stats(join(dir, "h.db"));
+  const cfg = normalizeLoads([
+    { id: "pv1", kind: "solar", label: "Balkon", ip: "1.1.1.1" },
+    { id: "ak1", kind: "battery", label: "Akku", ip: "1.1.1.2" },
+    { id: "v1", kind: "load", label: "Herd", ip: "1.1.1.3", includeInHouse: false },
+  ]);
+  assert.equal(cfg[0].kind, "solar"); assert.equal(cfg[1].kind, "battery"); assert.equal(cfg[2].includeInHouse, false);
+  assert.equal(cfg[0].includeInHouse, true);
+  const vals: Record<string, number> = { "1.1.1.1": -300, "1.1.1.2": -500 };
+  const rd = async (ip: string): Promise<any> => ({ on: true, powerW: vals[ip], voltage: 230, currentA: 1, totalWh: null, tempC: null });
+  const mon = new LoadMonitor(() => cfg, stats, () => {}, async () => ({ on: true, powerW: 1000, voltage: 230, currentA: 4, totalWh: 1, tempC: null }), 1, rd);
+  let t = Date.now();
+  await mon.pollOnce(t);
+  // Solar: Betrag; Akku: Shelly meldet -500 (Lieferung) = Entladen, wenn nicht umgekehrt -> negativ = Entladen
+  assert.deepEqual(mon.extra(), { pv: 300, chg: 0, dis: 500 });
+  assert.equal(mon.excludedW(), 1000, "nur der Verbraucher (Herd) ist ausgeschlossen, Quellen nicht");
+  vals["1.1.1.1"] = 400; vals["1.1.1.2"] = 200;
+  for (let i = 0; i < 400; i++) { t += 10_000; await mon.pollOnce(t); } // ~67 min in 10-s-Schritten
+  const s = mon.state();
+  const pv = s.find((x) => x.id === "pv1")!, ak = s.find((x) => x.id === "ak1")!;
+  assert.equal(pv.kind, "solar"); assert.equal(pv.powerW, 400);
+  assert.equal(ak.powerW, 200); assert.deepEqual(mon.extra(), { pv: 400, chg: 200, dis: 0 });
+  assert.ok(pv.todayKwh > 0, "Solar heute aufsummiert");
+  assert.ok(ak.todayKwh > 0, "geladen aufsummiert");
+  // Tabelle fuer Bericht
+  const d = new Date(t); const p = (n: number) => (n < 10 ? "0" + n : String(n));
+  const key = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  assert.equal(stats.sourceDaily(key, key).length, 2);
+});

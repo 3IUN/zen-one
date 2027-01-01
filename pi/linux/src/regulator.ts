@@ -1540,7 +1540,8 @@ export class Regulator {
     const grid = st.gridOnline ? st.gridPower : 0;
     const imp = Math.max(0, grid);
     const exp = Math.max(0, -grid);
-    const home = Math.max(0, pv + imp + dis - exp - chg - this.loadMon.excludedW());
+    const x = this.loadMon.extra();
+    const home = Math.max(0, pv + x.pv + imp + dis + x.dis - exp - chg - x.chg - this.loadMon.excludedW());
     const socVals = avail.map((d) => d.soc).filter((v): v is number => v !== null);
     const soc = socVals.length ? socVals.reduce((a, v) => a + v, 0) / socVals.length : null;
     const devDis = st.devices.map((d) => (d.available ? Math.round(deviceDischarge(d)) : 0));
@@ -1549,9 +1550,9 @@ export class Regulator {
     this.stats.add({
       ts: Math.floor(Date.now() / 1000),
       grid,
-      pv,
-      dis,
-      chg,
+      pv: pv + x.pv,
+      dis: dis + x.dis,
+      chg: chg + x.chg,
       home,
       soc,
       setpoint: this.lastSetpointForSample ?? this.cfg.regulation.setpoint,
@@ -2061,17 +2062,19 @@ export class Regulator {
 
   /** Verbraucher im Bericht: je Tag (Zählweise „Tag“) oder je Nacht (Zählweise „Vorgang“, z. B. Auto laden). */
   loadReport(fromSec: number, toSec: number): {
-    list: Array<{ id: string; label: string; icon: string; mode: string }>;
-    days: Array<{ date: string; id: string; kwh: number; peak_w: number }>;
+    list: Array<{ id: string; label: string; icon: string; mode: string; kind: string }>;
+    days: Array<{ date: string; id: string; kwh: number; kwh2?: number; peak_w: number }>;
     nights: Array<{ night: string; id: string; kwh: number; count: number; peak_w: number }>;
   } {
     const loads = this.cfg.loads ?? [];
-    const list = loads.map((l) => ({ id: l.id, label: l.label, icon: l.icon, mode: l.mode }));
+    const list = loads.map((l) => ({ id: l.id, label: l.label, icon: l.icon, mode: l.mode, kind: l.kind ?? "load" }));
     if (!this.stats || !list.length) return { list, days: [], nights: [] };
     const p2 = (n: number) => (n < 10 ? "0" + n : String(n));
     const d = (t: number) => { const x = new Date(t * 1000); return `${x.getFullYear()}-${p2(x.getMonth() + 1)}-${p2(x.getDate())}`; };
-    const dayIds = new Set(loads.filter((l) => l.mode !== "sessions").map((l) => l.id));
-    const days = this.stats.loadDaily(d(fromSec), d(toSec)).filter((x) => dayIds.has(x.id));
+    const dayIds = new Set(loads.filter((l) => l.mode !== "sessions" && (l.kind ?? "load") === "load").map((l) => l.id));
+    const srcIds = new Set(loads.filter((l) => (l.kind ?? "load") !== "load").map((l) => l.id));
+    const days: Array<{ date: string; id: string; kwh: number; kwh2?: number; peak_w: number }> = this.stats.loadDaily(d(fromSec), d(toSec)).filter((x) => dayIds.has(x.id));
+    days.push(...this.stats.sourceDaily(d(fromSec), d(toSec)).filter((x) => srcIds.has(x.id)));
     // Nacht = 12 Uhr mittags bis 12 Uhr am nächsten Tag, benannt nach dem Tag, an dem sie beginnt.
     const nights: Array<{ night: string; id: string; kwh: number; count: number; peak_w: number }> = [];
     for (const l of loads.filter((x) => x.mode === "sessions")) {
@@ -2269,9 +2272,9 @@ export class Regulator {
         return t ? { sunrise: t.sunrise, sunset: t.sunset, lat: cfg.location?.lat, lon: cfg.location?.lon } : null;
       })(),
       totals: {
-        pv: Math.round(avail.reduce((a, d) => a + devicePv(d), 0)),
-        discharge: Math.round(avail.reduce((a, d) => a + deviceDischarge(d), 0)),
-        charge: Math.round(avail.reduce((a, d) => a + (d.outputPackPower ?? 0), 0)),
+        pv: Math.round(avail.reduce((a, d) => a + devicePv(d), 0) + this.loadMon.extra().pv),
+        discharge: Math.round(avail.reduce((a, d) => a + deviceDischarge(d), 0) + this.loadMon.extra().dis),
+        charge: Math.round(avail.reduce((a, d) => a + (d.outputPackPower ?? 0), 0) + this.loadMon.extra().chg),
         socAvg,
         available: avail.length,
         count: cfg.devices.length,

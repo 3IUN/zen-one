@@ -260,6 +260,10 @@ export interface LoadConfig {
   minW: number;
   /** Zählweise: je zusammenhängendem Vorgang (z. B. Laden) oder je Tag */
   mode: "sessions" | "days";
+  /** Art: Verbraucher (Standard), Solarquelle (z. B. Wechselrichter am Shelly) oder externer Akku */
+  kind?: "load" | "solar" | "battery";
+  /** Akku: Vorzeichen umdrehen (Standard: Shelly zeigt Verbrauch = Laden) */
+  invert?: boolean;
 }
 
 export interface AppConfig {

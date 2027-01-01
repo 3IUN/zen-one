@@ -15,7 +15,7 @@ import { scanLanDevices } from "./io/lan_scan.ts";
 import type { Regulator } from "./regulator.ts";
 import { checkUpdate, runUpdate } from "./update.ts";
 import { readDeviceInfo } from "./io/device_rpc.ts";
-import { readShellyLoad, shellyName } from "./io/shelly_load.ts";
+import { readShellyLoad, readShellySource, shellyName } from "./io/shelly_load.ts";
 import { buildDiagnostics, buildLogOnly, collectDeviceInfo, branchWarning, buildSource, editionLabel, GITHUB_REPO } from "./diagnostics.ts";
 import { reportCsv, reportPdf } from "./report_export.ts";
 import { APP_NAME, VERSION } from "./version.ts";
@@ -330,7 +330,7 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       const ip = String(body?.ip ?? "").trim();
       if (!ip) return sendJson(res, 400, { ok: false, error: "ip fehlt" });
       try {
-        const r = await readShellyLoad(ip, Number(body?.channel) || 0, 4000);
+        const r = body?.kind === "solar" || body?.kind === "battery" ? await readShellySource(ip, Number(body?.channel) || 0, 4000) : await readShellyLoad(ip, Number(body?.channel) || 0, 4000);
         let name = "";
         try { name = await shellyName(ip, 3000); } catch { /* Name ist optional */ }
         return sendJson(res, 200, { ok: true, name, reading: r });

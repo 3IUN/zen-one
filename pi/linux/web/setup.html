@@ -405,6 +405,14 @@
     <div class="row"><button class="sec" onclick="addLoad()">+ Verbraucher hinzufügen</button></div>
   </section>
 
+  <!-- Erzeuger und Speicher (Shelly): Solar und externer Akku -->
+  <section class="card fsec settings-only" id="sec-src">
+    <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.6"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/></svg></span> Erzeuger und Speicher (Shelly)</h2>
+    <div class="msg">Für Solarquellen außerhalb von Zendure (zum Beispiel ein Wechselrichter an einem Shelly) und für einen externen Akku. Die Werte gehen in „Solar“, „Batterie geladen/entladen“ und in den Hausverbrauch ein und bekommen eine eigene Kachel. Die Regelung bleibt unverändert, sie sieht Änderungen weiter über den Netzzähler. Für den Akku brauchst du einen Shelly, der die Richtung misst (zum Beispiel Plus PM Mini oder Pro EM). Es wird nur gelesen.</div>
+    <div id="srcList" style="margin-top:10px"></div>
+    <div class="row"><button class="sec" onclick="addSource()">+ Solarquelle oder Akku hinzufügen</button></div>
+  </section>
+
   <section class="card fsec settings-only" id="sec-loc">
     <h2><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s6.5-5.9 6.5-11a6.5 6.5 0 1 0-13 0c0 5.1 6.5 11 6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg></span> Standort</h2>
     <div class="grid2">
@@ -1026,6 +1034,40 @@ function renderSummary(){
 
 // ---- Verbraucher (Shelly) ----
 const LOAD_ICON_NAMES = { car: 'Auto', bike: 'E-Bike / Roller', washer: 'Waschmaschine', dryer: 'Trockner', dish: 'Geschirrspüler', fridge: 'Kühlschrank', freezer: 'Gefrierschrank / Truhe', oven: 'Backofen', cooker: 'Herd / Kochfeld', boiler: 'Warmwasser / Boiler', heat: 'Heizung / Wärmepumpe', pump: 'Pumpe', ac: 'Klimaanlage', pc: 'Computer / Büro', light: 'Beleuchtung', plug: 'Steckdose', bolt: 'Sonstiges' };
+function srcRowHtml(l){
+  const k = l.kind === 'battery' ? 'battery' : 'solar';
+  return `<div class="dev loadrow srcrow" data-id="${esc(l.id || '')}" style="margin-bottom:12px">
+    <div class="grid2">
+      <label>Art <select data-f="kind" onchange="srcKindChanged(this)"><option value="solar" ${k === 'solar' ? 'selected' : ''}>Solarquelle (Wechselrichter)</option><option value="battery" ${k === 'battery' ? 'selected' : ''}>Externer Akku</option></select></label>
+      <label>Name <input type="text" data-f="label" value="${esc(l.label || '')}" placeholder="${k === 'battery' ? 'z. B. Akku Keller' : 'z. B. Balkonkraftwerk'}"></label>
+      <label>IP-Adresse des Shelly <input type="text" data-f="ip" value="${esc(l.ip || '')}" placeholder="z. B. 192.168.1.50"></label>
+      <label>Kanal <input type="number" data-f="channel" min="0" max="3" value="${Number(l.channel) || 0}"></label>
+      <label>Gilt als aktiv ab (W) <input type="number" data-f="minW" min="1" max="2000" value="${Number(l.minW) || 20}"></label>
+    </div>
+    <label class="chk srcinv" style="${k === 'battery' ? '' : 'display:none'}"><input type="checkbox" data-f="invert" ${l.invert ? 'checked' : ''}> Vorzeichen umkehren</label>
+    <div class="msg srcinvmsg" style="margin:2px 0 6px;${k === 'battery' ? '' : 'display:none'}">Standard: Der Shelly zeigt positiv, wenn der Akku lädt (er „verbraucht“), und negativ beim Entladen. Lädt die Kachel beim Entladen, setze den Haken.</div>
+    <div class="row">
+      <button class="sec" type="button" onclick="testLoad(this)">Testen</button>
+      <button class="sec" type="button" onclick="removeSource(this)">Entfernen</button>
+      <span class="loadmsg msg" style="margin:0"></span>
+    </div>
+  </div>`;
+}
+function srcKindChanged(sel){
+  const row = sel.closest('.srcrow'), b = sel.value === 'battery';
+  row.querySelector('.srcinv').style.display = b ? '' : 'none';
+  row.querySelector('.srcinvmsg').style.display = b ? '' : 'none';
+}
+function removeSource(btn){
+  const row = btn.closest('.srcrow');
+  if (row) row.remove();
+  if (!document.querySelector('#srcList .srcrow')) $('srcList').innerHTML = '<div class="msg">Noch keine eingetragen.</div>';
+}
+function addSource(){
+  const rows = collectLoads(true);
+  rows.push({ id: '', kind: 'solar', label: '', ip: '', channel: 0, minW: 20 });
+  renderLoads(rows);
+}
 function loadRowHtml(l){
   const opts = Object.keys(LOAD_ICON_NAMES).map((k) => `<option value="${k}" ${l.icon === k ? 'selected' : ''}>${LOAD_ICON_NAMES[k]}</option>`).join('');
   return `<div class="dev loadrow" data-id="${esc(l.id || '')}" style="margin-bottom:12px">
@@ -1049,8 +1091,11 @@ function loadRowHtml(l){
 async function renderLoads(list){
   const box = $('loadList');
   if (!box) return;
-  try { const r = await fetch('/api/buildinfo'); const b = await r.json(); if (/ESP/i.test(String(b.edition || ''))) { const sec = $('sec-loads'); if (sec) sec.style.display = 'none'; return; } } catch (e) {}
-  box.innerHTML = (list || []).map(loadRowHtml).join('') || '<div class="msg">Noch keiner eingetragen.</div>';
+  try { const r = await fetch('/api/buildinfo'); const b = await r.json(); if (/ESP/i.test(String(b.edition || ''))) { for (const id of ['sec-loads', 'sec-src']) { const sec = $(id); if (sec) sec.style.display = 'none'; } return; } } catch (e) {}
+  const isSrc = (l) => l.kind === 'solar' || l.kind === 'battery';
+  box.innerHTML = (list || []).filter((l) => !isSrc(l)).map(loadRowHtml).join('') || '<div class="msg">Noch keiner eingetragen.</div>';
+  const sb = $('srcList');
+  if (sb) sb.innerHTML = (list || []).filter(isSrc).map(srcRowHtml).join('') || '<div class="msg">Noch keine eingetragen.</div>';
 }
 function addLoad(){
   const rows = collectLoads(true);
@@ -1063,17 +1108,23 @@ function removeLoad(btn){
   if (!document.querySelector('#loadList .loadrow')) $('loadList').innerHTML = '<div class="msg">Noch keiner eingetragen.</div>';
 }
 function collectLoads(keepEmpty){
-  return [...document.querySelectorAll('#loadList .loadrow')].map((row) => {
+  const loads = [...document.querySelectorAll('#loadList .loadrow')].map((row) => {
     const f = (n) => row.querySelector(`[data-f="${n}"]`);
-    return { id: row.dataset.id || '', label: f('label').value.trim(), ip: f('ip').value.trim(), icon: f('icon').value, channel: num(f('channel').value, 0), minW: num(f('minW').value, 50), mode: f('mode').value, includeInHouse: f('includeInHouse').checked };
-  }).filter((l) => keepEmpty || l.ip);
+    return { id: row.dataset.id || '', kind: 'load', label: f('label').value.trim(), ip: f('ip').value.trim(), icon: f('icon').value, channel: num(f('channel').value, 0), minW: num(f('minW').value, 50), mode: f('mode').value, includeInHouse: f('includeInHouse').checked };
+  });
+  const srcs = [...document.querySelectorAll('#srcList .srcrow')].map((row) => {
+    const f = (n) => row.querySelector(`[data-f="${n}"]`);
+    const kind = f('kind').value;
+    return { id: row.dataset.id || '', kind, label: f('label').value.trim(), ip: f('ip').value.trim(), channel: num(f('channel').value, 0), minW: num(f('minW').value, 20), invert: kind === 'battery' && f('invert').checked };
+  });
+  return [...loads, ...srcs].filter((l) => keepEmpty || l.ip);
 }
 async function testLoad(btn){
   const row = btn.closest('.loadrow'), m = row.querySelector('.loadmsg');
   const ip = row.querySelector('[data-f="ip"]').value.trim(), ch = num(row.querySelector('[data-f="channel"]').value, 0);
   m.className = 'loadmsg msg'; m.textContent = 'teste …';
   try {
-    const r = await fetch('/api/test/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip, channel: ch }) });
+    const r = await fetch('/api/test/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip, channel: ch, kind: (row.querySelector('[data-f="kind"]') || {}).value || 'load' }) });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'keine Antwort');
     const x = j.reading || {};

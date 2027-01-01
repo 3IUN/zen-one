@@ -134,6 +134,7 @@ export class Stats {
       date TEXT NOT NULL, id TEXT NOT NULL, start_wh REAL NOT NULL, end_wh REAL NOT NULL, peak_w REAL NOT NULL DEFAULT 0,
       PRIMARY KEY (date, id)
     )`);
+    this.db.exec(`CREATE TABLE IF NOT EXISTS source_daily (date TEXT NOT NULL, id TEXT NOT NULL, a_wh REAL NOT NULL DEFAULT 0, b_wh REAL NOT NULL DEFAULT 0, peak_w REAL NOT NULL DEFAULT 0, PRIMARY KEY(date, id))`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS load_removed (id TEXT PRIMARY KEY, since INTEGER NOT NULL)`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS load_sessions (
       id TEXT NOT NULL, start_ts INTEGER NOT NULL, end_ts INTEGER, wh REAL NOT NULL DEFAULT 0, peak_w REAL NOT NULL DEFAULT 0, open INTEGER NOT NULL DEFAULT 1,
@@ -282,6 +283,23 @@ export class Stats {
       .run(start, Math.max(totalWh, start), Math.max(row.peak_w, powerW), date, id);
   }
 
+  /** Erzeuger/Speicher: Energie des Tages fortschreiben (a = Erzeugung bzw. Laden, b = Entladen), in Wh. */
+  sourceAdd(date: string, id: string, aWh: number, bWh: number, peakW: number): void {
+    this.db
+      .prepare(
+        `INSERT INTO source_daily(date, id, a_wh, b_wh, peak_w) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(date, id) DO UPDATE SET a_wh = a_wh + excluded.a_wh, b_wh = b_wh + excluded.b_wh, peak_w = MAX(peak_w, excluded.peak_w)`,
+      )
+      .run(date, id, Math.max(0, aWh), Math.max(0, bWh), Math.max(0, peakW));
+  }
+
+  sourceDaily(fromDate: string, toDate: string, id?: string): Array<{ date: string; id: string; kwh: number; kwh2: number; peak_w: number }> {
+    const rows = this.db
+      .prepare(`SELECT date, id, a_wh, b_wh, peak_w FROM source_daily WHERE date >= ? AND date <= ? ${id ? "AND id = ?" : ""} ORDER BY date, id`)
+      .all(...(id ? [fromDate, toDate, id] : [fromDate, toDate])) as Array<{ date: string; id: string; a_wh: number; b_wh: number; peak_w: number }>;
+    return rows.map((r) => ({ date: String(r.date), id: String(r.id), kwh: r2(Number(r.a_wh) / 1000), kwh2: r2(Number(r.b_wh) / 1000), peak_w: Math.round(Number(r.peak_w)) }));
+  }
+
   loadDaily(fromDate: string, toDate: string, id?: string): Array<{ date: string; id: string; kwh: number; peak_w: number }> {
     const rows = this.db
       .prepare(
@@ -298,7 +316,7 @@ export class Stats {
   pruneLoads(activeIds: string[], nowSec: number, days = 30): string[] {
     const active = new Set(activeIds);
     const known = new Set<string>();
-    for (const t of ["load_daily", "load_sessions"]) {
+    for (const t of ["load_daily", "load_sessions", "source_daily"]) {
       for (const r of this.db.prepare(`SELECT DISTINCT id FROM ${t}`).all() as Array<{ id: string }>) known.add(String(r.id));
     }
     for (const r of this.db.prepare("SELECT id FROM load_removed").all() as Array<{ id: string }>) known.add(String(r.id));
@@ -310,6 +328,7 @@ export class Stats {
       if (nowSec - row.since >= days * 86400) {
         this.db.prepare("DELETE FROM load_daily WHERE id = ?").run(id);
         this.db.prepare("DELETE FROM load_sessions WHERE id = ?").run(id);
+        this.db.prepare("DELETE FROM source_daily WHERE id = ?").run(id);
         this.db.prepare("DELETE FROM load_removed WHERE id = ?").run(id);
         deleted.push(id);
       }
