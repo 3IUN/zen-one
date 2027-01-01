@@ -132,7 +132,7 @@ svg.links{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible
 .node:not(.on) .val,.node:not(.on) .n-top{opacity:.7}
 .pv{grid-area:pv}.grid{grid-area:grid}.bat{grid-area:bat}
 .loads{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:12px 12px;margin-top:30px;justify-content:center}
-.node.load{width:214px;flex:0 0 214px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 8px;padding:8px 12px;border-radius:16px}
+.node.load{min-width:0;flex:0 0 214px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:1px 8px;padding:8px 12px;border-radius:16px}
 .node.load .n-top{grid-column:1;grid-row:1;margin:0;min-width:0}
 .node.load .n-top .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.04em}
 .node.load .val{grid-column:2;grid-row:1;margin:0;font-size:.62em;line-height:1}
@@ -1464,6 +1464,19 @@ class ZoFlow extends HTMLElement {
     if (!stage || !hub) return;
     const sr = stage.getBoundingClientRect();
     if (!sr.width || !sr.height) return;
+    {
+      // Verbraucher-Kacheln: ab 2 Kacheln nebeneinander füllen sie die Breite; eine einzelne bleibt normal breit.
+      // Kompaktansicht: alle Kacheln füllen immer die Breite (auf schmalen Bildschirmen eine je Reihe).
+      const lt = this._$$('.node.load');
+      if (lt.length) {
+        const cmp = this.classList.contains('cmp');
+        for (const t of lt) t.style.flex = cmp ? '1 1 200px' : '1 1 214px';
+        if (!cmp) {
+          const tops = lt.map((t) => Math.round(t.getBoundingClientRect().top));
+          lt.forEach((t, i) => { if (tops.filter((y) => Math.abs(y - tops[i]) <= 4).length < 2) t.style.flex = '0 0 214px'; });
+        }
+      }
+    }
     const hr = hub.getBoundingClientRect();
     const cx = hr.left + hr.width / 2 - sr.left;
     const cy = hr.top + hr.height / 2 - sr.top;
