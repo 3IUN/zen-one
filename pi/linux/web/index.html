@@ -265,20 +265,6 @@
     </div>
   </div>
 
-  <div class="panel" id="nightPanel" style="display:none">
-    <h2 id="nightTitle">Ladevorgänge pro Nacht</h2>
-    <svg class="chart" id="nightChart" viewBox="0 0 900 180" preserveAspectRatio="none" style="height:180px"></svg>
-    <div class="legend" id="nightLegend"></div>
-    <div id="nightTotals" class="muted" style="margin-top:6px"></div>
-  </div>
-
-  <div class="panel" id="loadPanel" style="display:none">
-    <h2>Verbraucher pro Tag</h2>
-    <svg class="chart" id="loadChart" viewBox="0 0 900 180" preserveAspectRatio="none" style="height:180px"></svg>
-    <div class="legend" id="loadLegend"></div>
-    <div id="loadTotals" class="muted" style="margin-top:6px"></div>
-  </div>
-
   <div class="panel">
     <h2>Typischer Tagesverlauf (Mittel je Uhrzeit)</h2>
     <svg class="chart" id="hourChart" viewBox="0 0 900 200" preserveAspectRatio="none" style="height:200px"></svg>
@@ -327,6 +313,23 @@
       <span class="muted">· Dauer eines Regelzyklus inkl. Geräteabfrage</span>
     </div>
     <div class="msg muted" id="zyklusEmpty" style="display:none;margin-top:6px">Noch keine Zyklusdauer-Daten – wird ab jetzt bei jedem Zyklus gemessen.</div>
+  </div>
+
+  <div class="panel" id="loadsSection" style="display:none">
+    <h2>Verbraucher</h2>
+  <div id="nightPanel" style="display:none">
+      <h3 id="nightTitle" style="margin:14px 0 6px;font-size:13px;color:var(--mut);font-weight:600">Ladevorgänge pro Nacht</h3>
+    <svg class="chart" id="nightChart" viewBox="0 0 900 180" preserveAspectRatio="none" style="height:180px"></svg>
+    <div class="legend" id="nightLegend"></div>
+    <div id="nightTotals" class="muted" style="margin-top:6px"></div>
+  </div>
+
+  <div id="loadPanel" style="display:none">
+      <h3 style="margin:14px 0 6px;font-size:13px;color:var(--mut);font-weight:600">Verbraucher pro Tag (kWh)</h3>
+    <svg class="chart" id="loadChart" viewBox="0 0 900 180" preserveAspectRatio="none" style="height:180px"></svg>
+    <div class="legend" id="loadLegend"></div>
+    <div id="loadTotals" class="muted" style="margin-top:6px"></div>
+  </div>
   </div>
 
   <div class="panel">
@@ -913,6 +916,7 @@ function renderReport(j) {
   drawDays(j.days || []);
   drawLoads(j.loads || null, j.days || []);
   drawNights(j.loads || null, j.days || []);
+  document.getElementById('loadsSection').style.display = (document.getElementById('nightPanel').style.display === 'none' && document.getElementById('loadPanel').style.display === 'none') ? 'none' : '';
   drawHours(j.hourly || []);
   drawBefehl(j);
   drawStoer(j);
