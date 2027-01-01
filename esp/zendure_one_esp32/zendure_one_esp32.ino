@@ -207,6 +207,7 @@ struct DevLive {
   String serial;
   // Regelzustand (überlebt Polls)
   bool dischargeLocked = false;
+  bool cellProtected = false;     // Zellspannungs-Schutz: Entladen wegen zu niedriger Pack-Spannung gesperrt
   bool maxSocLogged = false;
   int realDirection = -1;
   int reversalHoldCount = 0;
@@ -249,6 +250,11 @@ static int g_chargeLimit[MAX_RDEV];
 static String g_lastSchedKey = "";
 static int g_ndev = 0;
 static int g_manualDisW[MAX_RDEV];   // manuelles Entladen je Geraet (W, 0 = aus), nur RAM wie in der Node-Edition
+// Plansperre: voller Akku kurz freigegeben (alle voll), bei >30 W Akku-Entladen in 3 Pruefungen wieder gesperrt
+static bool g_fullRelOn[MAX_RDEV];
+static int g_fullRelCnt[MAX_RDEV];
+static const int FULL_RELOCK_W = 30;
+static const int FULL_CONFIRM_N = 3;
 static int g_holdKey[MAX_RDEV];      // zuletzt geschriebener Halte-Zustand: >0 Laden (W), <0 manuelles Entladen (-W), 0 = Regelung
 static String g_socSyncKey[MAX_RDEV];
 
@@ -987,6 +993,7 @@ static void buildSnapshot() {
     o["manualActive"] = (!(d["dischargeAllowed"] | true) && !(d["reverse"] | true) && (d["inputLimit"] | 0) > 0);
     o["manualDischargeW"] = (idx < MAX_RDEV) ? g_manualDisW[idx] : 0;
     o["coldKick"] = false;
+    o["cellProtected"] = lv.cellProtected;
     o["capacityKwh"] = d["capacityKwh"] | 0;
     o["gridOffModeConfig"] = d["gridOffMode"] | 0;
     o["gridOffMode"] = lv.gridOffMode;
@@ -1053,6 +1060,7 @@ static void runCycle() {
   applyMonthlyMinSoc(nowT2);
   applySchedulePlan(nowT2);
   if (nDev() > 0) {
+    updateCellProtection();
     syncSocLimits();
     calculate();
   } else {
@@ -2014,6 +2022,7 @@ static void applySchedulePlan(time_t now) {
   bool dry = ESP_FORCE_DRYRUN || (g_cfg["dryRun"] | true);
   if (changed) {
     g_lastSchedKey = key;
+    for (int i = 0; i < MAX_RDEV; i++) { g_fullRelOn[i] = false; g_fullRelCnt[i] = 0; }
     if (sr.active) {
       String lbl = sr.windowIdx >= 0 ? ("Fenster " + String(sr.windowIdx + 1)) : String("ausserhalb");
       logLine("Zeitplan: " + lbl + " -> Modus " + sr.mode);
@@ -2028,6 +2037,7 @@ static void applySchedulePlan(time_t now) {
   }
   if (!sr.active) {
     for (int i = 0; i < nDev(); i++) if (g_chargeLimit[i] > 0) g_chargeLimit[i] = 0;
+    for (int i = 0; i < MAX_RDEV; i++) { g_fullRelOn[i] = false; g_fullRelCnt[i] = 0; }
     return;
   }
 
@@ -2040,7 +2050,27 @@ static void applySchedulePlan(time_t now) {
     if (sr.windowIdx >= 0 && !sDevInWindow(w, g_rd[i].id)) m = outsideMode;
 
     if (m == "locked") {
-      g_eff[i].dischargeAllowed = false;
+      // Voller Akku in der Plansperre: erst freigeben, wenn ALLE Geraete voll sind (Surfer 9.2.2),
+      // wieder sperren, wenn der Akku selbst > 30 W entlaedt (3 Pruefungen bestaetigt).
+      const DevLive& dl = g_live[i];
+      bool full = dl.available && (dl.socLimit == 1 || dl.soc >= 100);
+      bool allFull = true;
+      for (int j = 0; j < nDev(); j++) {
+        const DevLive& x = g_live[j];
+        if (!(x.available && (x.socLimit == 1 || x.soc >= 100))) { allFull = false; break; }
+      }
+      if (g_fullRelOn[i]) {
+        if (!full && dl.packInputPower > FULL_RELOCK_W) {
+          if (++g_fullRelCnt[i] >= FULL_CONFIRM_N) { g_fullRelOn[i] = false; g_fullRelCnt[i] = 0; g_eff[i].dischargeAllowed = false; }
+        } else {
+          g_fullRelCnt[i] = 0;
+        }
+      } else if (full && allFull) {
+        g_fullRelOn[i] = true; g_fullRelCnt[i] = 0;
+        logLine(g_eff[i].label + ": alle Akkus voll in Plansperre -> Entladen kurz freigegeben");
+      } else {
+        g_eff[i].dischargeAllowed = false;
+      }
     } else if (m == "charge") {
       g_eff[i].dischargeAllowed = false;
       int targetSoc = 100;
@@ -2089,6 +2119,35 @@ static int dischargeResetMarginFor(int idx) {
   return m;
 }
 
+// Zellspannungs-Schutz (Geraetesicherheit): Entladen sperren unter blockBelow, freigeben ab releaseAbove.
+// Config: safety { enabled (Standard an), blockBelow (2.9 V), releaseAbove (3.1 V) }
+static void updateCellProtection() {
+  JsonObject sf = g_cfg["safety"].as<JsonObject>();
+  bool enabled = sf.isNull() ? true : (sf["enabled"] | true);
+  float blockBelow = sf.isNull() ? 2.9f : cfgFloat(sf["blockBelow"], 2.9f);
+  float releaseAbove = sf.isNull() ? 3.1f : cfgFloat(sf["releaseAbove"], 3.1f);
+  for (int i = 0; i < nDev(); i++) {
+    DevLive& st = g_live[i];
+    const RegDev& c = g_eff[i];
+    bool has = st.available && st.packMinVolt > 0;
+    if (enabled && c.participates) {
+      if (has && st.packMinVolt < blockBelow) {
+        if (!st.cellProtected) logLine(c.label + ": Geraetesicherheit - Entladen gesperrt (Pack < " + String(blockBelow, 2) + " V)");
+        st.cellProtected = true;
+        st.dischargeLocked = true;
+      } else if (st.cellProtected && has && st.packMinVolt >= releaseAbove) {
+        st.cellProtected = false;
+        st.dischargeLocked = (st.socLimit == 2 || st.soc <= c.minSoc);
+        logLine(c.label + ": Geraetesicherheit - Entladen wieder freigegeben");
+      }
+    } else if (st.cellProtected) {
+      st.cellProtected = false;
+      st.dischargeLocked = (st.socLimit == 2 || st.soc <= c.minSoc);
+      logLine(c.label + ": Geraetesicherheit aus - Zellspannungs-Sperre aufgehoben");
+    }
+  }
+}
+
 static void computeDischargeWeights(int weight[], bool active[], const bool bypass[]) {
   for (int i = 0; i < nDev(); i++) {
     DevLive& st = g_live[i];
@@ -2097,6 +2156,7 @@ static void computeDischargeWeights(int weight[], bool active[], const bool bypa
       if (st.socLimit == 2 || st.soc <= c.minSoc) st.dischargeLocked = true;
       else if (st.soc >= c.minSoc + dischargeResetMarginFor(i)) st.dischargeLocked = false;
     }
+    if (st.cellProtected) st.dischargeLocked = true;
     if (!st.available || st.soc < 0 || !c.participates || g_manualDisW[i] > 0 || !c.dischargeAllowed || st.socLimit == 2 || st.dischargeLocked ||
         st.socStatus == 1 || (bypass && bypass[i])) {
       weight[i] = 0;
@@ -2678,6 +2738,14 @@ static void h_device_manual() {
   if (idx < 0 || idx >= (int)devs.size()) { sendJson(400, "{\"ok\":false,\"error\":\"Gerät nicht gefunden\"}"); return; }
   JsonObject dv = devs[idx];
   String action = in["action"] | "";
+  // Schutzmassnahmen gehen vor manuellem Laden/Entladen
+  if (idx < MAX_RDEV && (action == "start" || action == "discharge")) {
+    const char* why = nullptr;
+    if (g_cold[idx].active) why = "Kälte-Weckruf läuft";
+    else if (g_calib[idx].active) why = "Kalibrierung läuft";
+    else if (action == "discharge" && g_live[idx].cellProtected) why = "Zellspannungs-Schutz ist aktiv";
+    if (why) { sendJson(409, String("{\"ok\":false,\"error\":\"") + why + "\"}"); return; }
+  }
   if (action == "start") {
     int w = in["inputLimit"] | 0;
     int maxIn = dv["maxInputPower"] | 2400;
