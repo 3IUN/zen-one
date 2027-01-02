@@ -16,9 +16,9 @@
 </table>
 <p align="center"><sub>Bild anklicken für die volle Größe</sub></p>
 
-# ZEN ONE
+# ZEN ONE – Zendure Nulleinspeisung lokal regeln (Windows, Linux, Raspberry Pi, macOS, Android, ESP32)
 
-Regler, Dashboard und Konfigurator für Zendure SolarFlow – in einem Programm. Läuft auf Raspberry Pi, Windows, macOS, als ESP32-S3-Firmware und als Android-App. Das Dashboard öffnest du im Browser von Handy, Tablet, PC oder als Kiosk auf dem Echo Show.
+**ZEN ONE regelt deinen Zendure-Speicher auf Nulleinspeisung – lokal, ohne Cloud-Zwang und ohne Home Assistant.** Regler, Dashboard und Konfigurator für Zendure SolarFlow (800 Pro, 2400 AC/AC+/Pro u. a.), Hyper 2000, Hub, AIO und Ace in einem Programm. Es läuft unter **Windows**, **Linux**, auf dem **Raspberry Pi**, unter **macOS**, als **Android-App** und als **ESP32-S3-Firmware**. Das Dashboard öffnest du im Browser von Handy, Tablet, PC oder als Kiosk auf dem Echo Show.
 
 | Ordner | Edition | Technik |
 |---|---|---|
@@ -40,6 +40,29 @@ Regler, Dashboard und Konfigurator für Zendure SolarFlow – in einem Programm.
 - **Auswertung:** Statistik, Bericht mit Kalender und Tagesarchiv, CSV/PDF-Export. Der Verlauf reicht 30 Tage zurück (5-Minuten-Raster, auf dem ESP 15-Minuten-Raster), die Tageswerte bleiben dauerhaft.
 - **Überwachung:** Watchdog mit Meldungen per Signal/WhatsApp (CallMeBot) oder Webhook, Morgen- und Abendbericht.
 - **Update** per Knopf im Dashboard.
+
+## Häufige Fragen
+
+**Wie regle ich Zendure auf Nulleinspeisung, ohne Home Assistant?**
+Mit ZEN ONE. Das Programm liest deinen Netzzähler (Shelly Pro 3EM, Zendure Smart Meter, HomeWizard, Tasmota oder einen eigenen HTTP-Zähler) und steuert die Speicher direkt, lokal über die zenSDK-Schnittstelle (HTTP) oder über MQTT. Home Assistant und die Zendure-Cloud brauchst du nicht. Anleitung: [Zendure Nulleinspeisung ohne Home Assistant](https://github.com/3IUN/zen-one/wiki/Zendure-Nulleinspeisung-ohne-Home-Assistant).
+
+**Gibt es eine Zendure-Steuerung für Windows?**
+Ja. `zen-one-win-x64.exe` aus dem [Release](https://github.com/3IUN/zen-one/releases/latest) laden und starten, der Browser öffnet das Dashboard. Siehe [Zendure-Steuerung unter Windows](https://github.com/3IUN/zen-one/wiki/Zendure-Steuerung-unter-Windows).
+
+**Läuft die Zendure-Regelung auf Linux und dem Raspberry Pi?**
+Ja, als Dienst mit Node.js. Siehe [Zendure-Regelung auf Raspberry Pi und Linux](https://github.com/3IUN/zen-one/wiki/Zendure-Regelung-auf-Raspberry-Pi-und-Linux).
+
+**Kann ich Zendure lokal steuern, ganz ohne Cloud?**
+Ja. SolarFlow und Hyper sprechen lokal per HTTP (zenSDK), Hyper, Hub, AIO und Ace auch per lokalem MQTT. Die Cloud ist nur für Geräte nötig, die sonst nicht erreichbar sind, zum Beispiel eine Insel-Anlage. Jedes Gerät hat seine eigene Verbindung, eine Regelung steuert alle.
+
+**Welche Zendure-Geräte werden unterstützt?**
+SolarFlow (800 Pro, 2400 AC, 2400 AC+, 2400 Pro u. a.), Hyper 2000, Hub, AIO und Ace.
+
+**Kann ich Shelly als Verbraucher, Solarquelle oder Akku einbinden?**
+Ja, lokal und nur lesend: zum Beispiel Auto-Ladegerät, fremder Wechselrichter oder externer Akku. Siehe [Shelly einbinden](https://github.com/3IUN/zen-one/wiki/Shelly-einbinden).
+
+**Gibt es ein Dashboard und eine Statistik?**
+Ja: Energiefluss in Echtzeit, Statistik, Bericht mit Tagesarchiv, CSV/PDF-Export und ein Kiosk-Modus für Tablets und den Echo Show.
 
 ## Installation
 
