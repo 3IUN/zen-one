@@ -25,7 +25,7 @@ small{color:#8b97b3}
 <small id="passnote"></small>
 <label>Deckkraft: <b id="ov"></b></label><input id="opacity" type="range" min="30" max="100" step="5">
 <label>Weicher Rand (Breite): <b id="fv"></b></label><input id="fade" type="range" min="0" max="200" step="5">
-<label>Effekte (GPU-Last) <span style="color:#8b97b3">– ruhig: Ring, Puls und Sterne stehen still</span></label>
+<label>Effekte <span style="color:#8b97b3">– ruhig: Ring, Puls und Sterne stehen still (nützt vor allem mit GPU-Beschleunigung)</span></label>
 <select id="effects" style="width:100%;padding:7px 9px;border-radius:8px;border:1px solid #2a3a5c;background:#0a111f;color:#e8eefc;font:inherit"><option value="voll">voll (wie im Dash)</option><option value="ruhig">ruhig (weniger GPU)</option><option value="aus">aus (ohne Wetter, am sparsamsten)</option></select>
 <div class="chk"><input id="onTop" type="checkbox"><span>Immer im Vordergrund</span></div>
 <div class="chk"><input id="clickThrough" type="checkbox"><span>Klicks durchlassen (Umschalten mit Strg+Alt+Z)</span></div>
@@ -44,7 +44,7 @@ $('opacity').oninput = sync; $('fade').oninput = sync;
   $('user').value = s.user || '';
   $('passnote').textContent = s.canStorePass ? (s.hasPass ? 'Ein Passwort ist gespeichert (leer lassen = behalten).' : 'Das Passwort wird verschlüsselt gespeichert.') : 'Passwort kann auf diesem System nicht sicher gespeichert werden.';
   $('pass').disabled = !s.canStorePass;
-  $('opacity').value = s.opacity; $('fade').value = s.fade; $('effects').value = s.effects || 'ruhig';
+  $('opacity').value = s.opacity; $('fade').value = s.fade; $('effects').value = s.effects || 'voll';
   $('onTop').checked = s.onTop; $('clickThrough').checked = s.clickThrough; $('autostart').checked = s.autostart;
   sync();
 })();

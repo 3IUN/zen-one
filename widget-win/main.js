@@ -12,7 +12,7 @@ try {
 } catch { app.disableHardwareAcceleration(); }
 
 const MIN_W = 260, MIN_H = 200;
-const DEFAULTS = { url: '', user: '', pass: '', x: null, y: null, width: 900, height: 700, opacity: 100, fade: 40, onTop: true, clickThrough: false, autostart: false, effects: 'ruhig', gpu: false };
+const DEFAULTS = { url: '', user: '', pass: '', x: null, y: null, width: 900, height: 700, opacity: 100, fade: 40, onTop: true, clickThrough: false, autostart: false, effects: 'voll', gpu: false };
 let cfg = { ...DEFAULTS };
 let win = null, settingsWin = null, tray = null, fadeKey = null, retryTimer = null, quitting = false;
 
@@ -216,7 +216,7 @@ ipcMain.handle('settings-save', (_e, s) => {
   if (s.clearPass) cfg.pass = '';
   cfg.opacity = Math.max(30, Math.min(100, Math.round(Number(s.opacity) || 100)));
   cfg.fade = Math.max(0, Math.min(200, Math.round(Number(s.fade) || 0)));
-  const fxOld = cfg.effects; cfg.effects = ['voll', 'ruhig', 'aus'].includes(s.effects) ? s.effects : 'ruhig';
+  const fxOld = cfg.effects; cfg.effects = ['voll', 'ruhig', 'aus'].includes(s.effects) ? s.effects : 'voll';
   cfg.onTop = !!s.onTop; cfg.clickThrough = !!s.clickThrough; cfg.autostart = !!s.autostart;
   saveCfg(); applyAutostart(); buildTray(); applyLook(); applyEffects();
   if (changedUrl || fxOld !== cfg.effects) loadDash();
