@@ -4,15 +4,14 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, nativeImage, glo
 const path = require('node:path');
 const fs = require('node:fs');
 
-// GPU: Standard ist Software-Darstellung. Gemessen auf einem 4K-Rechner mit iGPU: GPU-Last 87 % -> 2 %, CPU-Last sinkt sogar.
-// Die GPU-Beschleunigung laesst sich im Tray zuschalten (braucht einen Neustart des Widgets).
+// GPU-Beschleunigung ist Standard. Software-Darstellung (Tray) entlastet die GPU, schafft bei grossen Fenstern aber nur wenige Bilder pro Sekunde.
 try {
   const early = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8'));
-  if (early.gpu !== true) app.disableHardwareAcceleration();
-} catch { app.disableHardwareAcceleration(); }
+  if (early.gpu === false) app.disableHardwareAcceleration();
+} catch { /* Standard */ }
 
 const MIN_W = 260, MIN_H = 200;
-const DEFAULTS = { url: '', user: '', pass: '', x: null, y: null, width: 900, height: 700, opacity: 100, fade: 40, onTop: true, clickThrough: false, autostart: false, effects: 'voll', gpu: false };
+const DEFAULTS = { url: '', user: '', pass: '', x: null, y: null, width: 560, height: 420, opacity: 100, fade: 40, onTop: true, clickThrough: false, autostart: false, effects: 'voll', gpu: true, fps: 60 };
 let cfg = { ...DEFAULTS };
 let win = null, settingsWin = null, tray = null, fadeKey = null, retryTimer = null, quitting = false;
 
@@ -176,7 +175,8 @@ function buildTray() {
     { label: 'Deckkraft', submenu: [100, 90, 80, 70, 60, 50, 40].map(pct) },
     { label: 'Weicher Rand', submenu: [fd('aus', 0), fd('schmal', 20), fd('mittel', 40), fd('breit', 80), fd('sehr breit', 140)] },
     { label: 'Effekte (GPU-Last)', submenu: [['voll', 'voll (wie im Dash)'], ['ruhig', 'ruhig (Ring und Puls stehen)'], ['aus', 'aus (ohne Wetter)']].map(([v, l]) => ({ label: l, type: 'radio', checked: cfg.effects === v, click: () => setOpt('effects', v) })) },
-    { label: 'GPU-Beschleunigung (Neustart)', type: 'checkbox', checked: !!cfg.gpu, click: (m) => { cfg.gpu = m.checked; saveCfg(); restartSelf(); } },
+    { label: 'Bildrate', submenu: [[30, '30 Bilder/s (am sparsamsten)'], [60, '60 Bilder/s (flüssig, Standard)'], [0, 'unbegrenzt (Bildschirmtakt)']].map(([v, l]) => ({ label: l, type: 'radio', checked: cfg.fps === v, click: () => { cfg.fps = v; saveCfg(); buildTray(); loadDash(); } })) },
+    { label: 'GPU-Beschleunigung (Neustart)', type: 'checkbox', checked: cfg.gpu !== false, click: (m) => { cfg.gpu = m.checked; saveCfg(); restartSelf(); } },
     { label: 'Position zurücksetzen (Mitte)', click: () => { cfg.x = null; cfg.y = null; if (win) win.setBounds(startBounds()); saveBounds(); } },
     { type: 'separator' },
     { label: 'Mit Windows starten', type: 'checkbox', checked: !!cfg.autostart, click: (m) => { cfg.autostart = m.checked; saveCfg(); applyAutostart(); } },
@@ -186,6 +186,7 @@ function buildTray() {
   ]));
 }
 
+ipcMain.on('get-fps', (e) => { e.returnValue = Number(cfg.fps) >= 0 ? Number(cfg.fps) : 60; });
 function restartSelf() {
   saveBounds();
   const exe = process.env.PORTABLE_EXECUTABLE_FILE;
@@ -198,7 +199,7 @@ function restartSelf() {
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.show(); settingsWin.focus(); return; }
   settingsWin = new BrowserWindow({
-    width: 460, height: 640, resizable: false, minimizable: false, maximizable: false, autoHideMenuBar: true, title: 'ZEN ONE Widget – Einstellungen',
+    width: 460, height: 700, resizable: false, minimizable: false, maximizable: false, autoHideMenuBar: true, title: 'ZEN ONE Widget – Einstellungen',
     icon: path.join(__dirname, 'icon.png'), backgroundColor: '#0e1626',
     webPreferences: { preload: path.join(__dirname, 'settings-preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
@@ -206,7 +207,7 @@ function openSettings() {
   settingsWin.loadFile(path.join(__dirname, 'settings.html'));
   settingsWin.on('closed', () => { settingsWin = null; });
 }
-ipcMain.handle('settings-get', () => ({ url: cfg.url, user: cfg.user, hasPass: !!cfg.pass, opacity: cfg.opacity, fade: cfg.fade, effects: cfg.effects, onTop: cfg.onTop, clickThrough: cfg.clickThrough, autostart: cfg.autostart, canStorePass: safeStorage.isEncryptionAvailable() }));
+ipcMain.handle('settings-get', () => ({ url: cfg.url, user: cfg.user, hasPass: !!cfg.pass, opacity: cfg.opacity, fade: cfg.fade, effects: cfg.effects, fps: cfg.fps, onTop: cfg.onTop, clickThrough: cfg.clickThrough, autostart: cfg.autostart, canStorePass: safeStorage.isEncryptionAvailable() }));
 ipcMain.handle('settings-save', (_e, s) => {
   const url = normUrl(s.url);
   if (s.url && !url) return { ok: false, error: 'Die Adresse ist ungültig.' };
@@ -216,10 +217,11 @@ ipcMain.handle('settings-save', (_e, s) => {
   if (s.clearPass) cfg.pass = '';
   cfg.opacity = Math.max(30, Math.min(100, Math.round(Number(s.opacity) || 100)));
   cfg.fade = Math.max(0, Math.min(200, Math.round(Number(s.fade) || 0)));
+  const fpsOld = cfg.fps; cfg.fps = [0, 30, 60].includes(Number(s.fps)) ? Number(s.fps) : 60;
   const fxOld = cfg.effects; cfg.effects = ['voll', 'ruhig', 'aus'].includes(s.effects) ? s.effects : 'voll';
   cfg.onTop = !!s.onTop; cfg.clickThrough = !!s.clickThrough; cfg.autostart = !!s.autostart;
   saveCfg(); applyAutostart(); buildTray(); applyLook(); applyEffects();
-  if (changedUrl || fxOld !== cfg.effects) loadDash();
+  if (changedUrl || fxOld !== cfg.effects || fpsOld !== cfg.fps) loadDash();
   return { ok: true };
 });
 ipcMain.handle('settings-test', async (_e, u) => {
