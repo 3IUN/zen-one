@@ -89,7 +89,7 @@ Pro Konto ist nur eine Cloud-Verbindung gleichzeitig möglich, siehe Warnung im 
 `forecast`: `{ source: "forecastsolar" | "solcast" | "none", tilt, azimuth, kwp, solcastKey, solcastSite, intervalMin }`.
 
 - **Forecast.Solar:** öffentliche API ohne Key; braucht `location` (lat/lon) sowie Neigung, Azimut und kWp.
-- **Solcast:** Hobby-API mit API-Key und Site-ID.
+- **Solcast:** Hobby-API mit API-Key und Site-ID. Das kostenlose Konto erlaubt 10 Abrufe pro Tag, deshalb fragt ZEN ONE Solcast höchstens alle 150 Minuten ab, auch wenn das Intervall kleiner eingestellt ist.
 
 Der Regler holt die Prognose alle `intervalMin` Minuten (Standard 60) und liefert sie in `/api/state` (`forecast: {today_kwh, tomorrow_kwh, now_w}`).
 

@@ -1487,7 +1487,8 @@ export class Regulator {
   private async maybeRefreshForecast(now: Date): Promise<void> {
     const f = this.cfg.forecast;
     if (!f || f.source === "none") return;
-    const interval = Math.max(15, f.intervalMin || 60) * 60000;
+    // Solcast (kostenlos): 10 Abrufe pro Tag -> hoechstens alle 150 Minuten
+    const interval = Math.max(f.source === "solcast" ? 150 : 15, f.intervalMin || 60) * 60000;
     if (Date.now() - this.forecastAt < interval) return;
     this.forecastAt = Date.now();
     try {
@@ -1504,7 +1505,7 @@ export class Regulator {
       this.forecastErr = msg(e);
       // Letzte erfolgreiche Prognose behalten; bei Rate-Limit (429) in 10 Minuten erneut versuchen
       this.log(`Prognose Fehler: ${msg(e)}`);
-      this.forecastAt = Date.now() - interval + 15 * 60000;
+      this.forecastAt = Date.now() - interval + Math.min(interval, (f.source === "solcast" ? 60 : 15) * 60000);
     }
   }
 
