@@ -1091,7 +1091,6 @@ function loadRowHtml(l){
 async function renderLoads(list){
   const box = $('loadList');
   if (!box) return;
-  try { const r = await fetch('/api/buildinfo'); const b = await r.json(); if (/ESP/i.test(String(b.edition || ''))) { for (const id of ['sec-loads', 'sec-src']) { const sec = $(id); if (sec) sec.style.display = 'none'; } return; } } catch (e) {}
   const isSrc = (l) => l.kind === 'solar' || l.kind === 'battery';
   box.innerHTML = (list || []).filter((l) => !isSrc(l)).map(loadRowHtml).join('') || '<div class="msg">Noch keiner eingetragen.</div>';
   const sb = $('srcList');

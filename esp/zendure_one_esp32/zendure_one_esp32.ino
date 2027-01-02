@@ -55,6 +55,10 @@ static const char* HOSTNAME = "zendure-one-esp32";
 // Vorwärtsdeklarationen für automatisch erzeugte Funktionsprototypen
 struct StatBucket;
 struct DayStat;
+struct LDayRec;
+struct LSessRec;
+struct LoadRt;
+struct ShReading;
 struct BrkClient;
 struct Plan;
 struct ModeState;
@@ -175,6 +179,7 @@ static String maskedConfig() {
 
 // ---------------------------------------------------------------- Geräte-Live
 #define MAX_DEV 8
+#define MAX_LOADS 12
 #define MAX_PACKS 8
 struct PackLite {
   String sn;
@@ -454,6 +459,8 @@ struct StatBucket {
   int n = 0;
   float sumSet = 0;                    // Sollwert * Sekunden (fuer "Erweiterte Verlaeufe")
   float dSoc[8] = {0}, dSec[8] = {0};  // SOC * Sekunden und Sekunden je Geraet
+  float lw[MAX_LOADS] = {0};           // Leistung * Sekunden je Shelly (Kennung in lid)
+  char lid[MAX_LOADS][12] = {{0}};
 };
 static StatBucket g_buckets[STAT_BUCKETS];
 // Tageswerte: 10 Jahre (3650 Tage) – Array liegt im PSRAM, Datei nur bei Tageswechsel
@@ -554,11 +561,449 @@ static void saveDaily() {
   g_lastDailySave = millis();
 }
 
+// ---------------------------------------------------------------- Shelly: Verbraucher, Solar, externer Akku
+// Lokal und nur lesend (Gen2+: Switch/PM1/EM1). Daten im PSRAM, Sicherung als Binaerdatei in LittleFS.
+#define MAX_LDAY 16000
+#define MAX_LSESS 4000
+struct LDayRec { char id[12]; char date[11]; float a, b, peak, ref; };      // a = erzeugt/geladen/Energie (Wh), b = entladen (Wh), ref = Zaehlerstand zu Tagesbeginn (Wh, <0 = keiner)
+struct LSessRec { char id[12]; uint32_t start, end; float wh, peak; uint8_t open; };
+static LDayRec* g_ld = nullptr;
+static int g_ldN = 0;
+static LSessRec* g_ls = nullptr;
+static int g_lsN = 0;
+static bool g_ldDirty = false, g_lsDirty = false;
+static unsigned long g_ldSaved = 0, g_lsSaved = 0;
+
+struct LoadRt {
+  bool used = false;
+  char id[12] = "";
+  String label, icon, ip, mode, kind;
+  bool inHouse = true, invert = false;
+  int channel = 0, minW = 50;
+  bool available = false;
+  String error;
+  bool on = false;
+  float powerW = 0, voltage = NAN, currentA = NAN, totalWh = NAN, tempC = NAN;
+  float todayA = 0, todayB = 0, peakToday = 0;
+  bool running = false;
+  bool sessActive = false;
+  uint32_t sessStart = 0, belowSince = 0;
+  float sessStartWh = 0, sessWhInt = 0, sessPeak = 0, sessWh = 0;
+  bool lastValid = false;
+  uint32_t lastStart = 0, lastEnd = 0;
+  float lastWh = 0, lastPeak = 0;
+  char dayKey[11] = "";
+  unsigned long lastOkMs = 0, lastTickMs = 0, nextPollMs = 0;
+  int failStreak = 0;
+};
+static LoadRt g_lr[MAX_LOADS];
+static int g_lrN = 0;
+static float g_loadExclW = 0;          // Leistung der Verbraucher, die NICHT im Hausverbrauch mitzaehlen
+static unsigned long g_lrRound = 0;
+static const int LOAD_ENDE_S = 300;    // so lange unter der Schwelle = Vorgang beendet
+static const float LOAD_MIN_WH = 50;   // kleinere Vorgaenge sind Messrauschen
+static const char* LOAD_ICONS_OK = "|car|bike|washer|dryer|dish|fridge|freezer|oven|cooker|boiler|heat|pump|ac|pc|light|plug|bolt|";
+
+static void loadsAlloc() {
+  if (!g_ld) {
+    g_ld = (LDayRec*)heap_caps_calloc(MAX_LDAY, sizeof(LDayRec), MALLOC_CAP_SPIRAM);
+    if (!g_ld) g_ld = (LDayRec*)calloc(MAX_LDAY / 8, sizeof(LDayRec));
+  }
+  if (!g_ls) {
+    g_ls = (LSessRec*)heap_caps_calloc(MAX_LSESS, sizeof(LSessRec), MALLOC_CAP_SPIRAM);
+    if (!g_ls) g_ls = (LSessRec*)calloc(MAX_LSESS / 8, sizeof(LSessRec));
+  }
+}
+
+static void loadsSaveBin(const char* path, const void* data, int n, size_t rec) {
+  File f = LittleFS.open(path, "w");
+  if (!f) return;
+  uint32_t hdr[2] = { 0x5a4c4431u, (uint32_t)n };
+  f.write((const uint8_t*)hdr, 8);
+  const uint8_t* p = (const uint8_t*)data;
+  size_t total = (size_t)n * rec, off = 0;
+  while (off < total) { size_t c = total - off > 4096 ? 4096 : total - off; f.write(p + off, c); off += c; yield(); }
+  f.close();
+}
+static int loadsLoadBin(const char* path, void* data, int maxN, size_t rec) {
+  File f = LittleFS.open(path, "r");
+  if (!f) return 0;
+  uint32_t hdr[2];
+  if (f.read((uint8_t*)hdr, 8) != 8 || hdr[0] != 0x5a4c4431u) { f.close(); return 0; }
+  int n = (int)hdr[1];
+  if (n > maxN) n = maxN;
+  size_t total = (size_t)n * rec, off = 0;
+  uint8_t* p = (uint8_t*)data;
+  while (off < total) { int c = f.read(p + off, total - off > 4096 ? 4096 : total - off); if (c <= 0) break; off += c; }
+  f.close();
+  return (int)(off / rec);
+}
+static void loadsSaveDue(bool force = false) {
+  if (g_ldDirty && (force || millis() - g_ldSaved > 1800000UL)) { g_ldSaved = millis(); g_ldDirty = false; loadsSaveBin("/ldays.bin", g_ld, g_ldN, sizeof(LDayRec)); }
+  if (g_lsDirty && (force || millis() - g_lsSaved > 600000UL)) { g_lsSaved = millis(); g_lsDirty = false; loadsSaveBin("/lsess.bin", g_ls, g_lsN, sizeof(LSessRec)); }
+}
+
+static LDayRec* ldayFind(const char* date, const char* id, bool create) {
+  if (!g_ld) return nullptr;
+  for (int i = g_ldN - 1; i >= 0; i--)
+    if (strcmp(g_ld[i].date, date) == 0 && strcmp(g_ld[i].id, id) == 0) return &g_ld[i];
+  if (!create || g_ldN >= MAX_LDAY) return nullptr;
+  LDayRec& r = g_ld[g_ldN++];
+  memset(&r, 0, sizeof(r));
+  strncpy(r.id, id, sizeof(r.id) - 1);
+  strncpy(r.date, date, sizeof(r.date) - 1);
+  r.ref = -1;
+  return &r;
+}
+static LSessRec* lsessFind(const char* id, uint32_t start) {
+  for (int i = g_lsN - 1; i >= 0 && i >= g_lsN - 400; i--)
+    if (g_ls[i].start == start && strcmp(g_ls[i].id, id) == 0) return &g_ls[i];
+  return nullptr;
+}
+static void lsessDrop(const char* id, uint32_t start) {
+  LSessRec* s = lsessFind(id, start);
+  if (!s) return;
+  int i = (int)(s - g_ls);
+  memmove(&g_ls[i], &g_ls[i + 1], sizeof(LSessRec) * (g_lsN - i - 1));
+  g_lsN--;
+  g_lsDirty = true;
+}
+static void lsessUpdate(const char* id, uint32_t start, float wh, float peak, uint32_t ts, bool done) {
+  LSessRec* s = lsessFind(id, start);
+  if (!s) {
+    if (g_lsN >= MAX_LSESS) { memmove(&g_ls[0], &g_ls[1], sizeof(LSessRec) * (g_lsN - 1)); g_lsN--; }
+    s = &g_ls[g_lsN++];
+    memset(s, 0, sizeof(*s));
+    strncpy(s->id, id, sizeof(s->id) - 1);
+    s->start = start;
+  }
+  s->wh = wh; s->peak = peak; s->end = ts; s->open = done ? 0 : 1;
+  g_lsDirty = true;
+}
+
+static String loadNewId() {
+  static const char* A = "0123456789abcdefghijklmnopqrstuvwxyz";
+  String s = "l";
+  for (int i = 0; i < 6; i++) s += A[esp_random() % 36];
+  return s;
+}
+
+// Config bereinigen (beim Speichern): ip Pflicht, eindeutige Kennungen, Werte begrenzen
+static void normalizeLoadsCfg(JsonObject cfgIn) {
+  if (!cfgIn["loads"].is<JsonArray>()) { cfgIn.remove("loads"); return; }
+  JsonDocument tmp;
+  JsonArray out = tmp.to<JsonArray>();
+  std::vector<String> used;
+  for (JsonObject it : cfgIn["loads"].as<JsonArray>()) {
+    String ip = String((const char*)(it["ip"] | ""));
+    ip.trim();
+    if (!ip.length()) continue;
+    if ((int)out.size() >= MAX_LOADS) break;
+    String id = String((const char*)(it["id"] | ""));
+    String clean;
+    for (size_t i = 0; i < id.length(); i++) { char c = id[i]; if (isalnum((unsigned char)c) || c == '_' || c == '-') clean += c; }
+    id = clean;
+    if (id.length() > 10) id = id.substring(0, 10);
+    bool dup = false;
+    for (auto& u : used) if (u == id) dup = true;
+    if (!id.length() || dup) { do { id = loadNewId(); dup = false; for (auto& u : used) if (u == id) dup = true; } while (dup); }
+    used.push_back(id);
+    String kind = String((const char*)(it["kind"] | "load"));
+    if (kind != "solar" && kind != "battery") kind = "load";
+    String icon = String((const char*)(it["icon"] | ""));
+    if (kind == "solar") icon = "solar";
+    else if (kind == "battery") icon = "battery";
+    else if (!icon.length() || String(LOAD_ICONS_OK).indexOf("|" + icon + "|") < 0) icon = "plug";
+    String label = String((const char*)(it["label"] | ""));
+    label.trim();
+    if (label.length() > 40) label = label.substring(0, 40);
+    if (!label.length()) label = kind == "solar" ? "Solar" : kind == "battery" ? "Akku" : "Verbraucher";
+    int ch = it["channel"] | 0; if (ch < 0) ch = 0; if (ch > 3) ch = 3;
+    int minW = it["minW"] | (kind == "load" ? 50 : 20); if (minW < 1) minW = 1; if (minW > 2000) minW = 2000;
+    String mode = String((const char*)(it["mode"] | ""));
+    if (kind != "load") mode = "days";
+    else if (mode != "days" && mode != "sessions") mode = (icon == "car") ? "sessions" : "days";
+    JsonObject o = out.add<JsonObject>();
+    o["id"] = id; o["label"] = label; o["type"] = "shelly"; o["ip"] = ip; o["channel"] = ch; o["icon"] = icon;
+    o["includeInHouse"] = kind == "load" ? (it["includeInHouse"] | true) : true;
+    o["minW"] = minW; o["mode"] = mode; o["kind"] = kind; o["invert"] = (kind == "battery") && (it["invert"] | false);
+  }
+  cfgIn["loads"] = out;
+}
+
+static void loadsSync() {
+  loadsAlloc();
+  JsonArray arr = g_cfg["loads"].as<JsonArray>();
+  LoadRt old[MAX_LOADS];
+  for (int i = 0; i < MAX_LOADS; i++) old[i] = g_lr[i];
+  int n = 0;
+  if (!arr.isNull()) {
+    for (JsonObject it : arr) {
+      if (n >= MAX_LOADS) break;
+      const char* ip = it["ip"] | "";
+      if (!ip[0]) continue;
+      LoadRt& L = g_lr[n];
+      const char* id = it["id"] | "";
+      // Zustand behalten, wenn die Kennung schon da war
+      bool kept = false;
+      for (int k = 0; k < MAX_LOADS; k++) if (old[k].used && strcmp(old[k].id, id) == 0) { L = old[k]; kept = true; break; }
+      if (!kept) L = LoadRt();
+      L.used = true;
+      strncpy(L.id, id, sizeof(L.id) - 1); L.id[sizeof(L.id) - 1] = 0;
+      L.label = String((const char*)(it["label"] | "")); L.icon = String((const char*)(it["icon"] | "plug")); L.ip = ip;
+      L.mode = String((const char*)(it["mode"] | "days")); L.kind = String((const char*)(it["kind"] | "load"));
+      L.inHouse = it["includeInHouse"] | true; L.invert = it["invert"] | false;
+      L.channel = it["channel"] | 0; L.minW = it["minW"] | 50;
+      n++;
+    }
+  }
+  for (int i = n; i < MAX_LOADS; i++) g_lr[i].used = false;
+  g_lrN = n;
+}
+
+// ---- Lesen (Gen2+): Switch.GetStatus, PM1.GetStatus, EM1.GetStatus
+static bool shellyFetch(const String& ip, const char* method, int ch, JsonDocument& out, int& code) {
+  HTTPClient http;
+  http.setConnectTimeout(900);
+  http.setTimeout(1600);
+  if (!http.begin(String("http://") + ip + "/rpc/" + method + "?id=" + ch)) return false;
+  code = http.GET();
+  if (code != 200) { http.end(); return false; }
+  String body = http.getString();
+  http.end();
+  return !deserializeJson(out, body);
+}
+struct ShReading { bool on; float p, v, a, totWh, tC; };
+static bool readShellyEsp(const String& ip, int ch, bool source, ShReading& r, String& err) {
+  const char* order[3] = { "Switch", "PM1", "EM1" };
+  if (source) { order[0] = "PM1"; order[1] = "EM1"; order[2] = "Switch"; }
+  int code = 0;
+  for (int k = 0; k < 3; k++) {
+    JsonDocument j;
+    String m = String(order[k]) + ".GetStatus";
+    if (!shellyFetch(ip, m.c_str(), ch, j, code)) { if (code < 0) { err = "nicht erreichbar"; return false; } continue; }
+    if (strcmp(order[k], "EM1") == 0) {
+      r.p = j["act_power"] | 0.0f; r.on = r.p != 0; r.v = j["voltage"] | NAN; r.a = j["current"] | NAN; r.totWh = NAN; r.tC = NAN;
+      return true;
+    }
+    r.p = j["apower"] | 0.0f;
+    r.on = j["output"].is<bool>() ? j["output"].as<bool>() : (r.p > 0);
+    r.v = j["voltage"].isNull() ? NAN : (float)(j["voltage"] | 0.0f);
+    r.a = j["current"].isNull() ? NAN : (float)(j["current"] | 0.0f);
+    r.totWh = j["aenergy"]["total"].isNull() ? NAN : (float)(j["aenergy"]["total"] | 0.0f);
+    r.tC = j["temperature"]["tC"].isNull() ? NAN : (float)(j["temperature"]["tC"] | 0.0f);
+    return true;
+  }
+  err = code > 0 ? String("HTTP ") + code : String("keine Antwort");
+  return false;
+}
+
+static void loadApply(LoadRt& L, const ShReading& r, time_t nowT) {
+  unsigned long nowMs = millis();
+  L.available = true; L.error = ""; L.lastOkMs = nowMs; L.failStreak = 0;
+  L.voltage = r.v; L.currentA = r.a; L.tempC = r.tC;
+  bool isSrc = L.kind != "load";
+  float p = r.p;
+  if (L.kind == "solar") p = fabsf(p);
+  else if (L.kind == "battery" && L.invert) p = -p;
+  else if (!isSrc) p = p < 0 ? 0 : p;
+  p = roundf(p * 10.0f) / 10.0f;
+  L.powerW = p;
+  L.on = isSrc ? fabsf(p) >= 1 : r.on;
+  L.running = fabsf(p) >= L.minW;
+  L.totalWh = r.totWh;
+  String dk = dateKey(nowT);
+  if (strcmp(L.dayKey, dk.c_str()) != 0) { strncpy(L.dayKey, dk.c_str(), 10); L.dayKey[10] = 0; L.peakToday = 0; }
+  L.peakToday = fmaxf(L.peakToday, fabsf(p));
+  float dtH = 0;
+  if (L.lastTickMs > 0) { unsigned long d = nowMs - L.lastTickMs; if (d > 15000) d = 15000; dtH = (float)d / 3.6e6f; }
+  L.lastTickMs = nowMs;
+  LDayRec* rec = ldayFind(dk.c_str(), L.id, true);
+  if (rec) {
+    bool counter = !isSrc && !isnan(r.totWh);
+    if (counter) {
+      if (rec->ref < 0 || r.totWh < rec->ref) rec->ref = r.totWh;
+      rec->a = fmaxf(0, r.totWh - rec->ref);
+    } else {
+      if (L.kind == "solar") rec->a += fmaxf(0, p) * dtH;
+      else if (L.kind == "battery") { rec->a += fmaxf(0, p) * dtH; rec->b += fmaxf(0, -p) * dtH; }
+      else rec->a += fmaxf(0, p) * dtH;
+    }
+    rec->peak = fmaxf(rec->peak, fabsf(p));
+    L.todayA = rec->a; L.todayB = rec->b; L.peakToday = fmaxf(L.peakToday, rec->peak);
+    g_ldDirty = true;
+  }
+  if (isSrc) return;
+  // Vorgaenge (auch bei Tages-Verbrauchern, fuer die Anzeige "zuletzt")
+  uint32_t ts = (uint32_t)nowT;
+  L.sessWhInt += fmaxf(0, p) * dtH;
+  if (L.running) {
+    L.belowSince = 0;
+    if (!L.sessActive) {
+      L.sessActive = true; L.sessStart = ts; L.sessStartWh = isnan(r.totWh) ? 0 : r.totWh; L.sessWhInt = 0; L.sessPeak = 0;
+      lsessUpdate(L.id, ts, 0, 0, ts, false);
+    }
+  }
+  if (L.sessActive) {
+    L.sessPeak = fmaxf(L.sessPeak, p);
+    float wh = !isnan(r.totWh) ? fmaxf(0, r.totWh - L.sessStartWh) : L.sessWhInt;
+    L.sessWh = wh;
+    if (!L.running) {
+      if (L.belowSince == 0) L.belowSince = ts;
+      if (ts - L.belowSince >= (uint32_t)LOAD_ENDE_S) {
+        bool small = wh < LOAD_MIN_WH;
+        if (small) lsessDrop(L.id, L.sessStart);
+        else {
+          lsessUpdate(L.id, L.sessStart, wh, L.sessPeak, L.belowSince, true);
+          L.lastValid = true; L.lastStart = L.sessStart; L.lastEnd = L.belowSince; L.lastWh = wh; L.lastPeak = L.sessPeak;
+          logLine(L.label + ": Vorgang beendet (" + String(wh / 1000.0f, 2) + " kWh)");
+          loadsSaveDue(true);
+        }
+        L.sessActive = false; L.sessStart = 0; L.belowSince = 0;
+        return;
+      }
+    }
+    lsessUpdate(L.id, L.sessStart, wh, L.sessPeak, ts, false);
+  }
+}
+
+static void loadsUpdateExcl() {
+  float ex = 0;
+  for (int i = 0; i < g_lrN; i++) {
+    const LoadRt& L = g_lr[i];
+    if (L.used && L.available && L.kind == "load" && !L.inHouse) ex += L.powerW;
+  }
+  g_loadExclW = ex;
+}
+
+// Ein Durchgang: hoechstens EINE Abfrage pro Aufruf (kein langes Blockieren)
+static void loadsTick() {
+  if (g_lrN == 0) { g_loadExclW = 0; return; }
+  if (WiFi.status() != WL_CONNECTED) return;
+  unsigned long now = millis();
+  for (int step = 0; step < g_lrN; step++) {
+    int i = (int)((g_lrRound + step) % g_lrN);
+    LoadRt& L = g_lr[i];
+    if (!L.used || (long)(now - L.nextPollMs) < 0) continue;
+    g_lrRound = i + 1;
+    time_t nowT = time(nullptr);
+    if (nowT < 1700000000) return;
+    ShReading r; String err;
+    if (readShellyEsp(L.ip, L.channel, L.kind != "load", r, err)) {
+      loadApply(L, r, nowT);
+      L.nextPollMs = millis() + 4000UL;
+    } else {
+      L.error = err; L.failStreak++;
+      if (millis() - L.lastOkMs > 30000UL || L.lastOkMs == 0) { L.available = false; L.powerW = 0; L.on = false; L.running = false; }
+      unsigned long back = 4000UL << (L.failStreak > 3 ? 3 : L.failStreak);   // 8 s ... 32 s
+      L.nextPollMs = millis() + back;
+    }
+    loadsUpdateExcl();
+    break;
+  }
+  loadsSaveDue(false);
+}
+
+static void loadsExtra(long& pv, long& chg, long& dis) {
+  pv = 0; chg = 0; dis = 0;
+  for (int i = 0; i < g_lrN; i++) {
+    const LoadRt& L = g_lr[i];
+    if (!L.used || !L.available) continue;
+    if (L.kind == "solar") pv += lroundf(fmaxf(0, L.powerW));
+    else if (L.kind == "battery") { if (L.powerW >= 0) chg += lroundf(L.powerW); else dis += lroundf(-L.powerW); }
+  }
+}
+
+static void loadsStateJson(JsonArray arr) {
+  for (int i = 0; i < g_lrN; i++) {
+    const LoadRt& L = g_lr[i];
+    if (!L.used) continue;
+    JsonObject o = arr.add<JsonObject>();
+    o["id"] = L.id; o["label"] = L.label; o["icon"] = L.icon; o["ip"] = L.ip; o["mode"] = L.mode; o["kind"] = L.kind;
+    o["includeInHouse"] = L.inHouse; o["available"] = L.available;
+    if (L.error.length()) o["error"] = L.error; else o["error"] = nullptr;
+    o["on"] = L.on; o["powerW"] = L.powerW;
+    if (!isnan(L.voltage)) o["voltage"] = L.voltage; else o["voltage"] = nullptr;
+    if (!isnan(L.currentA)) o["currentA"] = L.currentA; else o["currentA"] = nullptr;
+    if (!isnan(L.totalWh)) o["totalKwh"] = roundf(L.totalWh) / 1000.0f; else o["totalKwh"] = nullptr;
+    if (!isnan(L.tempC)) o["tempC"] = L.tempC; else o["tempC"] = nullptr;
+    o["todayKwh"] = roundf(L.todayA) / 1000.0f;
+    o["todayKwh2"] = roundf(L.todayB) / 1000.0f;
+    o["peakTodayW"] = (int)lroundf(L.peakToday);
+    o["running"] = L.running;
+    if (L.sessActive) {
+      JsonObject s = o["session"].to<JsonObject>();
+      s["start"] = L.sessStart; s["end"] = nullptr; s["kwh"] = roundf(L.sessWh) / 1000.0f; s["peakW"] = (int)lroundf(L.sessPeak);
+    } else o["session"] = nullptr;
+    if (L.lastValid) {
+      JsonObject s = o["lastSession"].to<JsonObject>();
+      s["start"] = L.lastStart; s["end"] = L.lastEnd; s["kwh"] = roundf(L.lastWh) / 1000.0f; s["peakW"] = (int)lroundf(L.lastPeak);
+    } else o["lastSession"] = nullptr;
+  }
+}
+
+static int loadIndexById(const String& id) {
+  for (int i = 0; i < g_lrN; i++) if (g_lr[i].used && id == g_lr[i].id) return i;
+  return -1;
+}
+
+// Beim Start: offene Vorgaenge abschliessen, letzten Vorgang je Verbraucher merken
+static void loadsBoot() {
+  loadsAlloc();
+  g_ldN = g_ld ? loadsLoadBin("/ldays.bin", g_ld, MAX_LDAY, sizeof(LDayRec)) : 0;
+  g_lsN = g_ls ? loadsLoadBin("/lsess.bin", g_ls, MAX_LSESS, sizeof(LSessRec)) : 0;
+  for (int i = g_lsN - 1; i >= 0; i--) {
+    if (!g_ls[i].open) continue;
+    if (g_ls[i].wh < LOAD_MIN_WH) { memmove(&g_ls[i], &g_ls[i + 1], sizeof(LSessRec) * (g_lsN - i - 1)); g_lsN--; }
+    else { g_ls[i].open = 0; if (g_ls[i].end < g_ls[i].start) g_ls[i].end = g_ls[i].start; }
+    g_lsDirty = true;
+  }
+  loadsSync();
+  for (int k = 0; k < g_lrN; k++) {
+    for (int i = g_lsN - 1; i >= 0; i--) {
+      if (g_ls[i].open || strcmp(g_ls[i].id, g_lr[k].id) != 0) continue;
+      g_lr[k].lastValid = true; g_lr[k].lastStart = g_ls[i].start; g_lr[k].lastEnd = g_ls[i].end; g_lr[k].lastWh = g_ls[i].wh; g_lr[k].lastPeak = g_ls[i].peak;
+      break;
+    }
+  }
+}
+
+// Daten entfernter Verbraucher nach 30 Tagen loeschen; kehrt einer zurueck, beginnt die Frist neu
+static void loadsPrune(time_t nowT) {
+  if (nowT < 1700000000) return;
+  JsonDocument rm;
+  { File f = LittleFS.open("/lremoved.json", "r"); if (f) { deserializeJson(rm, f); f.close(); } }
+  std::vector<String> known;
+  auto addKnown = [&](const char* id) { for (auto& k : known) if (k == id) return; known.push_back(String(id)); };
+  for (int i = 0; i < g_ldN; i++) addKnown(g_ld[i].id);
+  for (int i = 0; i < g_lsN; i++) addKnown(g_ls[i].id);
+  for (JsonPair kv : rm.as<JsonObject>()) addKnown(kv.key().c_str());
+  bool changed = false;
+  for (auto& id : known) {
+    bool active = false;
+    for (int i = 0; i < g_lrN; i++) if (id == g_lr[i].id) active = true;
+    if (active) { if (!rm[id].isNull()) { rm.remove(id); changed = true; } continue; }
+    if (rm[id].isNull()) { rm[id] = (long)nowT; changed = true; continue; }
+    if ((long)nowT - (long)(rm[id] | 0L) >= 30L * 86400L) {
+      int w = 0;
+      for (int i = 0; i < g_ldN; i++) if (id != g_ld[i].id) g_ld[w++] = g_ld[i];
+      g_ldN = w;
+      w = 0;
+      for (int i = 0; i < g_lsN; i++) if (id != g_ls[i].id) g_ls[w++] = g_ls[i];
+      g_lsN = w;
+      rm.remove(id); changed = true; g_ldDirty = g_lsDirty = true;
+      logLine("Verbraucher-Daten geloescht (30 Tage nicht mehr in der Konfiguration): " + id);
+    }
+  }
+  if (changed) { File f = LittleFS.open("/lremoved.json", "w"); if (f) { serializeJson(rm, f); f.close(); } }
+  loadsSaveDue(true);
+}
+
 static void recordSample(time_t now, long pv, long dis, long chg, long grid, float soc, float dtSec) {
   if (now < 1700000000 || dtSec <= 0) return;
   float wPv = (float)pv, wDis = (float)dis, wChg = (float)chg, wGrid = (float)grid;
   long imp = grid > 0 ? grid : 0, exp = grid < 0 ? -grid : 0;
-  float wHome = wPv + (float)imp + wDis - (float)exp - wChg;
+  float wHome = wPv + (float)imp + wDis - (float)exp - wChg - g_loadExclW;
   if (wHome < 0) wHome = 0;
   StatBucket* b = bucketFor((uint32_t)(now / 900) * 900);
   b->sumPv += wPv * dtSec;
@@ -572,6 +1017,14 @@ static void recordSample(time_t now, long pv, long dis, long chg, long grid, flo
   b->secs += dtSec;
   b->n++;
   b->sumSet += (float)g_setpoint * dtSec;
+  for (int li = 0; li < g_lrN; li++) {
+    const LoadRt& L = g_lr[li];
+    if (!L.used || !L.available) continue;
+    int slot = -1;
+    for (int k = 0; k < MAX_LOADS; k++) if (b->lid[k][0] && strcmp(b->lid[k], L.id) == 0) { slot = k; break; }
+    if (slot < 0) for (int k = 0; k < MAX_LOADS; k++) if (!b->lid[k][0]) { slot = k; strncpy(b->lid[k], L.id, 11); break; }
+    if (slot >= 0) b->lw[slot] += L.powerW * dtSec;
+  }
   for (int di = 0; di < nDev() && di < 8; di++) {
     if (g_live[di].available && g_live[di].soc >= 0) { b->dSoc[di] += (float)g_live[di].soc * dtSec; b->dSec[di] += dtSec; }
   }
@@ -599,6 +1052,8 @@ static void recordSample(time_t now, long pv, long dis, long chg, long grid, flo
       o["st"] = x.sumSet;
       JsonArray ds = o["ds"].to<JsonArray>(); JsonArray dc = o["dc"].to<JsonArray>();
       for (int k = 0; k < 8; k++) { ds.add(x.dSoc[k]); dc.add(x.dSec[k]); }
+      JsonArray lwa = o["lw"].to<JsonArray>();
+      for (int k = 0; k < MAX_LOADS; k++) if (x.lid[k][0]) { JsonArray e = lwa.add<JsonArray>(); e.add(String(x.lid[k])); e.add(x.lw[k]); }
     }
     File f = LittleFS.open("/stats.json", "w");
     if (f) { serializeJson(db, f); f.close(); }
@@ -627,6 +1082,7 @@ static void loadStats() {
         x.secs = o["sec"] | 0.0f; x.n = o["n"] | 0;
         x.sumSet = o["st"] | 0.0f;
         for (int k = 0; k < 8; k++) { x.dSoc[k] = o["ds"][k] | 0.0f; x.dSec[k] = o["dc"][k] | 0.0f; }
+        { int k = 0; for (JsonArray e : o["lw"].as<JsonArray>()) { if (k >= MAX_LOADS) break; strncpy(x.lid[k], (const char*)(e[0] | ""), 11); x.lw[k] = e[1] | 0.0f; k++; } }
       }
     }
     f.close();
@@ -1009,6 +1465,12 @@ static void buildSnapshot() {
     }
     idx++;
   }
+  {
+    long xpv, xchg, xdis;
+    loadsExtra(xpv, xchg, xdis);
+    pv += xpv; chg += xchg; dis += xdis;
+  }
+  loadsStateJson(s["loads"].to<JsonArray>());
   JsonObject tot = s["totals"].to<JsonObject>();
   tot["pv"] = pv;
   tot["discharge"] = dis;
@@ -1294,6 +1756,140 @@ static String diagLog(bool all, int n) {
   return diagMask(out);
 }
 
+// ---------------------------------------------------------------- Shelly: Bericht, Verlauf, Test
+static String ymd(time_t t) { return dateKey(t); }
+
+// Bericht: je Tag (Tages-Verbraucher, Solar, Akku) oder je Nacht (Vorgaenge). Nacht = 12 Uhr mittags bis 12 Uhr, benannt nach dem Starttag.
+static void loadReportJson(time_t fromT, time_t toT, JsonObject out) {
+  JsonArray list = out["list"].to<JsonArray>();
+  JsonArray days = out["days"].to<JsonArray>();
+  JsonArray nights = out["nights"].to<JsonArray>();
+  String f = ymd(fromT), t = ymd(toT);
+  for (int i = 0; i < g_lrN; i++) {
+    const LoadRt& L = g_lr[i];
+    if (!L.used) continue;
+    JsonObject o = list.add<JsonObject>();
+    o["id"] = L.id; o["label"] = L.label; o["icon"] = L.icon; o["mode"] = L.mode; o["kind"] = L.kind;
+  }
+  for (int i = 0; i < g_ldN; i++) {
+    const LDayRec& r = g_ld[i];
+    if (strcmp(r.date, f.c_str()) < 0 || strcmp(r.date, t.c_str()) > 0) continue;
+    int li = loadIndexById(String(r.id));
+    if (li < 0) continue;
+    const LoadRt& L = g_lr[li];
+    if (L.kind == "load" && L.mode == "sessions") continue;
+    JsonObject o = days.add<JsonObject>();
+    o["date"] = r.date; o["id"] = r.id; o["kwh"] = roundf(r.a) / 1000.0f;
+    if (L.kind == "battery") o["kwh2"] = roundf(r.b) / 1000.0f;
+    o["peak_w"] = (int)lroundf(r.peak);
+  }
+  for (int k = 0; k < g_lrN; k++) {
+    const LoadRt& L = g_lr[k];
+    if (!L.used || L.kind != "load" || L.mode != "sessions") continue;
+    std::vector<String> nd; std::vector<float> wh; std::vector<int> cnt; std::vector<float> pk;
+    for (int i = 0; i < g_lsN; i++) {
+      const LSessRec& s = g_ls[i];
+      if (strcmp(s.id, L.id) != 0 || s.open) continue;
+      if ((long)s.start < (long)fromT - 86400L || (long)s.start > (long)toT + 86400L) continue;
+      String night = ymd((time_t)s.start - 12 * 3600);
+      if (night < f || night > t) continue;
+      int q = -1;
+      for (size_t a = 0; a < nd.size(); a++) if (nd[a] == night) q = (int)a;
+      if (q < 0) { nd.push_back(night); wh.push_back(0); cnt.push_back(0); pk.push_back(0); q = (int)nd.size() - 1; }
+      wh[q] += s.wh; cnt[q] += 1; if (s.peak > pk[q]) pk[q] = s.peak;
+    }
+    // nach Datum sortieren
+    for (size_t a = 0; a < nd.size(); a++) for (size_t b = a + 1; b < nd.size(); b++) if (nd[b] < nd[a]) { std::swap(nd[a], nd[b]); std::swap(wh[a], wh[b]); std::swap(cnt[a], cnt[b]); std::swap(pk[a], pk[b]); }
+    for (size_t a = 0; a < nd.size(); a++) {
+      JsonObject o = nights.add<JsonObject>();
+      o["night"] = nd[a]; o["id"] = L.id; o["kwh"] = roundf(wh[a]) / 1000.0f; o["count"] = cnt[a]; o["peak_w"] = (int)lroundf(pk[a]);
+    }
+  }
+}
+
+static void sessSummaryJson(const char* id, uint32_t since, JsonObject o) {
+  int n = 0; float wh = 0;
+  for (int i = 0; i < g_lsN; i++) if (!g_ls[i].open && strcmp(g_ls[i].id, id) == 0 && g_ls[i].start >= since) { n++; wh += g_ls[i].wh; }
+  o["count"] = n; o["total_kwh"] = roundf(wh) / 1000.0f; o["avg_kwh"] = n ? roundf(wh / n) / 1000.0f : 0.0f;
+}
+
+static void h_loads_history() {
+  addCors();
+  String id = g_server->arg("id");
+  time_t now = time(nullptr);
+  long from = g_server->hasArg("from") ? atol(g_server->arg("from").c_str()) : (long)now - 86400;
+  long to = g_server->hasArg("to") ? atol(g_server->arg("to").c_str()) : (long)now;
+  if (to < from) { long x = from; from = to; to = x; }
+  JsonDocument d;
+  d["ok"] = true; d["id"] = id; d["from"] = from; d["to"] = to; d["bucket"] = 900;
+  JsonArray bs = d["buckets"].to<JsonArray>();
+  for (int i = 0; i < STAT_BUCKETS; i++) {
+    StatBucket& b = g_buckets[i];
+    if (b.n == 0 || b.secs <= 0 || (long)b.ts < from || (long)b.ts > to) continue;
+    for (int k = 0; k < MAX_LOADS; k++) {
+      if (b.lid[k][0] && id == b.lid[k]) { JsonObject o = bs.add<JsonObject>(); o["ts"] = b.ts; o["w"] = b.lw[k] / b.secs; break; }
+    }
+  }
+  // nach Zeit sortieren (Ringpuffer)
+  {
+    JsonArray a = bs; std::vector<std::pair<uint32_t, float>> v;
+    for (JsonObject o : a) v.push_back({ o["ts"].as<uint32_t>(), o["w"].as<float>() });
+    std::sort(v.begin(), v.end());
+    JsonDocument tmp; JsonArray t2 = tmp.to<JsonArray>();
+    for (auto& p : v) { JsonObject o = t2.add<JsonObject>(); o["ts"] = p.first; o["w"] = p.second; }
+    d["buckets"] = t2;
+  }
+  JsonArray ss = d["sessions"].to<JsonArray>();
+  int shown = 0;
+  for (int i = g_lsN - 1; i >= 0 && shown < 10; i--) {
+    if (strcmp(g_ls[i].id, id.c_str()) != 0) continue;
+    JsonObject o = ss.add<JsonObject>();
+    o["start"] = g_ls[i].start;
+    if (g_ls[i].open) o["end"] = nullptr; else o["end"] = g_ls[i].end;
+    o["kwh"] = roundf(g_ls[i].wh) / 1000.0f; o["peak_w"] = (int)lroundf(g_ls[i].peak);
+    shown++;
+  }
+  JsonObject sm = d["summary"].to<JsonObject>();
+  sessSummaryJson(id.c_str(), (uint32_t)(now - 30L * 86400L), sm["d30"].to<JsonObject>());
+  sessSummaryJson(id.c_str(), 0, sm["all"].to<JsonObject>());
+  d["daily"].to<JsonArray>();
+  String out; serializeJson(d, out);
+  sendJson(200, out);
+}
+
+static void h_test_load() {
+  addCors();
+  if (g_server->method() != HTTP_POST) { sendJson(405, "{\"ok\":false,\"error\":\"method not allowed\"}"); return; }
+  JsonDocument in;
+  if (deserializeJson(in, g_server->arg("plain"))) { sendJson(400, "{\"ok\":false,\"error\":\"JSON unlesbar\"}"); return; }
+  String ip = String((const char*)(in["ip"] | ""));
+  ip.trim();
+  if (!ip.length()) { sendJson(400, "{\"ok\":false,\"error\":\"ip fehlt\"}"); return; }
+  int ch = in["channel"] | 0;
+  String kind = String((const char*)(in["kind"] | "load"));
+  ShReading r; String err;
+  JsonDocument d;
+  if (!readShellyEsp(ip, ch, kind == "solar" || kind == "battery", r, err)) { d["ok"] = false; d["error"] = err; String o; serializeJson(d, o); sendJson(200, o); return; }
+  d["ok"] = true;
+  String name;
+  {
+    HTTPClient http; http.setConnectTimeout(1200); http.setTimeout(2000);
+    if (http.begin(String("http://") + ip + "/rpc/Shelly.GetDeviceInfo") && http.GET() == 200) {
+      JsonDocument j; if (!deserializeJson(j, http.getString())) name = String((const char*)(j["name"] | j["id"] | j["model"] | "Shelly"));
+    }
+    http.end();
+  }
+  d["name"] = name;
+  JsonObject rd = d["reading"].to<JsonObject>();
+  rd["on"] = r.on; rd["powerW"] = r.p;
+  if (!isnan(r.v)) rd["voltage"] = r.v; else rd["voltage"] = nullptr;
+  if (!isnan(r.a)) rd["currentA"] = r.a; else rd["currentA"] = nullptr;
+  if (!isnan(r.totWh)) rd["totalWh"] = r.totWh; else rd["totalWh"] = nullptr;
+  if (!isnan(r.tC)) rd["tempC"] = r.tC; else rd["tempC"] = nullptr;
+  String o; serializeJson(d, o);
+  sendJson(200, o);
+}
+
 // ---------------------------------------------------------------- Geraete-Abfrage (lesend, nur auf Knopfdruck)
 // Sys.GetStatus / Device.GetVer / Device.GetError per POST /rpc, nur "Get"-Befehle (wie die Node-Edition).
 static bool devRpcGet(const String& ip, const char* method, JsonDocument& out, String& err) {
@@ -1520,6 +2116,7 @@ static void h_config() {
     } else if (g_cfg["wifi"].is<JsonObject>()) {
       cfgIn["wifi"] = g_cfg["wifi"];
     }
+    if (cfgIn.is<JsonObject>()) normalizeLoadsCfg(cfgIn.as<JsonObject>());
     File f = LittleFS.open("/config.json", "w");
     if (!f) {
       sendJson(500, "{\"ok\":false,\"error\":\"LittleFS Schreibfehler\"}");
@@ -1641,6 +2238,20 @@ static void h_report() {
     o["regel_im_band_pct"] = nullptr; o["regel_median_abw_w"] = nullptr; o["regel_versatz_w"] = nullptr;
   }
   d["hourly"].to<JsonArray>();
+  {
+    time_t lf, lt;
+    struct tm tmx = {};
+    int y, mo, dd;
+    if (useRange && sscanf(argFrom.c_str(), "%d-%d-%d", &y, &mo, &dd) == 3) {
+      tmx.tm_year = y - 1900; tmx.tm_mon = mo - 1; tmx.tm_mday = dd; tmx.tm_isdst = -1; lf = mktime(&tmx);
+      struct tm t2 = {};
+      if (sscanf(argTo.c_str(), "%d-%d-%d", &y, &mo, &dd) == 3) { t2.tm_year = y - 1900; t2.tm_mon = mo - 1; t2.tm_mday = dd; t2.tm_hour = 23; t2.tm_min = 59; t2.tm_sec = 59; t2.tm_isdst = -1; }
+      lt = mktime(&t2);
+    } else {
+      lt = time(nullptr); lf = lt - (time_t)n * 86400;
+    }
+    loadReportJson(lf, lt, d["loads"].to<JsonObject>());
+  }
   JsonObject tot = d["totals"].to<JsonObject>();
   tot["pv_kwh"] = tpv; tot["grid_import_kwh"] = tgi; tot["grid_export_kwh"] = tge;
   tot["charge_kwh"] = tch; tot["discharge_kwh"] = tdi; tot["home_kwh"] = tho;
@@ -4881,6 +5492,8 @@ void setup() {
     if (f) { g_updSeen = (uint32_t)f.readString().toInt(); f.close(); }
   }
   loadStats();
+  loadsBoot();
+  loadsPrune(time(nullptr));
   g_cfgMasked = maskedConfig();
   logLine("Config geladen, Geräte: " + String(g_cfg["devices"].as<JsonArray>().size()));
 
@@ -4898,6 +5511,8 @@ void setup() {
   g_server->on("/api/diagnostics", h_diag);
   g_server->on("/api/devices/info", h_devices_info);
   g_server->on("/api/device/info", h_device_info);
+  g_server->on("/api/loads/history", h_loads_history);
+  g_server->on("/api/test/load", h_test_load);
   g_server->on("/api/buildinfo", h_buildinfo);
   g_server->on("/api/stats", h_stats);
   g_server->on("/api/report", h_report);
@@ -4936,6 +5551,8 @@ void loop() {
   mqttPollAllTick();
   cloudTick();
   brokerTick();
+  loadsTick();
+  { static unsigned long lp = 0; if (millis() - lp > 3600000UL) { lp = millis(); loadsPrune(time(nullptr)); } }
   if (g_restartAt && millis() >= g_restartAt) {
     logLine("Neustart nach Config-Änderung");
     delay(100);
