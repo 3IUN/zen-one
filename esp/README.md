@@ -12,6 +12,8 @@ Eigenständige Firmware für den ESP32-S3: Regler, Dashboard, Konfigurator, Stat
 - Sollwert (Nulleinspeisung) aus der Netzmessung: Shelly Pro 3EM (RPC) oder `http_json` (beliebiger Zähler).
 - Verteilung auf mehrere Geräte (Kapazität, minSoc, Priorität), Hysterese, Cooldown, Bypass, Idle-Skip.
 - Laden/Entladen mit Sperre bei SOC ≤ minSoc und Freigabe ab minSoc + Marge.
+- **Zellspannungs-Schutz** (Gerätesicherheit): Entladen sperren unter `safety.blockBelow` (2,9 V), freigeben ab `safety.releaseAbove` (3,1 V). Kälte-Weckruf, Kalibrierung und Zellschutz gehen vor manuellem Laden/Entladen.
+- **Plansperre:** In einem Sperr-Fenster gibt der ESP einen vollen Akku erst frei, wenn alle Geräte voll sind, und sperrt wieder, sobald der Akku selbst mehr als 30 W entlädt.
 - Fester Takt (Standard 4000 ms): Geräte abfragen und rechnen, die Netzmessung läuft dazwischen. Solange das Dashboard `/api/state` abruft, ist der Sparmodus aus.
 - Zeitplan: Fenster `zero` / `fixed` / `charge` / `locked`, Sonnenauf-/-untergang nach Standort-Zeitzone, minSoc je Monat, Zeitleiste in `/api/schedule/timeline`.
 - PV-Prognose: Forecast.Solar und Solcast (Hobby-API, 72 h). Fehler stehen im Klartext da (z. B. „Forecast.Solar HTTP 422: … kWp == 0“).
@@ -30,9 +32,16 @@ Eigenständige Firmware für den ESP32-S3: Regler, Dashboard, Konfigurator, Stat
 
 **Statistik und Bericht**
 - Tagesarchiv für **3650 Tage (10 Jahre)** in `/daily.json`, Tagesumsätze alle 15 Minuten in `/stats.json`.
-- Bericht mit 24-h-Ring, Tageswerten und Zeitraumwahl (`?days=` oder `?from=&to=`).
-- CSV/PDF-Export (`/api/report/export?format=csv|pdf`) mit den Tageswerten des ESP (ohne Regelgüte und Störungen der Node-Edition).
-- Erweiterte Verläufe (`/api/report/verlauf`: Sollwert, Netzsaldo, Ladestand je Gerät) für die letzten 24 h im 15-Minuten-Raster.
+- Bericht mit 24-h-Ring, Tageswerten und Zeitraumwahl (`?days=` oder `?from=&to=`), SOC-Spanne je Tag und typischem Tagesverlauf (aus den letzten 30 Tagen).
+- **Regelgüte** (Anteil im ±20-W-Band, Median der Abweichung, Versatz), Stellbefehle je Gerät, Störungen und Zyklusdauer je Tag, wie in der Node-Edition. Die Werte liegen im PSRAM und werden in `/dayq.bin` gesichert.
+- CSV/PDF-Export (`/api/report/export?format=csv|pdf`) mit den Tageswerten des ESP.
+- Erweiterte Verläufe (`/api/report/verlauf`: Sollwert, Netzsaldo, Ladestand je Gerät) für die letzten **30 Tage** im 15-Minuten-Raster. Die Buckets liegen im PSRAM und werden je Tag in `/bk/JJJJMMTT.bin` gesichert.
+
+**Shelly: Verbraucher, Solar und externer Akku**
+- Shelly der 2. Generation und neuer, lokal und nur lesend (`loads[]` in der Config, im Konfigurator „Verbraucher“ und „Erzeuger und Speicher“), bis zu 12 Einträge.
+- Kachel, Popup, Bilanz (Solar, Laden/Entladen, Hausverbrauch) und Bericht wie in der Node-Edition: Vorgänge je Ladevorgang oder je Tag, Summen je Nacht, Löschen der Daten 30 Tage nach dem Entfernen.
+- Gesichert in `/ldays.bin` und `/lsess.bin` (Tages- und Vorgangsdaten), die Abfrage läuft höchstens einmal je Durchlauf, damit die Regelung nicht aufgehalten wird.
+- **Geräte abfragen** (lesend, `Sys.GetStatus`, `Device.GetVer`, `Device.GetError`) im Hilfe-Bericht und im Geräte-Popup.
 
 **Watchdog und Benachrichtigungen**
 - Gerät offline, Pack-Spannung, Vollladung, Tagesübersicht, Morgen-/Abendbericht.
@@ -69,7 +78,10 @@ GET  /api/state             kompletter Snapshot (Geräte, Netz, Summen, Regelung
 GET  /api/config            Config, Geheimnisse maskiert
 PUT  /api/config            speichern (LittleFS /config.json) und neu starten
 GET  /api/log?since=N       Log-Ringpuffer
-GET  /api/stats             15-min-Buckets (24 h)
+GET  /api/stats             15-min-Buckets (bis 30 Tage)
+GET  /api/loads/history     Shelly: Verlauf, Vorgänge, Summen
+POST /api/test/load         Shelly einmal lesen
+GET  /api/devices/info      Geräte abfragen (lesend)
 GET  /api/report            ?days=N (bis 3650) oder ?from=&to=&daily=1
 GET  /api/schedule/timeline
 POST /api/actions/dryrun

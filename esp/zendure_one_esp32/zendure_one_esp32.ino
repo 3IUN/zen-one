@@ -5767,3 +5767,6 @@ void loop() {
     WiFi.reconnect();
   }
 }
+
+// Der Loop-Task braucht fuer TLS-Verbindungen (Wetter, Prognose, Cloud) mehr Stack als die 8 KB Standard
+SET_LOOP_TASK_STACK_SIZE(20 * 1024);
