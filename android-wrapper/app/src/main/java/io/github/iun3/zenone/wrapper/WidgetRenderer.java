@@ -44,6 +44,17 @@ final class WidgetRenderer {
         java.util.List<Load> loads = new java.util.ArrayList<>();
     }
 
+    private static Typeface fontBold, fontMed;
+    private static void fonts(Context c) {
+        if (fontBold != null) return;
+        try { fontBold = Typeface.createFromAsset(c.getAssets(), "fonts/Rajdhani-Bold.ttf"); } catch (Exception e) { fontBold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); }
+        try { fontMed = Typeface.createFromAsset(c.getAssets(), "fonts/Rajdhani-Medium.ttf"); } catch (Exception e) { fontMed = Typeface.DEFAULT; }
+    }
+    private static Typeface tf(boolean bold) {
+        if (fontBold == null) return bold ? Typeface.create(Typeface.DEFAULT, Typeface.BOLD) : Typeface.DEFAULT;
+        return bold ? fontBold : fontMed;
+    }
+
     private static SharedPreferences sp(Context c) { return c.getSharedPreferences("wrapper", Context.MODE_PRIVATE); }
 
     // ---------------------------------------------------------------- Laden
@@ -193,6 +204,7 @@ final class WidgetRenderer {
     // ---------------------------------------------------------------- Zeichnen
 
     static void drawAll(Context c) {
+        fonts(c);
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         Data d = load(c);
         float dens = c.getResources().getDisplayMetrics().density;
@@ -282,24 +294,53 @@ final class WidgetRenderer {
         if (wide) {
             float colW = Math.max(84, Math.min(150, W * 0.29f));
             float cwid = W - 2 * colW - 2 * gap;
-            // links: Solar und Netz
             float th = (mainH - gap) / 2f;
-            tile(cv, l, t, colW, th, "SOLAR", fmtW(d.pv), d.pv > 20 ? "erzeugt" : "keine Erzeugung", C_PV, d.pv > 20, alpha, f);
-            tile(cv, l, t + th + gap, colW, th, "NETZ", netz(d), d.grid > 20 ? "Bezug" : d.grid < -20 ? "Einspeisung" : "ausgeglichen", gridCol(d), Math.abs(d.grid) > 20, alpha, f);
-            // rechts: Speicher je Geraet
             float rx = r - colW;
-            if (nd == 0) tile(cv, rx, t, colW, mainH, "SPEICHER", d.soc == null ? "–" : Math.round(d.soc) + " %", batt(d), C_BAT, d.chg > 15 || d.dis > 15, alpha, f);
+            boolean aut = mainH >= 140;
+            float dia = Math.min(cwid, mainH - (aut ? 18 : 0)) * 0.96f;
+            float rcx = l + colW + gap + cwid / 2f, rcy = t + (aut ? (mainH - 18) / 2f : mainH / 2f);
+            float rr = dia / 2f;
+            // Energielinien hinter den Kacheln
+            float ex = rr * 0.87f;
+            if (d.pv > 20) flow(cv, l + colW, t + th / 2f, rcx - ex, rcy - rr * 0.5f, C_PV, alpha);
+            if (Math.abs(d.grid) > 20) {
+                if (d.grid > 0) flow(cv, l + colW, t + th + gap + th / 2f, rcx - ex, rcy + rr * 0.5f, C_GRID, alpha);
+                else flow(cv, rcx - ex, rcy + rr * 0.5f, l + colW, t + th + gap + th / 2f, C_EXP, alpha);
+            }
+            if (nd == 0) {
+                if (d.dis > 15) flow(cv, rx, t + mainH / 2f, rcx + ex, rcy, C_BAT, alpha);
+                else if (d.chg > 15) flow(cv, rcx + ex, rcy, rx, t + mainH / 2f, C_EXP, alpha);
+            } else {
+                float dh0 = (mainH - (nd - 1) * gap) / nd;
+                for (int i = 0; i < nd; i++) {
+                    Dev v = d.devs.get(i);
+                    float ty = t + i * (dh0 + gap) + dh0 / 2f;
+                    float dy = Math.max(-0.75f, Math.min(0.75f, (ty - rcy) / rr)) * rr;
+                    float ax = rcx + (float) Math.sqrt(Math.max(0, rr * rr - dy * dy));
+                    if (v.dis > 15) flow(cv, rx, ty, ax, rcy + dy, C_BAT, alpha);
+                    else if (v.chg > 15) flow(cv, ax, rcy + dy, rx, ty, C_EXP, alpha);
+                }
+            }
+            // links: Solar und Netz
+            tile(cv, l, t, colW, th, "SOLAR", fmtW(d.pv), d.pv > 20 ? "erzeugt" : "inaktiv", C_PV, d.pv > 20, alpha, f, false, "sun", null);
+            tile(cv, l, t + th + gap, colW, th, "NETZ", netz(d), d.grid > 20 ? "Bezug" : d.grid < -20 ? "Einspeisung" : "ausgeglichen", gridCol(d), Math.abs(d.grid) > 20, alpha, f, false, "grid", null);
+            // rechts: Speicher je Geraet
+            if (nd == 0) tile(cv, rx, t, colW, mainH, "SPEICHER", d.soc == null ? "–" : Math.round(d.soc) + " %", batt(d), C_BAT, d.chg > 15 || d.dis > 15, alpha, f, false, "bat", d.soc);
             else {
                 float dh = (mainH - (nd - 1) * gap) / nd;
                 for (int i = 0; i < nd; i++) {
                     Dev v = d.devs.get(i);
                     String val = v.soc == null ? (v.inv ? fmtShort(0) : "–") : Math.round(v.soc) + " %";
                     String sub = !v.available ? "offline" : v.chg > 15 ? "lädt " + fmtShort(v.chg) : v.dis > 15 ? "entlädt " + fmtShort(v.dis) : "bereit";
-                    tile(cv, rx, t + i * (dh + gap), colW, dh, v.label.toUpperCase(Locale.GERMANY), val, sub, C_BAT, v.chg > 15 || v.dis > 15, v.available ? alpha : 110, f);
+                    tile(cv, rx, t + i * (dh + gap), colW, dh, v.label.toUpperCase(Locale.GERMANY), val, sub, C_BAT, v.chg > 15 || v.dis > 15, v.available ? alpha : 110, f, false, v.inv ? "sun" : "bat", v.soc);
                 }
             }
-            float dia = Math.min(cwid, mainH) * 0.96f;
-            ring(cv, l + colW + gap + cwid / 2f, t + mainH / 2f, dia, d, alpha, f);
+            ring(cv, rcx, rcy, dia, d, alpha, f);
+            if (aut) {
+                double imp = Math.max(0, d.grid);
+                int au = d.home > 1 ? (int) Math.round(Math.max(0, Math.min(100, 100.0 * (d.home - imp) / d.home))) : 100;
+                pill(cv, "AUTARKIE " + au + " %", rcx - 36f * f, t + mainH - 3, 72f * f + 10, C_MUT, alpha, f);
+            }
         } else {
             // schmal: Ring oben, darunter Solar/Netz nebeneinander, darunter die Speicher
             float ringH = Math.min(Math.min(mainH * 0.42f, W * 0.8f), 160f);
@@ -307,8 +348,8 @@ final class WidgetRenderer {
             float y = t + ringH + gap;
             float th = Math.max(34f, Math.min(52f * f, (mainH - ringH - 2 * gap) * 0.26f));
             float hw = (W - gap) / 2f;
-            tile(cv, l, y, hw, th, "SOLAR", fmtW(d.pv), "", C_PV, d.pv > 20, alpha, f);
-            tile(cv, l + hw + gap, y, hw, th, "NETZ", netz(d), "", gridCol(d), Math.abs(d.grid) > 20, alpha, f);
+            tile(cv, l, y, hw, th, "SOLAR", fmtW(d.pv), "", C_PV, d.pv > 20, alpha, f, false, "sun", null);
+            tile(cv, l + hw + gap, y, hw, th, "NETZ", netz(d), "", gridCol(d), Math.abs(d.grid) > 20, alpha, f, false, "grid", null);
             y += th + gap;
             float rest = t + mainH - y;
             float minDh = 34f;
@@ -317,12 +358,12 @@ final class WidgetRenderer {
                 for (int i = 0; i < nd; i++) {
                     Dev v = d.devs.get(i);
                     String sub = !v.available ? "offline" : v.chg > 15 ? "lädt " + fmtShort(v.chg) : v.dis > 15 ? "entlädt " + fmtShort(v.dis) : "bereit";
-                    tile(cv, l, y, W, dh, v.label.toUpperCase(Locale.GERMANY), v.soc == null ? "–" : Math.round(v.soc) + " %", sub, C_BAT, v.chg > 15 || v.dis > 15, v.available ? alpha : 110, f);
+                    tile(cv, l, y, W, dh, v.label.toUpperCase(Locale.GERMANY), v.soc == null ? "–" : Math.round(v.soc) + " %", sub, C_BAT, v.chg > 15 || v.dis > 15, v.available ? alpha : 110, f, false, v.inv ? "sun" : "bat", v.soc);
                     y += dh + gap;
                 }
             } else if (rest >= 30) {
                 // nicht genug Platz fuer jedes Geraet: eine gemeinsame Speicher-Kachel
-                tile(cv, l, y, W, Math.min(52f * f, rest), "SPEICHER", d.soc == null ? "–" : Math.round(d.soc) + " %", batt(d), C_BAT, d.chg > 15 || d.dis > 15, alpha, f);
+                tile(cv, l, y, W, Math.min(52f * f, rest), "SPEICHER", d.soc == null ? "–" : Math.round(d.soc) + " %", batt(d), C_BAT, d.chg > 15 || d.dis > 15, alpha, f, false, "bat", d.soc);
             }
         }
         // Verbraucher
@@ -333,17 +374,21 @@ final class WidgetRenderer {
             boolean src = !"load".equals(v.kind);
             int col = "solar".equals(v.kind) ? C_PV : "battery".equals(v.kind) ? C_BAT : C_LOAD;
             String sub = v.running ? ("car".equals(v.icon) ? "lädt" : "läuft") : "aus";
-            tile(cv, x, y, tileW, tileH, v.label.toUpperCase(Locale.GERMANY), fmtShort(v.w), "", col, v.running, alpha, f, true);
+            tile(cv, x, y, tileW, tileH, v.label.toUpperCase(Locale.GERMANY), fmtShort(v.w), "", col, v.running, alpha, f, true, "car".equals(v.icon) ? "car" : "solar".equals(v.kind) ? "sun" : "battery".equals(v.kind) ? "bat" : "bolt", null);
             if (src && false) { /* Quellen werden wie Verbraucher angezeigt */ }
         }
     }
 
-    /** Kachel wie im Dashboard: Bezeichnung klein, Wert gross, darunter eine kleine Zeile. */
+    /** Kachel wie im Dashboard: Symbol, Bezeichnung klein, Wert gross, Status-Pille, bei Speichern ein Ladebalken. */
     private static void tile(Canvas cv, float x, float y, float w, float h, String label, String value, String sub, int col, boolean active, int alpha, float f) {
-        tile(cv, x, y, w, h, label, value, sub, col, active, alpha, f, false);
+        tile(cv, x, y, w, h, label, value, sub, col, active, alpha, f, false, null, null);
     }
 
     private static void tile(Canvas cv, float x, float y, float w, float h, String label, String value, String sub, int col, boolean active, int alpha, float f, boolean small) {
+        tile(cv, x, y, w, h, label, value, sub, col, active, alpha, f, small, null, null);
+    }
+
+    private static void tile(Canvas cv, float x, float y, float w, float h, String label, String value, String sub, int col, boolean active, int alpha, float f, boolean small, String ic, Double bar) {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         RectF rc = new RectF(x, y, x + w, y + h);
         p.setColor(0xB8101A2E);
@@ -353,23 +398,158 @@ final class WidgetRenderer {
         p.setColor(withAlpha(col, active ? 150 : 45));
         cv.drawRoundRect(new RectF(x + 0.5f, y + 0.5f, x + w - 0.5f, y + h - 0.5f), 10, 10, p);
         float pad = 7;
-        if (!small && h < 50) {
-            // flache Kachel: links Name und Zeile darunter, rechts der Wert
+        boolean hasSub = !sub.isEmpty();
+        boolean flat = !small && h < 50;
+        boolean chip = ic != null && w >= 78 && h >= 28;
+        float cs = small ? 15f : flat ? Math.min(22f, h - 14f) : 22f;
+        float cl = chip ? cs + 6f : 0f;
+        int vcol = withAlpha(col == C_MUT ? C_TXT : col, alpha);
+        if (chip) {
+            float cy0 = flat ? y + (h - cs) / 2f : y + 6;
+            Paint cp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            cp.setColor(withAlpha(col, active ? 60 : 34));
+            cv.drawRoundRect(new RectF(x + pad, cy0, x + pad + cs, cy0 + cs), cs * 0.32f, cs * 0.32f, cp);
+            icon(cv, ic, x + pad + cs / 2f, cy0 + cs / 2f, cs * 0.78f, withAlpha(col, alpha), bar == null ? 50 : bar);
+        }
+        if (flat) {
             float lh2 = Math.min(9.5f * f, h * 0.24f);
-            text(cv, label, x + pad, y + 6 + lh2 * 0.85f, w * 0.56f - pad, lh2, C_MUT, false, Paint.Align.LEFT);
-            if (!sub.isEmpty()) text(cv, sub, x + pad, y + h - 6, w * 0.56f - pad, lh2, C_MUT, false, Paint.Align.LEFT);
-            text(cv, value, x + w - pad, y + h * 0.5f + Math.min(21f * f, h * 0.46f) * 0.36f, w * 0.40f - pad, Math.min(21f * f, h * 0.46f), withAlpha(col == C_MUT ? C_TXT : col, alpha), true, Paint.Align.RIGHT);
+            float lw = w * 0.56f - pad - cl;
+            text(cv, label, x + pad + cl, y + 6 + lh2 * 0.85f, lw, lh2, C_MUT, false, Paint.Align.LEFT);
+            if (hasSub) text(cv, sub, x + pad + cl, y + h - (bar != null ? 10 : 6), lw, lh2, C_MUT, false, Paint.Align.LEFT);
+            text(cv, value, x + w - pad, y + h * 0.5f + Math.min(21f * f, h * 0.46f) * 0.36f, w * 0.40f - pad, Math.min(21f * f, h * 0.46f), vcol, true, Paint.Align.RIGHT);
+            if (bar != null) bar(cv, x + pad + cl, y + h - 6.5f, w - 2 * pad - cl, 3f, bar, col, alpha);
             return;
         }
-        boolean hasSub = !sub.isEmpty();
         float lh = 9.5f * f;
-        float valSize = small ? Math.min(17f * f, h * 0.42f) : Math.min(22f * f, (h - lh - (hasSub ? 11 * f : 0) - 8) * 0.95f);
+        boolean tall = !small && h >= 66 && hasSub;
+        boolean withBar = !small && bar != null && h >= 52;
+        float reserve = (hasSub && !small ? 11 * f : 0) + (withBar ? 9 : 0) + (tall ? 5 : 0);
+        float valSize = small ? Math.min(17f * f, h * 0.42f) : Math.min(22f * f, (h - lh - reserve - 8) * 0.95f);
         valSize = Math.max(10f, valSize);
         float yy = y + 6 + lh * 0.85f;
-        text(cv, label, x + pad, yy, w - 2 * pad, lh, C_MUT, false, Paint.Align.LEFT);
+        text(cv, label, x + pad + cl, yy, w - 2 * pad - cl - (small ? 0 : 0), lh, C_MUT, false, Paint.Align.LEFT);
         float vy = small ? y + h - 7 : yy + valSize * 1.02f + 1;
-        text(cv, value, x + w - pad, vy, w - 2 * pad, valSize, withAlpha(col == C_MUT ? C_TXT : col, alpha), true, Paint.Align.RIGHT);
-        if (hasSub && !small) text(cv, sub, x + w - pad, y + h - 6, w - 2 * pad, 9.5f * f, C_MUT, false, Paint.Align.RIGHT);
+        if (!small && chip) vy = Math.max(vy, y + 6 + cs + valSize * 0.95f);
+        text(cv, value, x + w - pad, vy, w - 2 * pad - (small ? cl : 0), valSize, vcol, true, Paint.Align.RIGHT);
+        if (withBar) bar(cv, x + pad, y + h - (tall ? 28 : 12), w - 2 * pad, 4f, bar, col, alpha);
+        if (hasSub && !small) {
+            if (tall) pill(cv, sub, x + pad, y + h - 7, w - 2 * pad, col, alpha, f);
+            else if (!withBar) text(cv, sub, x + w - pad, y + h - 6, w - 2 * pad, 9.5f * f, C_MUT, false, Paint.Align.RIGHT);
+        }
+    }
+
+    /** Ladebalken wie im Dashboard (Spur, Fuellung). */
+    private static void bar(Canvas cv, float x, float y, float w, float h, double pct, int col, int alpha) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0x33FFFFFF);
+        cv.drawRoundRect(new RectF(x, y, x + w, y + h), h / 2f, h / 2f, p);
+        float fw = (float) (w * Math.max(0, Math.min(100, pct)) / 100.0);
+        if (fw < h) fw = h;
+        p.setColor(withAlpha(col, alpha));
+        cv.drawRoundRect(new RectF(x, y, x + fw, y + h), h / 2f, h / 2f, p);
+    }
+
+    /** Status-Pille (BEZUG, BEREIT, LAEDT ...), Grundlinie y. */
+    private static void pill(Canvas cv, String s, float x, float base, float maxW, int col, int alpha, float f) {
+        String t = s.toUpperCase(Locale.GERMANY);
+        Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        tp.setTypeface(tf(true));
+        float size = 8.5f * f;
+        tp.setTextSize(size);
+        float tw = tp.measureText(t);
+        float avail = maxW - 10;
+        if (tw > avail && tw > 0) { size = size * avail / tw; tp.setTextSize(size); tw = avail; }
+        float ph = size + 6;
+        Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bp.setColor(withAlpha(col == C_MUT ? C_TXT : col, 46));
+        cv.drawRoundRect(new RectF(x, base - ph + 2, x + tw + 10, base + 2), ph / 2f, ph / 2f, bp);
+        tp.setColor(withAlpha(col == C_MUT ? C_TXT : col, alpha));
+        cv.drawText(t, x + 5, base - 2, tp);
+    }
+
+    /** Kleine Symbole (Sonne, Netzmast, Akku, Haus, Auto, Blitz), mittig bei cx/cy, Kantenlaenge s. */
+    private static void icon(Canvas cv, String kind, float cx, float cy, float s, int color, double level) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1.1f, s * 0.085f));
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        android.graphics.Path pa = new android.graphics.Path();
+        switch (kind) {
+            case "sun": {
+                p.setStyle(Paint.Style.FILL);
+                cv.drawCircle(cx, cy, s * 0.17f, p);
+                p.setStyle(Paint.Style.STROKE);
+                for (int i = 0; i < 8; i++) {
+                    double a = i * Math.PI / 4;
+                    cv.drawLine(cx + (float) Math.cos(a) * s * 0.29f, cy + (float) Math.sin(a) * s * 0.29f, cx + (float) Math.cos(a) * s * 0.44f, cy + (float) Math.sin(a) * s * 0.44f, p);
+                }
+                break;
+            }
+            case "grid": {
+                pa.moveTo(cx, cy - s * 0.44f); pa.lineTo(cx - s * 0.22f, cy + s * 0.44f);
+                pa.moveTo(cx, cy - s * 0.44f); pa.lineTo(cx + s * 0.22f, cy + s * 0.44f);
+                pa.moveTo(cx - s * 0.16f, cy - s * 0.18f); pa.lineTo(cx + s * 0.16f, cy - s * 0.18f);
+                pa.moveTo(cx - s * 0.2f, cy + s * 0.12f); pa.lineTo(cx + s * 0.2f, cy + s * 0.12f);
+                pa.moveTo(cx - s * 0.42f, cy - s * 0.3f); pa.lineTo(cx + s * 0.42f, cy - s * 0.3f);
+                cv.drawPath(pa, p);
+                break;
+            }
+            case "bat": {
+                RectF body = new RectF(cx - s * 0.42f, cy - s * 0.2f, cx + s * 0.3f, cy + s * 0.2f);
+                cv.drawRoundRect(body, s * 0.08f, s * 0.08f, p);
+                p.setStyle(Paint.Style.FILL);
+                cv.drawRoundRect(new RectF(cx + s * 0.32f, cy - s * 0.09f, cx + s * 0.42f, cy + s * 0.09f), s * 0.03f, s * 0.03f, p);
+                float full = body.width() - s * 0.14f;
+                float fw = (float) (full * Math.max(6, Math.min(100, level)) / 100.0);
+                cv.drawRoundRect(new RectF(body.left + s * 0.07f, body.top + s * 0.07f, body.left + s * 0.07f + fw, body.bottom - s * 0.07f), s * 0.03f, s * 0.03f, p);
+                break;
+            }
+            case "home": {
+                pa.moveTo(cx - s * 0.4f, cy - s * 0.02f); pa.lineTo(cx, cy - s * 0.38f); pa.lineTo(cx + s * 0.4f, cy - s * 0.02f);
+                pa.moveTo(cx - s * 0.28f, cy - s * 0.1f); pa.lineTo(cx - s * 0.28f, cy + s * 0.36f); pa.lineTo(cx + s * 0.28f, cy + s * 0.36f); pa.lineTo(cx + s * 0.28f, cy - s * 0.1f);
+                cv.drawPath(pa, p);
+                break;
+            }
+            case "car": {
+                cv.drawRoundRect(new RectF(cx - s * 0.44f, cy - s * 0.04f, cx + s * 0.44f, cy + s * 0.2f), s * 0.08f, s * 0.08f, p);
+                pa.moveTo(cx - s * 0.28f, cy - s * 0.04f); pa.lineTo(cx - s * 0.16f, cy - s * 0.26f); pa.lineTo(cx + s * 0.16f, cy - s * 0.26f); pa.lineTo(cx + s * 0.28f, cy - s * 0.04f);
+                cv.drawPath(pa, p);
+                p.setStyle(Paint.Style.FILL);
+                cv.drawCircle(cx - s * 0.24f, cy + s * 0.25f, s * 0.07f, p);
+                cv.drawCircle(cx + s * 0.24f, cy + s * 0.25f, s * 0.07f, p);
+                break;
+            }
+            default: { // Blitz
+                p.setStyle(Paint.Style.FILL);
+                pa.moveTo(cx + s * 0.1f, cy - s * 0.44f); pa.lineTo(cx - s * 0.24f, cy + s * 0.06f); pa.lineTo(cx - s * 0.02f, cy + s * 0.06f);
+                pa.lineTo(cx - s * 0.1f, cy + s * 0.44f); pa.lineTo(cx + s * 0.24f, cy - s * 0.1f); pa.lineTo(cx + s * 0.02f, cy - s * 0.1f); pa.close();
+                cv.drawPath(pa, p);
+            }
+        }
+    }
+
+    /** Gepunktete Energielinie (S-Kurve) von (x1,y1) nach (x2,y2). */
+    private static void flow(Canvas cv, float x1, float y1, float x2, float y2, int col, int alpha) {
+        android.graphics.Path pa = new android.graphics.Path();
+        float mx = (x1 + x2) / 2f;
+        pa.moveTo(x1, y1);
+        pa.cubicTo(mx, y1, mx, y2, x2, y2);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(withAlpha(col, 55));
+        cv.drawPath(pa, p);
+        android.graphics.PathMeasure pm = new android.graphics.PathMeasure(pa, false);
+        float len = pm.getLength();
+        float[] pos = new float[2];
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(withAlpha(col, alpha));
+        for (float dd = 5; dd < len - 3; dd += 8f) {
+            pm.getPosTan(dd, pos, null);
+            cv.drawCircle(pos[0], pos[1], 1.8f, p);
+        }
     }
 
     // ---------------------------------------------------------------- Wetter: Sonne, Mond, Wolken, Regen (wie im Dashboard)
@@ -462,7 +642,15 @@ final class WidgetRenderer {
         }
     }
 
-    private static void ring(Canvas cv, float cx, float cy, float dia, Data d, int alpha, float f) {
+    private static void ring(Canvas cv, float cx, float cy, float dia0, Data d, int alpha, float f) {
+        boolean rich = dia0 >= 110;
+        float dia = rich ? dia0 - 8 : dia0;
+        if (rich) {
+            Paint dp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            dp.setColor(0x55FFFFFF);
+            int n = 72;
+            for (int i = 0; i < n; i++) { double a = i * 2 * Math.PI / n; cv.drawCircle(cx + (float) Math.cos(a) * (dia0 / 2f - 1.6f), cy + (float) Math.sin(a) * (dia0 / 2f - 1.6f), 0.9f, dp); }
+        }
         float sw = dia * 0.095f;
         RectF r = new RectF(cx - dia / 2f + sw / 2f, cy - dia / 2f + sw / 2f, cx + dia / 2f - sw / 2f, cy + dia / 2f - sw / 2f);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -495,14 +683,24 @@ final class WidgetRenderer {
         }
         float inner = dia - 2 * sw;
         float big = Math.min(inner * 0.34f, 34f * f);
-        text(cv, fmtW(d.home), cx, cy + big * 0.38f, inner * 0.84f, big, withAlpha(main, alpha), true, Paint.Align.CENTER);
-        text(cv, "VERBRAUCH", cx, cy + big * 0.38f + Math.min(inner * 0.13f, 10.5f * f) + 3, inner * 0.80f, Math.min(inner * 0.13f, 10.5f * f), C_MUT, false, Paint.Align.CENTER);
+        float off = 0;
+        if (rich) {
+            float cs = Math.min(inner * 0.2f, 24f);
+            Paint cp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            cp.setColor(withAlpha(main, 50));
+            float icy = cy - inner * 0.27f;
+            cv.drawRoundRect(new RectF(cx - cs / 2f, icy - cs / 2f, cx + cs / 2f, icy + cs / 2f), cs * 0.3f, cs * 0.3f, cp);
+            icon(cv, "home", cx, icy, cs * 0.78f, withAlpha(main, alpha), 50);
+            off = inner * 0.06f;
+        }
+        text(cv, fmtW(d.home), cx, cy + big * 0.38f + off, inner * 0.84f, big, withAlpha(main, alpha), true, Paint.Align.CENTER);
+        text(cv, "VERBRAUCH", cx, cy + big * 0.38f + off + Math.min(inner * 0.13f, 10.5f * f) + 3, inner * 0.80f, Math.min(inner * 0.13f, 10.5f * f), C_MUT, false, Paint.Align.CENTER);
     }
 
     /** Text in der groessten Schrift, die in die Breite passt (aber hoechstens maxSize), auf der Grundlinie y. */
     private static void text(Canvas cv, String s, float x, float y, float maxW, float maxSize, int color, boolean bold, Paint.Align al) {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setTypeface(bold ? Typeface.create(Typeface.DEFAULT, Typeface.BOLD) : Typeface.DEFAULT);
+        p.setTypeface(tf(bold));
         p.setColor(color);
         p.setTextAlign(al);
         p.setShadowLayer(2.5f, 0, 1f, 0xCC000000);

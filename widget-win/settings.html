@@ -29,6 +29,7 @@ small{color:#8b97b3}
 <select id="effects" style="width:100%;padding:7px 9px;border-radius:8px;border:1px solid #2a3a5c;background:#0a111f;color:#e8eefc;font:inherit"><option value="voll">voll (wie im Dash)</option><option value="ruhig">ruhig (weniger GPU)</option><option value="aus">aus (ohne Wetter, am sparsamsten)</option></select>
 <label>Bildrate <span style="color:#8b97b3">– begrenzt die Zeichnungen pro Sekunde und spart GPU</span></label>
 <select id="fps" style="width:100%;padding:7px 9px;border-radius:8px;border:1px solid #2a3a5c;background:#0a111f;color:#e8eefc;font:inherit"><option value="30">30 Bilder/s (am sparsamsten)</option><option value="60">60 Bilder/s (flüssig, Standard)</option><option value="0">unbegrenzt (Bildschirmtakt)</option></select>
+<div class="chk"><input id="bgGlow" type="checkbox"><span>Hintergrund-Schleier zeigen (aus = nur Kacheln und Ring, ohne blauen und grauen Schleier)</span></div>
 <div class="chk"><input id="onTop" type="checkbox"><span>Immer im Vordergrund</span></div>
 <div class="chk"><input id="clickThrough" type="checkbox"><span>Klicks durchlassen (Umschalten mit Strg+Alt+Z)</span></div>
 <div class="chk"><input id="autostart" type="checkbox"><span>Mit Windows starten</span></div>
@@ -47,7 +48,7 @@ $('opacity').oninput = sync; $('fade').oninput = sync;
   $('passnote').textContent = s.canStorePass ? (s.hasPass ? 'Ein Passwort ist gespeichert (leer lassen = behalten).' : 'Das Passwort wird verschlüsselt gespeichert.') : 'Passwort kann auf diesem System nicht sicher gespeichert werden.';
   $('pass').disabled = !s.canStorePass;
   $('opacity').value = s.opacity; $('fade').value = s.fade; $('effects').value = s.effects || 'voll'; $('fps').value = String(s.fps === undefined ? 60 : s.fps);
-  $('onTop').checked = s.onTop; $('clickThrough').checked = s.clickThrough; $('autostart').checked = s.autostart;
+  $('bgGlow').checked = s.bgGlow !== false; $('onTop').checked = s.onTop; $('clickThrough').checked = s.clickThrough; $('autostart').checked = s.autostart;
   sync();
 })();
 $('test').onclick = async () => {
@@ -56,7 +57,7 @@ $('test').onclick = async () => {
   msg(r.ok ? 'Erreichbar' + (r.version ? ' (Version ' + r.version + ')' : '') : 'Nicht erreichbar: ' + r.error, r.ok ? 'ok' : 'err');
 };
 $('save').onclick = async () => {
-  const r = await zoSettings.save({ url: $('url').value, user: $('user').value, pass: $('pass').value, opacity: $('opacity').value, fade: $('fade').value, effects: $('effects').value, fps: $('fps').value, onTop: $('onTop').checked, clickThrough: $('clickThrough').checked, autostart: $('autostart').checked });
+  const r = await zoSettings.save({ url: $('url').value, user: $('user').value, pass: $('pass').value, opacity: $('opacity').value, fade: $('fade').value, effects: $('effects').value, bgGlow: $('bgGlow').checked, fps: $('fps').value, onTop: $('onTop').checked, clickThrough: $('clickThrough').checked, autostart: $('autostart').checked });
   msg(r.ok ? 'Gespeichert' : r.error, r.ok ? 'ok' : 'err');
   if (r.ok) $('pass').value = '';
 };
