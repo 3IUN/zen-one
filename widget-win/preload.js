@@ -20,7 +20,7 @@ try {
 require('electron').webFrame.executeJavaScript(`(() => {
   const BASE = '#loOv{display:none!important}.flow{animation-play-state:paused}.link.on .flow{animation-play-state:running}';
   const CALM = '*,*::before,*::after{animation-play-state:paused!important}.link.on .flow{animation-play-state:running!important}';
-  const BGOFF = '.wrap{background:transparent!important;border-color:transparent!important}.wrap:before{display:none!important}';
+  const BGOFF = 'html,body{background:transparent!important}.wrap{background:transparent!important;border-color:transparent!important}.wrap:before{display:none!important}';
   function css(mode) { return BASE + (mode === 'ruhig' || mode === 'aus' ? CALM : '') + (mode === 'aus' ? 'canvas{display:none!important}' : '') + (window.__zoBgOff ? BGOFF : ''); }
   function put(root, text) {
     let s = root.querySelector && root.querySelector('style[data-zo-fx]');

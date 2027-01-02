@@ -174,7 +174,7 @@ function buildTray() {
     { label: 'Klicks durchlassen (Strg+Alt+Z)', type: 'checkbox', checked: !!cfg.clickThrough, click: (m) => setOpt('clickThrough', m.checked) },
     { label: 'Deckkraft', submenu: [100, 90, 80, 70, 60, 50, 40].map(pct) },
     { label: 'Weicher Rand', submenu: [fd('aus', 0), fd('schmal', 20), fd('mittel', 40), fd('breit', 80), fd('sehr breit', 140)] },
-    { label: 'Bläulicher Hintergrund', type: 'checkbox', checked: cfg.bgGlow !== false, click: (m) => setOpt('bgGlow', m.checked) },
+    { label: 'Hintergrund (Schleier) anzeigen', type: 'checkbox', checked: cfg.bgGlow !== false, click: (m) => setOpt('bgGlow', m.checked) },
     { label: 'Effekte (GPU-Last)', submenu: [['voll', 'voll (wie im Dash)'], ['ruhig', 'ruhig (Ring und Puls stehen)'], ['aus', 'aus (ohne Wetter)']].map(([v, l]) => ({ label: l, type: 'radio', checked: cfg.effects === v, click: () => setOpt('effects', v) })) },
     { label: 'Bildrate', submenu: [[30, '30 Bilder/s (am sparsamsten)'], [60, '60 Bilder/s (flüssig, Standard)'], [0, 'unbegrenzt (Bildschirmtakt)']].map(([v, l]) => ({ label: l, type: 'radio', checked: cfg.fps === v, click: () => { cfg.fps = v; saveCfg(); buildTray(); loadDash(); } })) },
     { label: 'GPU-Beschleunigung (Neustart)', type: 'checkbox', checked: cfg.gpu !== false, click: (m) => { cfg.gpu = m.checked; saveCfg(); restartSelf(); } },
