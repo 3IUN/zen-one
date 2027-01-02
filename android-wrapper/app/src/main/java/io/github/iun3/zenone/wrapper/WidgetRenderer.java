@@ -302,23 +302,27 @@ final class WidgetRenderer {
             ring(cv, l + colW + gap + cwid / 2f, t + mainH / 2f, dia, d, alpha, f);
         } else {
             // schmal: Ring oben, darunter Solar/Netz nebeneinander, darunter die Speicher
-            float ringH = Math.min(mainH * 0.36f, W * 0.7f);
+            float ringH = Math.min(Math.min(mainH * 0.42f, W * 0.8f), 160f);
             ring(cv, l + W / 2f, t + ringH / 2f, ringH, d, alpha, f);
             float y = t + ringH + gap;
-            float th = Math.min(52 * f, (mainH - ringH - gap) * 0.3f);
+            float th = Math.max(34f, Math.min(52f * f, (mainH - ringH - 2 * gap) * 0.26f));
             float hw = (W - gap) / 2f;
             tile(cv, l, y, hw, th, "SOLAR", fmtW(d.pv), "", C_PV, d.pv > 20, alpha, f);
             tile(cv, l + hw + gap, y, hw, th, "NETZ", netz(d), "", gridCol(d), Math.abs(d.grid) > 20, alpha, f);
             y += th + gap;
             float rest = t + mainH - y;
-            if (nd == 0) nd = 1;
-            float dh = Math.max(30, (rest - (nd - 1) * gap) / nd);
-            for (int i = 0; i < d.devs.size(); i++) {
-                Dev v = d.devs.get(i);
-                if (y + dh > t + mainH + 1) break;
-                String sub = !v.available ? "offline" : v.chg > 15 ? "lädt " + fmtShort(v.chg) : v.dis > 15 ? "entlädt " + fmtShort(v.dis) : "bereit";
-                tile(cv, l, y, W, dh, v.label.toUpperCase(Locale.GERMANY), v.soc == null ? "–" : Math.round(v.soc) + " %", sub, C_BAT, v.chg > 15 || v.dis > 15, v.available ? alpha : 110, f);
-                y += dh + gap;
+            float minDh = 34f;
+            if (nd > 0 && nd * minDh + (nd - 1) * gap <= rest) {
+                float dh = Math.min(52f * f, (rest - (nd - 1) * gap) / nd);
+                for (int i = 0; i < nd; i++) {
+                    Dev v = d.devs.get(i);
+                    String sub = !v.available ? "offline" : v.chg > 15 ? "lädt " + fmtShort(v.chg) : v.dis > 15 ? "entlädt " + fmtShort(v.dis) : "bereit";
+                    tile(cv, l, y, W, dh, v.label.toUpperCase(Locale.GERMANY), v.soc == null ? "–" : Math.round(v.soc) + " %", sub, C_BAT, v.chg > 15 || v.dis > 15, v.available ? alpha : 110, f);
+                    y += dh + gap;
+                }
+            } else if (rest >= 30) {
+                // nicht genug Platz fuer jedes Geraet: eine gemeinsame Speicher-Kachel
+                tile(cv, l, y, W, Math.min(52f * f, rest), "SPEICHER", d.soc == null ? "–" : Math.round(d.soc) + " %", batt(d), C_BAT, d.chg > 15 || d.dis > 15, alpha, f);
             }
         }
         // Verbraucher
@@ -349,11 +353,11 @@ final class WidgetRenderer {
         p.setColor(withAlpha(col, active ? 150 : 45));
         cv.drawRoundRect(new RectF(x + 0.5f, y + 0.5f, x + w - 0.5f, y + h - 0.5f), 10, 10, p);
         float pad = 7;
-        if (!small && h < 50 && !sub.isEmpty()) {
+        if (!small && h < 50) {
             // flache Kachel: links Name und Zeile darunter, rechts der Wert
             float lh2 = Math.min(9.5f * f, h * 0.24f);
             text(cv, label, x + pad, y + 6 + lh2 * 0.85f, w * 0.56f - pad, lh2, C_MUT, false, Paint.Align.LEFT);
-            text(cv, sub, x + pad, y + h - 6, w * 0.56f - pad, lh2, C_MUT, false, Paint.Align.LEFT);
+            if (!sub.isEmpty()) text(cv, sub, x + pad, y + h - 6, w * 0.56f - pad, lh2, C_MUT, false, Paint.Align.LEFT);
             text(cv, value, x + w - pad, y + h * 0.5f + Math.min(21f * f, h * 0.46f) * 0.36f, w * 0.40f - pad, Math.min(21f * f, h * 0.46f), withAlpha(col == C_MUT ? C_TXT : col, alpha), true, Paint.Align.RIGHT);
             return;
         }
