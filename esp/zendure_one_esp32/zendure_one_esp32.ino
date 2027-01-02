@@ -55,6 +55,7 @@ static const char* HOSTNAME = "zendure-one-esp32";
 // Vorwärtsdeklarationen für automatisch erzeugte Funktionsprototypen
 struct StatBucket;
 struct DayStat;
+struct DayQ;
 struct LDayRec;
 struct LSessRec;
 struct LoadRt;
@@ -451,7 +452,7 @@ static void loadRegConfig() {
 }
 
 // ---------------------------------------------------------------- Statistik (RAM + LittleFS)
-static const int STAT_BUCKETS = 96;   // 24 h à 15 min
+static int STAT_BUCKETS = 96;         // Anzahl 15-min-Buckets: 2880 (30 Tage) im PSRAM, sonst 96 (24 h)
 struct StatBucket {
   uint32_t ts = 0;
   float sumPv = 0, sumGrid = 0, sumGi = 0, sumGe = 0, sumDis = 0, sumChg = 0, sumHome = 0;
@@ -462,7 +463,7 @@ struct StatBucket {
   float lw[MAX_LOADS] = {0};           // Leistung * Sekunden je Shelly (Kennung in lid)
   char lid[MAX_LOADS][12] = {{0}};
 };
-static StatBucket g_buckets[STAT_BUCKETS];
+static StatBucket* g_buckets = nullptr;
 // Tageswerte: 10 Jahre (3650 Tage) – Array liegt im PSRAM, Datei nur bei Tageswechsel
 static const int MAX_DAYS = 3650;
 struct DayStat {
@@ -487,6 +488,12 @@ struct SpiRamAllocator : ArduinoJson::Allocator {
   }
 };
 static void initDays() {
+  if (!g_buckets) {
+    g_buckets = (StatBucket*)heap_caps_calloc(2880, sizeof(StatBucket), MALLOC_CAP_SPIRAM);
+    if (g_buckets) STAT_BUCKETS = 2880;
+    else { STAT_BUCKETS = 96; g_buckets = (StatBucket*)calloc(96, sizeof(StatBucket)); }
+    Serial.printf("Verlaufs-Buckets: %d (%s)\n", STAT_BUCKETS, STAT_BUCKETS == 2880 ? "PSRAM" : "RAM");
+  }
   if (g_days) return;
   g_days = (DayStat*)heap_caps_malloc(sizeof(DayStat) * MAX_DAYS, MALLOC_CAP_SPIRAM);
   if (!g_days) g_days = (DayStat*)malloc(sizeof(DayStat) * MAX_DAYS);
@@ -999,6 +1006,157 @@ static void loadsPrune(time_t nowT) {
   loadsSaveDue(true);
 }
 
+// ---------------------------------------------------------------- Verlauf: 15-min-Buckets je Tag als Binaerdatei (/bk/YYYYMMDD.bin)
+static uint32_t g_lastBkDay = 0;
+static void saveBucketsDay(time_t t) {
+  if (!g_buckets || t < 1700000000) return;
+  struct tm tmv; localtime_r(&t, &tmv);
+  tmv.tm_hour = 0; tmv.tm_min = 0; tmv.tm_sec = 0; tmv.tm_isdst = -1;
+  time_t d0 = mktime(&tmv);
+  time_t d1 = d0 + 90000;   // bis 25 h (Sommer-/Winterzeit)
+  int cnt = 0;
+  for (int i = 0; i < STAT_BUCKETS; i++) if (g_buckets[i].n > 0 && (time_t)g_buckets[i].ts >= d0 && (time_t)g_buckets[i].ts < d1 && dateKey((time_t)g_buckets[i].ts) == dateKey(t)) cnt++;
+  if (cnt == 0) return;
+  char path[32];
+  snprintf(path, sizeof(path), "/bk/%04d%02d%02d.bin", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday);
+  File f = LittleFS.open(path, "w");
+  if (!f) { LittleFS.mkdir("/bk"); f = LittleFS.open(path, "w"); if (!f) return; }
+  uint32_t hdr[3] = { 0x5a424b31u, (uint32_t)cnt, (uint32_t)sizeof(StatBucket) };
+  f.write((const uint8_t*)hdr, 12);
+  for (int i = 0; i < STAT_BUCKETS; i++) {
+    const StatBucket& b = g_buckets[i];
+    if (b.n > 0 && (time_t)b.ts >= d0 && (time_t)b.ts < d1 && dateKey((time_t)b.ts) == dateKey(t)) f.write((const uint8_t*)&b, sizeof(StatBucket));
+  }
+  f.close();
+  if (LittleFS.exists("/stats.json")) LittleFS.remove("/stats.json");   // alte Sicherung ist jetzt ueberfluessig
+  // Dateien aelter als 32 Tage loeschen
+  {
+    time_t lim = t - 32L * 86400L;
+    struct tm tl; localtime_r(&lim, &tl);
+    char lo[16]; snprintf(lo, sizeof(lo), "%04d%02d%02d", tl.tm_year + 1900, tl.tm_mon + 1, tl.tm_mday);
+    File dir = LittleFS.open("/bk");
+    std::vector<String> del;
+    if (dir && dir.isDirectory()) for (File e = dir.openNextFile(); e; e = dir.openNextFile()) { String n = String(e.name()); if (n.substring(0, 8) < String(lo)) del.push_back(n); }
+    if (dir) dir.close();
+    for (auto& n : del) LittleFS.remove(String("/bk/") + n);
+  }
+}
+static void loadBucketFiles(time_t nowT) {
+  File dir = LittleFS.open("/bk");
+  if (!dir || !dir.isDirectory()) return;
+  std::vector<String> names;
+  for (File e = dir.openNextFile(); e; e = dir.openNextFile()) names.push_back(String(e.name()));
+  dir.close();
+  std::sort(names.begin(), names.end());   // aelteste zuerst, damit neuere Buckets beim Einlesen gewinnen
+  for (auto& nm : names) {
+    String path = String("/bk/") + nm;
+    File f = LittleFS.open(path, "r");
+    if (!f) continue;
+    uint32_t hdr[3];
+    if (f.read((uint8_t*)hdr, 12) != 12 || hdr[0] != 0x5a424b31u || hdr[2] != sizeof(StatBucket)) { f.close(); continue; }
+    StatBucket tmp;
+    bool any = false;
+    for (uint32_t k = 0; k < hdr[1]; k++) {
+      if (f.read((uint8_t*)&tmp, sizeof(StatBucket)) != (int)sizeof(StatBucket)) break;
+      if (tmp.ts < 1700000000u) continue;
+      { StatBucket& cur = g_buckets[(tmp.ts / 900) % STAT_BUCKETS]; if (cur.n > 0 && cur.ts > tmp.ts) continue; }
+      g_buckets[(tmp.ts / 900) % STAT_BUCKETS] = tmp;
+      any = true;
+    }
+    f.close();
+    (void)any;
+  }
+}
+
+// ---------------------------------------------------------------- Bericht-Zusatz je Tag (PSRAM): Regelguete, Stellbefehle, Stoerungen, Zyklusdauer, SOC-Spanne
+struct DayQ {
+  char date[11];
+  int16_t socMin, socMax;
+  uint16_t cmd[8];
+  uint16_t evNr, evSkip, evWd;
+  uint32_t cycN; float cycSum; uint16_t cycMax;
+  uint32_t qN, qIn;
+  uint16_t hAbs[52];
+  uint16_t hSig[52];
+};
+static DayQ* g_dq = nullptr;
+static int g_dqN = 0;
+static unsigned long g_dqSaved = 0;
+static void dqAlloc() {
+  if (g_dq) return;
+  g_dq = (DayQ*)heap_caps_calloc(MAX_DAYS, sizeof(DayQ), MALLOC_CAP_SPIRAM);
+  if (!g_dq) g_dq = (DayQ*)calloc(400, sizeof(DayQ));
+}
+static DayQ* dqFind(const char* date, bool create) {
+  if (!g_dq) return nullptr;
+  for (int i = g_dqN - 1; i >= 0 && i >= g_dqN - 3700; i--) if (strcmp(g_dq[i].date, date) == 0) return &g_dq[i];
+  if (!create) return nullptr;
+  if (g_dqN >= MAX_DAYS) { memmove(&g_dq[0], &g_dq[1], sizeof(DayQ) * (MAX_DAYS - 1)); g_dqN = MAX_DAYS - 1; }
+  DayQ& q = g_dq[g_dqN++];
+  memset(&q, 0, sizeof(q));
+  strncpy(q.date, date, 10);
+  q.socMin = -1; q.socMax = -1;
+  return &q;
+}
+static DayQ* dqToday() {
+  time_t t = time(nullptr);
+  if (t < 1700000000) return nullptr;
+  String k = dateKey(t);
+  return dqFind(k.c_str(), true);
+}
+static void dqSave(bool force = false) {
+  if (!g_dq || g_dqN == 0) return;
+  if (!force && millis() - g_dqSaved < 1800000UL) return;
+  g_dqSaved = millis();
+  File f = LittleFS.open("/dayq.bin", "w");
+  if (!f) return;
+  uint32_t hdr[3] = { 0x5a445131u, (uint32_t)g_dqN, (uint32_t)sizeof(DayQ) };
+  f.write((const uint8_t*)hdr, 12);
+  const uint8_t* p = (const uint8_t*)g_dq;
+  size_t total = (size_t)g_dqN * sizeof(DayQ), off = 0;
+  while (off < total) { size_t c = total - off > 4096 ? 4096 : total - off; f.write(p + off, c); off += c; yield(); }
+  f.close();
+}
+static void dqLoad() {
+  dqAlloc();
+  File f = LittleFS.open("/dayq.bin", "r");
+  if (!f) return;
+  uint32_t hdr[3];
+  if (f.read((uint8_t*)hdr, 12) != 12 || hdr[0] != 0x5a445131u || hdr[2] != sizeof(DayQ)) { f.close(); return; }
+  int n = (int)hdr[1]; if (n > MAX_DAYS) n = MAX_DAYS;
+  size_t total = (size_t)n * sizeof(DayQ), off = 0;
+  uint8_t* p = (uint8_t*)g_dq;
+  while (off < total) { int c = f.read(p + off, total - off > 4096 ? 4096 : total - off); if (c <= 0) break; off += c; }
+  f.close();
+  g_dqN = (int)(off / sizeof(DayQ));
+}
+static void dqCycle(unsigned long ms) { DayQ* q = dqToday(); if (!q) return; q->cycN++; q->cycSum += (float)ms; if (ms > q->cycMax) q->cycMax = ms > 65535 ? 65535 : (uint16_t)ms; }
+static void dqEvent(int kind, int n = 1) { DayQ* q = dqToday(); if (!q) return; uint16_t* c = kind == 0 ? &q->evNr : kind == 1 ? &q->evSkip : &q->evWd; uint32_t v = (uint32_t)*c + n; *c = v > 65535 ? 65535 : (uint16_t)v; }
+static void dqCmd(int idx) { DayQ* q = dqToday(); if (!q || idx < 0 || idx >= 8) return; if (q->cmd[idx] < 65535) q->cmd[idx]++; }
+static void dqSoc(float soc) {
+  DayQ* q = dqToday(); if (!q) return;
+  int v = (int)lroundf(soc);
+  if (q->socMin < 0 || v < q->socMin) q->socMin = v;
+  if (q->socMax < 0 || v > q->socMax) q->socMax = v;
+}
+static void dqQuality(float dev) {
+  DayQ* q = dqToday(); if (!q) return;
+  q->qN++;
+  if (fabsf(dev) <= 20.0f) q->qIn++;
+  int a = (int)(fabsf(dev) / 2.0f); if (a > 50) a = 50;
+  int sg = (int)floorf((dev + 104.0f) / 4.0f); if (sg < 0) sg = 0; if (sg > 51) sg = 51;
+  if (q->hAbs[a] < 65535) q->hAbs[a]++;
+  if (q->hSig[sg] < 65535) q->hSig[sg]++;
+}
+static float dqMedian(const uint16_t* h, int bins, float step, float origin) {
+  uint32_t n = 0;
+  for (int i = 0; i < bins; i++) n += h[i];
+  if (!n) return NAN;
+  uint32_t half = (n + 1) / 2, acc = 0;
+  for (int i = 0; i < bins; i++) { acc += h[i]; if (acc >= half) return origin + step * i + step / 2.0f; }
+  return NAN;
+}
+
 static void recordSample(time_t now, long pv, long dis, long chg, long grid, float soc, float dtSec) {
   if (now < 1700000000 || dtSec <= 0) return;
   float wPv = (float)pv, wDis = (float)dis, wChg = (float)chg, wGrid = (float)grid;
@@ -1028,6 +1186,7 @@ static void recordSample(time_t now, long pv, long dis, long chg, long grid, flo
   for (int di = 0; di < nDev() && di < 8; di++) {
     if (g_live[di].available && g_live[di].soc >= 0) { b->dSoc[di] += (float)g_live[di].soc * dtSec; b->dSec[di] += dtSec; }
   }
+  if (g_lastAvail > 0 && soc > 0) dqSoc(soc);
   DayStat* d = dayStatFor(now);
   if (!d) return;
   d->sumPv += wPv * dtSec;
@@ -1040,36 +1199,25 @@ static void recordSample(time_t now, long pv, long dis, long chg, long grid, flo
   d->secs += dtSec;
   if (g_lastStatsSave == 0 || millis() - g_lastStatsSave > 300000UL) {
     g_lastStatsSave = millis();
-    // speichern (Buckets + Tage)
-    JsonDocument db;
-    JsonArray ba = db.to<JsonArray>();
-    for (int i = 0; i < STAT_BUCKETS; i++) {
-      StatBucket& x = g_buckets[i];
-      if (x.n == 0) continue;
-      JsonObject o = ba.add<JsonObject>();
-      o["ts"] = x.ts; o["pv"] = x.sumPv; o["g"] = x.sumGrid; o["gi"] = x.sumGi; o["ge"] = x.sumGe;
-      o["d"] = x.sumDis; o["c"] = x.sumChg; o["h"] = x.sumHome; o["s"] = x.socSum; o["sec"] = x.secs; o["n"] = x.n;
-      o["st"] = x.sumSet;
-      JsonArray ds = o["ds"].to<JsonArray>(); JsonArray dc = o["dc"].to<JsonArray>();
-      for (int k = 0; k < 8; k++) { ds.add(x.dSoc[k]); dc.add(x.dSec[k]); }
-      JsonArray lwa = o["lw"].to<JsonArray>();
-      for (int k = 0; k < MAX_LOADS; k++) if (x.lid[k][0]) { JsonArray e = lwa.add<JsonArray>(); e.add(String(x.lid[k])); e.add(x.lw[k]); }
-    }
-    File f = LittleFS.open("/stats.json", "w");
-    if (f) { serializeJson(db, f); f.close(); }
+    saveBucketsDay(now);
+    if (g_lastBkDay != 0 && dateKey((time_t)g_lastBkDay) != dateKey(now)) saveBucketsDay((time_t)g_lastBkDay);
+    g_lastBkDay = (uint32_t)now;
   }
   // Tageswerte: sofort bei Tageswechsel, sonst hoechstens alle 30 min (Flash schonen)
   String tk = dateKey(now);
   if (tk != g_lastDayKey) {
     g_lastDayKey = tk;
     saveDaily();
+    dqSave(true);
   } else if (g_lastDailySave == 0 || millis() - g_lastDailySave > 1800000UL) {
     saveDaily();
+    dqSave();
   }
 }
 
 static void loadStats() {
   g_dayCount = 0;
+  dqLoad();
   File f = LittleFS.open("/stats.json", "r");
   if (f) {
     JsonDocument db;
@@ -1087,6 +1235,7 @@ static void loadStats() {
     }
     f.close();
   }
+  loadBucketFiles(time(nullptr) > 1700000000 ? time(nullptr) : (time_t)1800000000);
   File f2 = LittleFS.open("/daily.json", "r");
   if (f2) {
     SpiRamAllocator alloc;
@@ -1242,6 +1391,7 @@ static void readDevices() {
     }
     if (!ok) {
       s.available = false;
+      dqEvent(0);
       idx++;
       continue;
     }
@@ -1501,6 +1651,7 @@ static void buildSnapshot() {
 }
 
 static void runCycle() {
+  unsigned long cycT0 = millis();
   g_cycleId++;
   time_t nowT = time(nullptr);
   g_lastCycleAt = (unsigned long)nowT * 1000UL + (millis() % 1000);
@@ -1535,6 +1686,15 @@ static void runCycle() {
     if (dt < 0.5f) dt = 0.5f;
     if (dt > 60.0f) dt = 60.0f;
     recordSample(time(nullptr), g_lastPv, g_lastDis, g_lastChg, g_gridPower, g_lastSocAvg, dt);
+  }
+  if (!g_idleSkipActiveThisCycle) dqCycle(millis() - cycT0);
+  // Regelguete: nur Takte, in denen der Speicher tatsaechlich regelt (15 W < Ist < Grenze), Abweichung = Netz - Sollwert
+  {
+    long lim = 0;
+    for (int i = 0; i < nDev(); i++) lim += g_eff[i].maxOutput;
+    lim -= 20; if (lim < 100) lim = 100;
+    long act = g_lastDis + g_lastChg;
+    if (g_gridOnline && act > 15 && act < lim) dqQuality((float)(g_gridPower - g_setpoint));
   }
 }
 
@@ -2231,13 +2391,47 @@ static void h_report() {
     o["date"] = x.date;
     o["pv_kwh"] = pv; o["grid_import_kwh"] = gi; o["grid_export_kwh"] = ge;
     o["charge_kwh"] = ch; o["discharge_kwh"] = di; o["home_kwh"] = ho;
-    o["soc_min"] = nullptr; o["soc_max"] = nullptr;
+    DayQ* dq = dqFind(x.date, false);
+    if (dq && dq->socMin >= 0) { o["soc_min"] = dq->socMin; o["soc_max"] = dq->socMax; } else { o["soc_min"] = nullptr; o["soc_max"] = nullptr; }
     if (ho > 0) o["autarky_pct"] = (1.0 - gi / ho) * 100.0;
     else o["autarky_pct"] = nullptr;
     o["samples"] = (int)x.secs;
-    o["regel_im_band_pct"] = nullptr; o["regel_median_abw_w"] = nullptr; o["regel_versatz_w"] = nullptr;
+    if (dq && dq->qN > 0) {
+      o["regel_im_band_pct"] = roundf((float)dq->qIn * 10000.0f / dq->qN) / 100.0f;
+      o["regel_median_abw_w"] = dqMedian(dq->hAbs, 51, 2.0f, 0.0f);
+      o["regel_versatz_w"] = dqMedian(dq->hSig, 52, 4.0f, -104.0f);
+    } else { o["regel_im_band_pct"] = nullptr; o["regel_median_abw_w"] = nullptr; o["regel_versatz_w"] = nullptr; }
+    {
+      JsonObject cm = o["stellbefehle"].to<JsonObject>();
+      JsonObject se = o["stoerungen"].to<JsonObject>();
+      int di = 0;
+      for (JsonObject dv : g_cfg["devices"].as<JsonArray>()) { if (di >= 8) break; if (dq && dq->cmd[di]) cm[String((const char*)(dv["id"] | ""))] = dq->cmd[di]; di++; }
+      se["nicht_erreichbar"] = dq ? dq->evNr : 0; se["takt_uebersprungen"] = dq ? dq->evSkip : 0; se["watchdog"] = dq ? dq->evWd : 0;
+      if (dq && dq->cycN > 0) { o["zyklus_avg_ms"] = (int)lroundf(dq->cycSum / dq->cycN); o["zyklus_max_ms"] = dq->cycMax; o["zyklus_n"] = dq->cycN; }
+      else { o["zyklus_avg_ms"] = nullptr; o["zyklus_max_ms"] = nullptr; o["zyklus_n"] = 0; }
+    }
   }
-  d["hourly"].to<JsonArray>();
+  {
+    // Typischer Tagesverlauf: Mittel je Uhrzeit-Stunde ueber den Zeitraum (aus den 15-min-Buckets, max. 30 Tage)
+    time_t hf, ht;
+    if (useRange) { struct tm a = {}, b = {}; int y, mo, dd; sscanf(argFrom.c_str(), "%d-%d-%d", &y, &mo, &dd); a.tm_year = y - 1900; a.tm_mon = mo - 1; a.tm_mday = dd; a.tm_isdst = -1; hf = mktime(&a); sscanf(argTo.c_str(), "%d-%d-%d", &y, &mo, &dd); b.tm_year = y - 1900; b.tm_mon = mo - 1; b.tm_mday = dd; b.tm_hour = 23; b.tm_min = 59; b.tm_isdst = -1; ht = mktime(&b); }
+    else { ht = time(nullptr); hf = ht - (time_t)n * 86400; }
+    float hg[24] = {0}, hp[24] = {0}, hd[24] = {0}, hc[24] = {0}, hh[24] = {0}; int hn[24] = {0};
+    for (int i = 0; i < STAT_BUCKETS; i++) {
+      const StatBucket& b = g_buckets[i];
+      if (b.n == 0 || b.secs <= 0 || (time_t)b.ts < hf || (time_t)b.ts > ht) continue;
+      time_t tt = (time_t)b.ts; struct tm tl; localtime_r(&tt, &tl);
+      int h = tl.tm_hour;
+      hg[h] += b.sumGrid / b.secs; hp[h] += b.sumPv / b.secs; hd[h] += b.sumDis / b.secs; hc[h] += b.sumChg / b.secs; hh[h] += b.sumHome / b.secs; hn[h]++;
+    }
+    JsonArray ha = d["hourly"].to<JsonArray>();
+    for (int h = 0; h < 24; h++) {
+      JsonObject o = ha.add<JsonObject>();
+      o["hour"] = h;
+      o["grid"] = hn[h] ? hg[h] / hn[h] : 0.0f; o["pv"] = hn[h] ? hp[h] / hn[h] : 0.0f; o["discharge"] = hn[h] ? hd[h] / hn[h] : 0.0f;
+      o["charge"] = hn[h] ? hc[h] / hn[h] : 0.0f; o["home"] = hn[h] ? hh[h] / hn[h] : 0.0f; o["n"] = hn[h];
+    }
+  }
   {
     time_t lf, lt;
     struct tm tmx = {};
@@ -2289,7 +2483,7 @@ static void h_verlauf() {
   JsonDocument d;
   d["ok"] = true;
   d["bucketSec"] = 900;
-  d["limitHours"] = 24;
+  d["limitHours"] = STAT_BUCKETS / 4;
   JsonArray bs = d["buckets"].to<JsonArray>();
   JsonArray ds = d["devSoc"].to<JsonArray>();
   int nd = nDev() < 8 ? nDev() : 8;
@@ -3221,6 +3415,7 @@ static void applyOutputs(const int targets[]) {
         st.acMode = p.acMode;
         st.outputLimit = signedPow;
         st.smartMode = p.smartMode;
+        dqCmd(i);
         logLine(line + " -> gesetzt (MQTT)");
       } else {
         logLine(line + " -> MQTT-Write fehlgeschlagen");
@@ -3233,6 +3428,7 @@ static void applyOutputs(const int targets[]) {
       st.acMode = p.acMode;
       st.outputLimit = signedPow;
       st.smartMode = p.smartMode;
+      dqCmd(i);
       logLine(line + " -> gesetzt");
     } else {
       logLine(line + " -> Schreiben fehlgeschlagen");
@@ -3638,6 +3834,7 @@ static void watchdogCheck(time_t now) {
       g_wdFail[i]++;
       if (g_wdFail[i] == need && !g_wdSent[i]) {
         g_wdSent[i] = true;
+        dqEvent(2);
         notifyMsg("🔌 " + lb + " ist nicht erreichbar (" + String(g_wdFail[i]) + " Zyklen)");
       }
     } else {
@@ -3648,6 +3845,7 @@ static void watchdogCheck(time_t now) {
     if (st.available && st.packMinVolt > 0) {
       if (st.packMinVolt < minVW && !g_packLow[i]) {
         g_packLow[i] = true;
+        dqEvent(2);
         notifyMsg("🔋 " + lb + ": Zellspannung nur " + String(st.packMinVolt, 2) + " V");
       } else if (st.packMinVolt > minVR && g_packLow[i]) g_packLow[i] = false;
     }
@@ -5561,6 +5759,7 @@ void loop() {
   unsigned long interval = g_cfg["regulation"]["intervalMs"] | 4500;
   if (interval < 1000) interval = 1000;
   if (millis() - g_lastRun >= interval) {
+    { unsigned long lag = millis() - g_lastRun; if (lag >= interval + interval / 2) dqEvent(1, (int)(lag / interval) - 1); }
     g_lastRun = millis();
     runCycle();
   }
