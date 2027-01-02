@@ -23,7 +23,7 @@ Regler, Dashboard und Konfigurator für Zendure SolarFlow – in einem Programm.
 | Ordner | Edition | Technik |
 |---|---|---|
 | [`pi/linux`](pi/linux/README.md) | **Pi / Linux / Windows / macOS** – volle Edition | Node.js ≥ 24, TypeScript, keine npm-Pakete |
-| [`esp`](esp/README.md) | **ESP32-S3** – eigenständige Firmware mit gleicher Oberfläche, inkl. OTA | Arduino C++, LittleFS |
+| [`esp`](esp/README.md) | **ESP32-S3** – eigenständige Firmware mit gleicher Oberfläche und fast gleichem Funktionsumfang (ohne zweites Zendure-Konto), inkl. OTA | Arduino C++, LittleFS |
 | [`android`](android/README.md) | **Android-App „ZEN ONE“** – zen-one läuft komplett im Handy | Java + nodejs-mobile, WebView |
 | [`android-wrapper`](android-wrapper/README.md) | **Android-App „ZEN ONE Wrapper“** – zeigt das Dashboard deines Pi im Vollbild, wechselt selbst zwischen Heimnetz und Tailscale | Java, WebView (ca. 1 MB) |
 
@@ -37,7 +37,7 @@ Regler, Dashboard und Konfigurator für Zendure SolarFlow – in einem Programm.
 - **Dashboard:** Energiefluss mit Wetter, Sonne, Mond und Sternen, Ansicht Vollansicht oder Kompakt, Kiosk-Modus (für Alexa/Silk optimiert).
 - **Verbraucher (Shelly):** Shelly-Steckdosen und -Schalter lokal einbinden (Gen2/Plus, ohne Cloud), zum Beispiel Wallbox, Trockner oder Kühlschrank. Jeder bekommt Name, Symbol und eine Kachel im Dashboard. Du wählst, ob er im Hausverbrauch mitgezählt wird. Ein Auto zählt pro zusammenhängendem Ladevorgang (Anzahl, Durchschnitt, letzter Vorgang, Summe pro Nacht), andere pro Tag. Im Bericht hat jeder Verbraucher einen eigenen Block.
 - **Solar und externer Akku über Shelly:** Ein Shelly an einem fremden Wechselrichter zählt als Solarquelle, ein Shelly mit Richtungsmessung (PM Mini, Pro EM) als externer Akku. Die Werte gehen in Solar, Batterie geladen/entladen und Hausverbrauch ein, jeder bekommt eine Kachel und einen Berichtsblock. Die Regelung bleibt unverändert. Mehr dazu im [Wiki](https://github.com/3IUN/zen-one/wiki/Shelly-einbinden).
-- **Auswertung:** Statistik, Bericht mit Kalender und Tagesarchiv, CSV/PDF-Export.
+- **Auswertung:** Statistik, Bericht mit Kalender und Tagesarchiv, CSV/PDF-Export. Der Verlauf reicht 30 Tage zurück (5-Minuten-Raster, auf dem ESP 15-Minuten-Raster), die Tageswerte bleiben dauerhaft.
 - **Überwachung:** Watchdog mit Meldungen per Signal/WhatsApp (CallMeBot) oder Webhook, Morgen- und Abendbericht.
 - **Update** per Knopf im Dashboard.
 
@@ -148,8 +148,8 @@ Beim ersten Öffnen startet ein **Assistent** (Netzmessung → Geräte → MQTT 
 - **Zeitplan:** Fenster mit Tagen und Uhrzeiten (auch Sonnenauf-/-untergang mit Versatz), Modi zero/fixed/charge/locked, Verhalten außerhalb, Ausschluss einzelner Geräte, minSoc-Reserve je Monat.
 - **Benachrichtigungen und Watchdog:** Signal/WhatsApp (CallMeBot) oder Webhook. Hauptschalter „Watchdog aktiv“ und je Ereignis wählbar: offline, voll, Pack-Spannung, Temperatur (zu heiß/zu kalt), Heizung, Kalibrierung, Morgen-/Abendbericht.
 - **Standort** (Breite/Länge für Sonnenzeiten, Prognose, Kälte-Weckruf) und **PV-Prognose** (Forecast.Solar, Solcast oder aus; Neigung, Azimut, kWp).
-- **Erzeuger und Speicher (Shelly):** Art (Solarquelle oder externer Akku), Name, IP-Adresse, Kanal, Schwelle; beim Akku „Vorzeichen umkehren“. Nicht auf dem ESP.
-- **Verbraucher (Shelly):** Name, IP-Adresse, Symbol (17 zur Auswahl), Kanal, Schwelle für „läuft“, Zählweise (pro Ladevorgang oder pro Tag), „Im Hausverbrauch mitzählen“. „Testen“ liest den Shelly einmal. Entfernte Verbraucher verschwinden sofort, ihre Daten werden nach 30 Tagen gelöscht. Nicht auf dem ESP.
+- **Erzeuger und Speicher (Shelly):** Art (Solarquelle oder externer Akku), Name, IP-Adresse, Kanal, Schwelle; beim Akku „Vorzeichen umkehren“.
+- **Verbraucher (Shelly):** Name, IP-Adresse, Symbol (17 zur Auswahl), Kanal, Schwelle für „läuft“, Zählweise (pro Ladevorgang oder pro Tag), „Im Hausverbrauch mitzählen“. „Testen“ liest den Shelly einmal. Entfernte Verbraucher verschwinden sofort, ihre Daten werden nach 30 Tagen gelöscht.
 - **Hilfe & Bug melden:** Der Bericht enthält Version, Edition, System, Geräte, Regelparameter und einen Log-Ausschnitt. Passwörter, Tokens und Keys sind geschwärzt, Seriennummern gekürzt, Koordinaten gekürzt (`52.***14`). Er lässt sich auf GitHub melden (Formular vorausgefüllt), als .txt speichern, kopieren oder als Log herunterladen.
 
 ## Struktur

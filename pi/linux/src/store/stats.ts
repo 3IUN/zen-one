@@ -660,7 +660,7 @@ export class Stats {
    * Aufräumen: abgeschlossene Tage ins Tagesarchiv schreiben und Rohdaten
    * (4,5-s-Samples) nach `retentionDays` löschen. Das Archiv bleibt dauerhaft.
    */
-  maintain(now: Date = new Date(), retentionDays = 21, limitW = 1580): { archived: number; deleted: number } {
+  maintain(now: Date = new Date(), retentionDays = 30, limitW = 1580): { archived: number; deleted: number } {
     const p2 = (n: number) => (n < 10 ? "0" + n : n);
     const key = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;

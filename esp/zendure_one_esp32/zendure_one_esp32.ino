@@ -46,7 +46,7 @@
 #define ZO_OTA_PASSWORD "zendure-ota"
 #endif
 #ifndef ZO_VERSION
-#define ZO_VERSION "1.5.0"
+#define ZO_VERSION "1.6.0"
 #endif
 
 static const char* APP_NAME = "zendure-one";
@@ -213,6 +213,7 @@ struct DevLive {
   String serial;
   // Regelzustand (überlebt Polls)
   bool dischargeLocked = false;
+  int pollFail = 0;               // aufeinanderfolgende Fehlabfragen (Aussetzer werden abgefedert)
   bool cellProtected = false;     // Zellspannungs-Schutz: Entladen wegen zu niedriger Pack-Spannung gesperrt
   bool maxSocLogged = false;
   int realDirection = -1;
@@ -1389,18 +1390,22 @@ static void readDevices() {
     if (ip.length() > 0) {
       ok = httpGet("http://" + ip + "/properties/report", body);
     }
-    if (!ok) {
-      s.available = false;
-      dqEvent(0);
-      idx++;
-      continue;
-    }
     JsonDocument doc;
-    if (deserializeJson(doc, body)) {
-      s.available = false;
+    if (ok && deserializeJson(doc, body)) ok = false;
+    if (!ok) {
+      // Kurze Aussetzer (1-2 Fehlversuche) mit dem letzten gueltigen Wert abfedern, erst danach "nicht erreichbar" (wie die Node-Edition)
+      s.pollFail++;
+      dqEvent(0);
+      if (s.pollFail >= 3) {
+        if (s.available || s.pollFail == 3 || s.pollFail % 40 == 0) logLine(String((const char*)(d["label"] | "Geraet")) + ": Geraet nicht erreichbar (" + String(s.pollFail) + "x)");
+        s.available = false;
+      } else if (s.available) {
+        logLine(String((const char*)(d["label"] | "Geraet")) + ": Poll-Aussetzer (" + String(s.pollFail) + "/3) - letzter Wert gehalten");
+      }
       idx++;
       continue;
     }
+    s.pollFail = 0;
     JsonObject p = doc["properties"].is<JsonObject>() ? doc["properties"].as<JsonObject>() : doc.as<JsonObject>();
     s.serial = doc["sn"] | (p["sn"] | "");
     applyLevelRules(idx, p);
@@ -5613,6 +5618,8 @@ static void startWifi() {
   }
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(HOSTNAME);
+  WiFi.setAutoReconnect(true);
+  WiFi.setSleep(false);   // kein WLAN-Energiesparen: schnellere Antworten, stabilere Verbindung
   WiFi.begin(ssid.c_str(), pass.c_str());
   unsigned long t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) {
@@ -5763,8 +5770,25 @@ void loop() {
     g_lastRun = millis();
     runCycle();
   }
-  if (WiFi.status() != WL_CONNECTED && (millis() % 20000) < 50) {
-    WiFi.reconnect();
+  {
+    // WLAN ueberwachen: alle 10 s neu verbinden, nach 3 min ohne WLAN neu starten
+    static unsigned long wfDownSince = 0, wfTry = 0;
+    if (WiFi.status() != WL_CONNECTED) {
+      if (!wfDownSince) { wfDownSince = millis(); logLine("WLAN getrennt"); }
+      if (millis() - wfTry > 10000UL) {
+        wfTry = millis();
+        WiFi.disconnect(false);
+        WiFi.reconnect();
+      }
+      if (millis() - wfDownSince > 180000UL && !g_restartAt) {
+        logLine("WLAN seit 3 Minuten weg - Neustart");
+        delay(200);
+        ESP.restart();
+      }
+    } else if (wfDownSince) {
+      logLine(String("WLAN wieder verbunden nach ") + String((millis() - wfDownSince) / 1000UL) + " s");
+      wfDownSince = 0;
+    }
   }
 }
 

@@ -12,6 +12,7 @@ Eigenständige Firmware für den ESP32-S3: Regler, Dashboard, Konfigurator, Stat
 - Sollwert (Nulleinspeisung) aus der Netzmessung: Shelly Pro 3EM (RPC) oder `http_json` (beliebiger Zähler).
 - Verteilung auf mehrere Geräte (Kapazität, minSoc, Priorität), Hysterese, Cooldown, Bypass, Idle-Skip.
 - Laden/Entladen mit Sperre bei SOC ≤ minSoc und Freigabe ab minSoc + Marge.
+- Kurze Aussetzer bei der Geräteabfrage (bis zu 2 Fehlversuche) werden mit dem letzten Wert überbrückt, erst danach gilt ein Gerät als nicht erreichbar.
 - **Zellspannungs-Schutz** (Gerätesicherheit): Entladen sperren unter `safety.blockBelow` (2,9 V), freigeben ab `safety.releaseAbove` (3,1 V). Kälte-Weckruf, Kalibrierung und Zellschutz gehen vor manuellem Laden/Entladen.
 - **Plansperre:** In einem Sperr-Fenster gibt der ESP einen vollen Akku erst frei, wenn alle Geräte voll sind, und sperrt wieder, sobald der Akku selbst mehr als 30 W entlädt.
 - Fester Takt (Standard 4000 ms): Geräte abfragen und rechnen, die Netzmessung läuft dazwischen. Solange das Dashboard `/api/state` abruft, ist der Sparmodus aus.

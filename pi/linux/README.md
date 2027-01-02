@@ -98,7 +98,7 @@ Der Regler holt die Prognose alle `intervalMin` Minuten (Standard 60) und liefer
 - **Zeitplan:** `schedule.windows[]` mit `{days:[0-6], from, to, mode: zero|fixed|charge|locked, power?, soc?, chargePower?, fromOffset?, toOffset?}`. `from`/`to` dürfen `"sunrise"`/`"sunset"` sein (Versatz in Minuten, braucht `location:{lat,lon}`). `outside` ist `"locked"` (Entladen gesperrt) oder `"zero"`, `excluded[]` nennt Geräte-IDs, `minSoc.values[12]` die Monatsreserve (**wird nur am 1. des Monats einmal in die Geräte-minSoc geschrieben**, danach gelten die Geräte-Einstellungen). Im charge-Fenster startet das Netzladen (inputLimit) und endet bei Ziel-SOC oder Fensterende.
 - **Watchdog:** Gerät offline nach `watchdog.offlineCycles` Zyklen → Meldung, wieder da → Meldung. Schwache Packs unter `packMinVolt` → Meldung (Reset ab `packResetVolt`). `lastFull` wird bei 100 % gespeichert.
 - **Benachrichtigungen:** Signal/WhatsApp (CallMeBot) und Webhook (`POST {"message": "..."}`) über eine nicht blockierende Warteschlange.
-- **Statistik:** `data/history.db` (SQLite, `node:sqlite`) mit einem Sample je Zyklus, abrufbar über `/api/stats`. Tagesübersicht per `watchdog.dailySummary` / `dailySummaryTime`.
+- **Statistik:** `data/history.db` (SQLite, `node:sqlite`) mit einem Sample je Zyklus, abrufbar über `/api/stats`. Die Rohdaten (Verlauf im 5-Minuten-Raster) bleiben 30 Tage, danach nur noch die Tageswerte (dauerhaft). Tagesübersicht per `watchdog.dailySummary` / `dailySummaryTime`.
 
 ## Umgebungsvariablen
 

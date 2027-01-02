@@ -360,10 +360,9 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
         fromSec = Math.floor(start.getTime() / 1000);
         toSec = Math.floor(Date.now() / 1000);
       }
-      // Bucket-Groesse: 1 Tag -> 5 min, sonst groeber, max 60 min
+      // Bucket-Groesse: bis 30 Tage (so lange liegen die Rohdaten vor) 5 min, darueber 60 min (nur noch Tageswerte vorhanden)
       const spanDays = (toSec - fromSec) / 86400;
       let bucketSec = 300;
-      if (spanDays > 7) bucketSec = 1800;
       if (spanDays > 30) bucketSec = 3600;
       const sr = regulator.statsRange(fromSec, toSec, bucketSec);
       // Ladestand je Gerät (Index) als eigene Zeitreihe
