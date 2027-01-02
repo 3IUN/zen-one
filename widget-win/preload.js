@@ -3,6 +3,42 @@
 const { ipcRenderer } = require('electron');
 
 try { localStorage.setItem('zo_below_hidden', '1'); } catch { /* egal */ }
+// Effekte-Stufe "aus": kein Wetter (Regen, Wolken) im Dash
+try {
+  const fx = ipcRenderer.sendSync('get-effects');
+  if (fx === 'aus') localStorage.setItem('zo_wx', '0');
+  else if (localStorage.getItem('zo_wx') === '0') localStorage.removeItem('zo_wx');
+} catch { /* egal */ }
+
+// Effekte-Schalter im Seitenkontext: haelt Schmuck-Animationen an (jede laufende Animation zeichnet das ganze Fenster mit 60 Hz neu)
+require('electron').webFrame.executeJavaScript(`(() => {
+  const BASE = '#loOv{display:none!important}.flow{animation-play-state:paused}.link.on .flow{animation-play-state:running}';
+  const CALM = '*,*::before,*::after{animation-play-state:paused!important}.link.on .flow{animation-play-state:running!important}';
+  function css(mode) { return BASE + (mode === 'ruhig' || mode === 'aus' ? CALM : '') + (mode === 'aus' ? 'canvas{display:none!important}' : ''); }
+  function put(root, text) {
+    let s = root.querySelector && root.querySelector('style[data-zo-fx]');
+    if (!s) { s = document.createElement('style'); s.setAttribute('data-zo-fx', '1'); root.appendChild(s); }
+    if (s.textContent !== text) s.textContent = text;
+  }
+  window.__zoFx = function (mode) {
+    window.__zoFxMode = mode;
+    const apply = () => {
+      const text = css(window.__zoFxMode);
+      if (document.head) put(document.head, text);
+      const f = document.querySelector('zo-flow');
+      if (f && f.shadowRoot) put(f.shadowRoot, text);
+    };
+    apply();
+    if (!window.__zoFxObs) {
+      window.__zoFxObs = true;
+      const watch = () => {
+        const f = document.querySelector('zo-flow');
+        if (f && f.shadowRoot && !f.__zoFxW) { f.__zoFxW = true; new MutationObserver(apply).observe(f.shadowRoot, { childList: true }); }
+      };
+      watch(); setInterval(() => { watch(); apply(); }, 2000);
+    }
+  };
+})()`).catch(() => {});
 
 function grip(edge, css, cursor) {
   const d = document.createElement('div');

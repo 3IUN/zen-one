@@ -5,7 +5,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 
 const MIN_W = 260, MIN_H = 200;
-const DEFAULTS = { url: '', user: '', pass: '', x: null, y: null, width: 900, height: 700, opacity: 100, fade: 40, onTop: true, clickThrough: false, autostart: false };
+const DEFAULTS = { url: '', user: '', pass: '', x: null, y: null, width: 900, height: 700, opacity: 100, fade: 40, onTop: true, clickThrough: false, autostart: false, effects: 'ruhig' };
 let cfg = { ...DEFAULTS };
 let win = null, settingsWin = null, tray = null, fadeKey = null, retryTimer = null, quitting = false;
 
@@ -57,6 +57,11 @@ function fadeCss(px) {
   const f = px + 'px';
   return base + `body{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 ${f},#000 calc(100% - ${f}),transparent 100%),linear-gradient(to bottom,transparent 0,#000 ${f},#000 calc(100% - ${f}),transparent 100%);-webkit-mask-composite:source-in;mask-composite:intersect;}`;
 }
+// Effekte (GPU-Last): voll = wie im Dash, ruhig = Ring/Puls/Sterne stehen still, aus = zusaetzlich kein Wetter
+function applyEffects() {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.executeJavaScript('window.__zoFx && window.__zoFx(' + JSON.stringify(cfg.effects) + ')').catch(() => {});
+}
 async function applyLook() {
   if (!win || win.isDestroyed()) return;
   try {
@@ -87,8 +92,8 @@ function createWin() {
   });
   win.setMenuBarVisibility(false);
   win.once('ready-to-show', () => { win.show(); applyLook(); });
-  win.webContents.on('dom-ready', applyLook);
-  win.webContents.on('did-finish-load', applyLook);
+  win.webContents.on('dom-ready', () => { applyLook(); applyEffects(); });
+  win.webContents.on('did-finish-load', () => { applyLook(); applyEffects(); });
   win.webContents.on('did-fail-load', (_e, code, desc, _u, isMain) => {
     if (!isMain || code === -3) return;
     win.loadFile(path.join(__dirname, 'offline.html'), { query: { url: cfg.url, err: desc || String(code) } });
@@ -140,10 +145,11 @@ ipcMain.on('drag-move', (e, dx, dy) => {
   }
   win.setBounds({ x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) });
 });
+ipcMain.on('get-effects', (e) => { e.returnValue = cfg.effects; });
 ipcMain.on('drag-end', () => { drag = null; saveBounds(); });
 
 // ---- Tray
-function setOpt(k, v) { cfg[k] = v; saveCfg(); applyLook(); buildTray(); }
+function setOpt(k, v) { const old = cfg[k]; cfg[k] = v; saveCfg(); applyLook(); if (k === 'effects') { applyEffects(); if (v === 'aus' || old === 'aus') loadDash(); } buildTray(); }
 function applyAutostart() {
   try { app.setLoginItemSettings({ openAtLogin: !!cfg.autostart, path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath }); } catch { /* egal */ }
 }
@@ -162,6 +168,7 @@ function buildTray() {
     { label: 'Klicks durchlassen (Strg+Alt+Z)', type: 'checkbox', checked: !!cfg.clickThrough, click: (m) => setOpt('clickThrough', m.checked) },
     { label: 'Deckkraft', submenu: [100, 90, 80, 70, 60, 50, 40].map(pct) },
     { label: 'Weicher Rand', submenu: [fd('aus', 0), fd('schmal', 20), fd('mittel', 40), fd('breit', 80), fd('sehr breit', 140)] },
+    { label: 'Effekte (GPU-Last)', submenu: [['voll', 'voll (wie im Dash)'], ['ruhig', 'ruhig (Ring und Puls stehen)'], ['aus', 'aus (ohne Wetter)']].map(([v, l]) => ({ label: l, type: 'radio', checked: cfg.effects === v, click: () => setOpt('effects', v) })) },
     { label: 'Position zurücksetzen (Mitte)', click: () => { cfg.x = null; cfg.y = null; if (win) win.setBounds(startBounds()); saveBounds(); } },
     { type: 'separator' },
     { label: 'Mit Windows starten', type: 'checkbox', checked: !!cfg.autostart, click: (m) => { cfg.autostart = m.checked; saveCfg(); applyAutostart(); } },
@@ -175,7 +182,7 @@ function buildTray() {
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.show(); settingsWin.focus(); return; }
   settingsWin = new BrowserWindow({
-    width: 460, height: 560, resizable: false, minimizable: false, maximizable: false, autoHideMenuBar: true, title: 'ZEN ONE Widget – Einstellungen',
+    width: 460, height: 640, resizable: false, minimizable: false, maximizable: false, autoHideMenuBar: true, title: 'ZEN ONE Widget – Einstellungen',
     icon: path.join(__dirname, 'icon.png'), backgroundColor: '#0e1626',
     webPreferences: { preload: path.join(__dirname, 'settings-preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
@@ -183,7 +190,7 @@ function openSettings() {
   settingsWin.loadFile(path.join(__dirname, 'settings.html'));
   settingsWin.on('closed', () => { settingsWin = null; });
 }
-ipcMain.handle('settings-get', () => ({ url: cfg.url, user: cfg.user, hasPass: !!cfg.pass, opacity: cfg.opacity, fade: cfg.fade, onTop: cfg.onTop, clickThrough: cfg.clickThrough, autostart: cfg.autostart, canStorePass: safeStorage.isEncryptionAvailable() }));
+ipcMain.handle('settings-get', () => ({ url: cfg.url, user: cfg.user, hasPass: !!cfg.pass, opacity: cfg.opacity, fade: cfg.fade, effects: cfg.effects, onTop: cfg.onTop, clickThrough: cfg.clickThrough, autostart: cfg.autostart, canStorePass: safeStorage.isEncryptionAvailable() }));
 ipcMain.handle('settings-save', (_e, s) => {
   const url = normUrl(s.url);
   if (s.url && !url) return { ok: false, error: 'Die Adresse ist ungültig.' };
@@ -193,9 +200,10 @@ ipcMain.handle('settings-save', (_e, s) => {
   if (s.clearPass) cfg.pass = '';
   cfg.opacity = Math.max(30, Math.min(100, Math.round(Number(s.opacity) || 100)));
   cfg.fade = Math.max(0, Math.min(200, Math.round(Number(s.fade) || 0)));
+  const fxOld = cfg.effects; cfg.effects = ['voll', 'ruhig', 'aus'].includes(s.effects) ? s.effects : 'ruhig';
   cfg.onTop = !!s.onTop; cfg.clickThrough = !!s.clickThrough; cfg.autostart = !!s.autostart;
-  saveCfg(); applyAutostart(); buildTray(); applyLook();
-  if (changedUrl) loadDash();
+  saveCfg(); applyAutostart(); buildTray(); applyLook(); applyEffects();
+  if (changedUrl || fxOld !== cfg.effects) loadDash();
   return { ok: true };
 });
 ipcMain.handle('settings-test', async (_e, u) => {
@@ -237,7 +245,7 @@ else {
     if (process.env.ZO_TEST_SHOT) {
       setTimeout(async () => {
         try {
-          console.log('TEST', await win.webContents.executeJavaScript("JSON.stringify({bc:document.body.className,grips:document.querySelectorAll('[data-zo-grip]').length,mask:getComputedStyle(document.body).webkitMaskImage.length,ls:localStorage.getItem('zo_below_hidden'),w:innerWidth,h:innerHeight})"));
+          console.log('TEST', await win.webContents.executeJavaScript("JSON.stringify({bc:document.body.className,grips:document.querySelectorAll('[data-zo-grip]').length,mask:getComputedStyle(document.body).webkitMaskImage.length,ls:localStorage.getItem('zo_below_hidden'),fx:typeof window.__zoFx,fxstyle:!!document.head.querySelector('style[data-zo-fx]'),shadowfx:!!(document.querySelector('zo-flow')&&document.querySelector('zo-flow').shadowRoot&&document.querySelector('zo-flow').shadowRoot.querySelector('style[data-zo-fx]')),wx:localStorage.getItem('zo_wx'),w:innerWidth,h:innerHeight})"));
           if (process.env.ZO_TEST_DRAG) {
             const b0 = win.getBounds();
             ipcMain.emit('drag-start', {}, 'se'); ipcMain.emit('drag-move', {}, 50, 30);
