@@ -2,9 +2,19 @@
 
 Dein ZEN ONE Dashboard als Widget auf dem Desktop. Ohne Fensterrahmen, in der Größe frei veränderbar, und der Rand läuft weich ins Durchsichtige aus. Dein Hintergrundbild bleibt sichtbar.
 
-![Widget mit weichem Rand auf dem Desktop](docs/desktop-rand.jpg)
-
-![Widget in großer Ansicht](docs/desktop-vollbild.jpg)
+<table align="center">
+<tr>
+<td align="center"><b>Großes Widget</b><br><sub>Fenster gezogen</sub></td>
+<td align="center"><b>Weicher Rand</b><br><sub>auf dem Hintergrund</sub></td>
+<td align="center"><b>Auf dem Desktop</b><br><sub>mit Wetter-Hintergrund</sub></td>
+</tr>
+<tr>
+<td><a href="docs/desktop-vollbild.jpg"><img src="docs/thumb-desktop-vollbild.jpg" alt="ZEN ONE Widget in großer Ansicht" width="260"></a></td>
+<td><a href="docs/desktop-rand.jpg"><img src="docs/thumb-desktop-rand.jpg" alt="ZEN ONE Widget mit weichem Rand" width="260"></a></td>
+<td><a href="docs/desktop-wueste.jpg"><img src="docs/thumb-desktop-wueste.jpg" alt="ZEN ONE Widget auf dem Desktop" width="260"></a></td>
+</tr>
+</table>
+<p align="center"><sub>Bild anklicken für die volle Größe</sub></p>
 
 ## Starten
 
