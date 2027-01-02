@@ -260,8 +260,8 @@ final class WidgetRenderer {
         int[] col = { gridCol(d), C_PV, C_BAT, d.chg > 15 ? C_EXP : d.dis > 15 ? C_BAT : C_MUT };
         for (int i = 0; i < 4; i++) {
             float cx = x0 + (i % 2) * cw, cy = t + (i / 2) * rh;
-            text(cv, lab[i], cx + 2, cy + rh * 0.30f, cw - 4, 10.5f * f, C_MUT, false, Paint.Align.LEFT);
-            text(cv, val[i], cx + 2, cy + rh * 0.86f, cw - 4, Math.min(26f * f, rh * 0.62f), withAlpha(col[i], alpha), true, Paint.Align.LEFT);
+            text(cv, lab[i], cx + 2, cy + rh * 0.26f, cw - 4, Math.min(10.5f * f, rh * 0.30f), C_MUT, false, Paint.Align.LEFT);
+            text(cv, val[i], cx + 2, cy + rh * 0.94f, cw - 4, Math.min(38f * f, rh * 0.74f), withAlpha(col[i], alpha), true, Paint.Align.LEFT);
         }
     }
 
@@ -482,7 +482,7 @@ final class WidgetRenderer {
             }
         }
         float inner = dia - 2 * sw;
-        float big = Math.min(inner * 0.30f, 30f * f);
+        float big = Math.min(inner * 0.34f, 34f * f);
         text(cv, fmtW(d.home), cx, cy + big * 0.38f, inner * 0.84f, big, withAlpha(main, alpha), true, Paint.Align.CENTER);
         text(cv, "VERBRAUCH", cx, cy + big * 0.38f + Math.min(inner * 0.13f, 10.5f * f) + 3, inner * 0.80f, Math.min(inner * 0.13f, 10.5f * f), C_MUT, false, Paint.Align.CENTER);
     }
