@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>ZEN ONE Widget</title>
+<style>
+html,body{margin:0;height:100%;background:transparent}
+body{display:flex;align-items:center;justify-content:center;font:15px system-ui,"Segoe UI",sans-serif;color:#e8eefc;
+ background:radial-gradient(circle at 50% 40%,#172440,#070b14)}
+.c{max-width:80%;text-align:center}
+h1{font-size:20px;margin:0 0 8px}
+p{margin:4px 0;color:#8b97b3}
+code{color:#5fd4c4}
+</style></head>
+<body><div class="c">
+<h1 id="h">ZEN ONE nicht erreichbar</h1>
+<p id="u"></p><p id="e"></p>
+<p>Neuer Versuch alle 5 Sekunden. Adresse ändern: Tray-Symbol, „Einstellungen“.</p>
+</div>
+<script>
+const q = new URLSearchParams(location.search);
+const url = q.get('url') || '', err = q.get('err') || '';
+if (!url) document.getElementById('h').textContent = 'Willkommen im ZEN ONE Widget';
+document.getElementById('u').innerHTML = url ? 'Adresse: <code></code>' : 'Trage im Einstellungsfenster die Adresse deines ZEN ONE ein.';
+if (url) document.querySelector('#u code').textContent = url;
+document.getElementById('e').textContent = url && err ? 'Fehler: ' + err : '';
+</script></body></html>

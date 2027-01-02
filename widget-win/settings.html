@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Einstellungen</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+body{margin:0;padding:18px 20px;background:#0e1626;color:#e8eefc;font:14px system-ui,"Segoe UI",sans-serif}
+h1{font-size:17px;margin:0 0 12px}
+label{display:block;margin:10px 0 3px;color:#8b97b3;font-size:12.5px}
+input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:7px 9px;border-radius:8px;border:1px solid #2a3a5c;background:#0a111f;color:#e8eefc;font:inherit}
+input[type=range]{width:100%}
+.row{display:flex;gap:10px}.row>div{flex:1}
+.chk{display:flex;align-items:center;gap:8px;margin:9px 0;color:#e8eefc;font-size:14px}
+button{padding:8px 14px;border-radius:9px;border:0;background:#3b82f6;color:#fff;font:inherit;cursor:pointer}
+button.sec{background:#243352}
+.btns{display:flex;gap:8px;margin-top:16px}
+#msg{margin-top:10px;min-height:18px;font-size:13px}.ok{color:#4ade80}.err{color:#ff5c7a}
+small{color:#8b97b3}
+</style></head><body>
+<h1>ZEN ONE Widget</h1>
+<label>Adresse deines ZEN ONE (z. B. <code>192.168.1.20:8080</code>)</label>
+<input id="url" type="text" placeholder="192.168.1.20:8080" autocomplete="off">
+<div class="row">
+ <div><label>Benutzer (nur wenn ZEN ONE ein Passwort hat)</label><input id="user" type="text" autocomplete="off"></div>
+ <div><label>Passwort</label><input id="pass" type="password" autocomplete="new-password" placeholder=""></div>
+</div>
+<small id="passnote"></small>
+<label>Deckkraft: <b id="ov"></b></label><input id="opacity" type="range" min="30" max="100" step="5">
+<label>Weicher Rand (Breite): <b id="fv"></b></label><input id="fade" type="range" min="0" max="200" step="5">
+<div class="chk"><input id="onTop" type="checkbox"><span>Immer im Vordergrund</span></div>
+<div class="chk"><input id="clickThrough" type="checkbox"><span>Klicks durchlassen (Umschalten mit Strg+Alt+Z)</span></div>
+<div class="chk"><input id="autostart" type="checkbox"><span>Mit Windows starten</span></div>
+<div class="btns"><button id="test" class="sec">Verbindung testen</button><button id="save">Speichern</button><button id="close" class="sec">Schließen</button></div>
+<div id="msg"></div>
+<small>Fenster verschieben: schmaler Balken oben in der Mitte oder Alt + Ziehen. Größe: an den Rändern und Ecken ziehen.</small>
+<script>
+const $ = (i) => document.getElementById(i);
+const msg = (t, c) => { $('msg').className = c || ''; $('msg').textContent = t; };
+function sync() { $('ov').textContent = $('opacity').value + ' %'; $('fv').textContent = $('fade').value === '0' ? 'aus' : $('fade').value + ' px'; }
+$('opacity').oninput = sync; $('fade').oninput = sync;
+(async () => {
+  const s = await zoSettings.get();
+  $('url').value = s.url ? s.url.replace(/^http:\/\//, '').replace(/\/$/, '') : '';
+  $('user').value = s.user || '';
+  $('passnote').textContent = s.canStorePass ? (s.hasPass ? 'Ein Passwort ist gespeichert (leer lassen = behalten).' : 'Das Passwort wird verschlüsselt gespeichert.') : 'Passwort kann auf diesem System nicht sicher gespeichert werden.';
+  $('pass').disabled = !s.canStorePass;
+  $('opacity').value = s.opacity; $('fade').value = s.fade;
+  $('onTop').checked = s.onTop; $('clickThrough').checked = s.clickThrough; $('autostart').checked = s.autostart;
+  sync();
+})();
+$('test').onclick = async () => {
+  msg('teste …');
+  const r = await zoSettings.test($('url').value);
+  msg(r.ok ? 'Erreichbar' + (r.version ? ' (Version ' + r.version + ')' : '') : 'Nicht erreichbar: ' + r.error, r.ok ? 'ok' : 'err');
+};
+$('save').onclick = async () => {
+  const r = await zoSettings.save({ url: $('url').value, user: $('user').value, pass: $('pass').value, opacity: $('opacity').value, fade: $('fade').value, onTop: $('onTop').checked, clickThrough: $('clickThrough').checked, autostart: $('autostart').checked });
+  msg(r.ok ? 'Gespeichert' : r.error, r.ok ? 'ok' : 'err');
+  if (r.ok) $('pass').value = '';
+};
+$('close').onclick = () => zoSettings.close();
+</script></body></html>

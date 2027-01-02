@@ -1,0 +1,49 @@
+name: Windows Widget
+
+on:
+  release:
+    types: [created]
+  push:
+    branches: ["widget/**"]
+    paths: ["widget-win/**", ".github/workflows/windows-widget.yml"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release-Tag (leer = nur Artefakt)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-widget:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Abhaengigkeiten
+        working-directory: widget-win
+        run: npm ci --no-audit --no-fund
+
+      - name: Widget bauen (Electron, portable exe)
+        working-directory: widget-win
+        run: npm run dist
+
+      - name: Build-Artefakt speichern
+        uses: actions/upload-artifact@v4
+        with:
+          name: zen-one-widget-win-x64
+          path: widget-win/dist/zen-one-widget-win-x64.exe
+          if-no-files-found: error
+
+      - name: Release-Asset anhaengen
+        if: github.event_name == 'release' || inputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name || inputs.tag }}
+          files: widget-win/dist/zen-one-widget-win-x64.exe

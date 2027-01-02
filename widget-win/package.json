@@ -1,0 +1,32 @@
+{
+  "name": "zen-one-widget",
+  "version": "1.0.0",
+  "description": "ZEN ONE als Desktop-Widget für Windows: rahmenlos, durchsichtig auslaufende Ränder, in der Größe veränderbar.",
+  "main": "main.js",
+  "author": "3IUN",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "de.zenone.widget",
+    "productName": "ZEN ONE Widget",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "preload.js", "settings-preload.js", "settings.html", "offline.html", "icon.png", "package.json"],
+    "asar": true,
+    "compression": "maximum",
+    "win": {
+      "target": [{ "target": "portable", "arch": ["x64"] }],
+      "icon": "icon.png",
+      "artifactName": "zen-one-widget-win-x64.exe",
+      "signAndEditExecutable": true
+    },
+    "portable": { "artifactName": "zen-one-widget-win-x64.exe" }
+  }
+}
