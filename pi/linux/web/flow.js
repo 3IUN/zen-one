@@ -708,14 +708,14 @@ class ZoFlow extends HTMLElement {
       const wt = st.weather && typeof st.weather.temperature === 'number' ? st.weather.temperature : null;
       tmpEl.textContent = wt === null ? '' : (wt.toFixed(1).replace('.', ',') + ' °C');
     }
-    // Saison-Deko am Z: Weihnachtsmütze (Adventszeit) / Hasenohren + Ei (Ostern)
+    // Saison-Deko am Z: Weihnachtsmütze (20.11.-30.12.), Feuerwerk (31.12./1.1.), Hasenohren + Ei (Ostern)
     {
       const brand = this._$('.brand');
       if (brand) {
         const n = new Date();
         const mm = n.getMonth() + 1, dd = n.getDate();
         const newyear = (mm === 12 && dd === 31) || (mm === 1 && dd === 1); // Silvester/Neujahr: Mütze weg, Feuerwerk
-        const xmas = !newyear && (mm === 12 || (mm === 11 && dd >= 20) || (mm === 1 && dd <= 6));
+        const xmas = !newyear && ((mm === 12 && dd <= 30) || (mm === 11 && dd >= 20));   // Mütze bis 30.12., danach Silvester/Neujahr, dann normal bis Ostern
         // Ostersonntag (Gregorianisch)
         const yy = n.getFullYear();
         const a = yy % 19, b = Math.floor(yy / 100), c = yy % 100, d2 = Math.floor(b / 4), e2 = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d2 - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e2 + 2 * i - h - k) % 7, m2 = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m2 + 114) / 31), day = ((h + l - 7 * m2 + 114) % 31) + 1;
