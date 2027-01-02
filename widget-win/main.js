@@ -11,7 +11,7 @@ try {
 } catch { /* Standard */ }
 
 const MIN_W = 260, MIN_H = 200;
-const DEFAULTS = { url: '', user: '', pass: '', x: null, y: null, width: 560, height: 420, opacity: 100, fade: 40, onTop: true, clickThrough: false, autostart: false, effects: 'voll', gpu: true, fps: 60 };
+const DEFAULTS = { url: '', user: '', pass: '', x: null, y: null, width: 560, height: 420, opacity: 100, fade: 40, onTop: true, clickThrough: false, autostart: false, effects: 'voll', bgGlow: true, gpu: true, fps: 60 };
 let cfg = { ...DEFAULTS };
 let win = null, settingsWin = null, tray = null, fadeKey = null, retryTimer = null, quitting = false;
 
@@ -66,7 +66,7 @@ function fadeCss(px) {
 // Effekte (GPU-Last): voll = wie im Dash, ruhig = Ring/Puls/Sterne stehen still, aus = zusaetzlich kein Wetter
 function applyEffects() {
   if (!win || win.isDestroyed()) return;
-  win.webContents.executeJavaScript('window.__zoFx && window.__zoFx(' + JSON.stringify(cfg.effects) + ')').catch(() => {});
+  win.webContents.executeJavaScript('window.__zoBgOff = ' + (cfg.bgGlow === false ? 'true' : 'false') + ';window.__zoFx && window.__zoFx(' + JSON.stringify(cfg.effects) + ')').catch(() => {});
 }
 async function applyLook() {
   if (!win || win.isDestroyed()) return;
@@ -155,7 +155,7 @@ ipcMain.on('get-effects', (e) => { e.returnValue = cfg.effects; });
 ipcMain.on('drag-end', () => { drag = null; saveBounds(); });
 
 // ---- Tray
-function setOpt(k, v) { const old = cfg[k]; cfg[k] = v; saveCfg(); applyLook(); if (k === 'effects') { applyEffects(); if (v === 'aus' || old === 'aus') loadDash(); } buildTray(); }
+function setOpt(k, v) { const old = cfg[k]; cfg[k] = v; saveCfg(); applyLook(); if (k === 'bgGlow') applyEffects(); if (k === 'effects') { applyEffects(); if (v === 'aus' || old === 'aus') loadDash(); } buildTray(); }
 function applyAutostart() {
   try { app.setLoginItemSettings({ openAtLogin: !!cfg.autostart, path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath }); } catch { /* egal */ }
 }
@@ -174,6 +174,7 @@ function buildTray() {
     { label: 'Klicks durchlassen (Strg+Alt+Z)', type: 'checkbox', checked: !!cfg.clickThrough, click: (m) => setOpt('clickThrough', m.checked) },
     { label: 'Deckkraft', submenu: [100, 90, 80, 70, 60, 50, 40].map(pct) },
     { label: 'Weicher Rand', submenu: [fd('aus', 0), fd('schmal', 20), fd('mittel', 40), fd('breit', 80), fd('sehr breit', 140)] },
+    { label: 'Bläulicher Hintergrund', type: 'checkbox', checked: cfg.bgGlow !== false, click: (m) => setOpt('bgGlow', m.checked) },
     { label: 'Effekte (GPU-Last)', submenu: [['voll', 'voll (wie im Dash)'], ['ruhig', 'ruhig (Ring und Puls stehen)'], ['aus', 'aus (ohne Wetter)']].map(([v, l]) => ({ label: l, type: 'radio', checked: cfg.effects === v, click: () => setOpt('effects', v) })) },
     { label: 'Bildrate', submenu: [[30, '30 Bilder/s (am sparsamsten)'], [60, '60 Bilder/s (flüssig, Standard)'], [0, 'unbegrenzt (Bildschirmtakt)']].map(([v, l]) => ({ label: l, type: 'radio', checked: cfg.fps === v, click: () => { cfg.fps = v; saveCfg(); buildTray(); loadDash(); } })) },
     { label: 'GPU-Beschleunigung (Neustart)', type: 'checkbox', checked: cfg.gpu !== false, click: (m) => { cfg.gpu = m.checked; saveCfg(); restartSelf(); } },
@@ -207,7 +208,7 @@ function openSettings() {
   settingsWin.loadFile(path.join(__dirname, 'settings.html'));
   settingsWin.on('closed', () => { settingsWin = null; });
 }
-ipcMain.handle('settings-get', () => ({ url: cfg.url, user: cfg.user, hasPass: !!cfg.pass, opacity: cfg.opacity, fade: cfg.fade, effects: cfg.effects, fps: cfg.fps, onTop: cfg.onTop, clickThrough: cfg.clickThrough, autostart: cfg.autostart, canStorePass: safeStorage.isEncryptionAvailable() }));
+ipcMain.handle('settings-get', () => ({ url: cfg.url, user: cfg.user, hasPass: !!cfg.pass, opacity: cfg.opacity, fade: cfg.fade, effects: cfg.effects, bgGlow: cfg.bgGlow !== false, fps: cfg.fps, onTop: cfg.onTop, clickThrough: cfg.clickThrough, autostart: cfg.autostart, canStorePass: safeStorage.isEncryptionAvailable() }));
 ipcMain.handle('settings-save', (_e, s) => {
   const url = normUrl(s.url);
   if (s.url && !url) return { ok: false, error: 'Die Adresse ist ungültig.' };
@@ -217,10 +218,12 @@ ipcMain.handle('settings-save', (_e, s) => {
   if (s.clearPass) cfg.pass = '';
   cfg.opacity = Math.max(30, Math.min(100, Math.round(Number(s.opacity) || 100)));
   cfg.fade = Math.max(0, Math.min(200, Math.round(Number(s.fade) || 0)));
+  cfg.bgGlow = s.bgGlow !== false;
   const fpsOld = cfg.fps; cfg.fps = [0, 30, 60].includes(Number(s.fps)) ? Number(s.fps) : 60;
   const fxOld = cfg.effects; cfg.effects = ['voll', 'ruhig', 'aus'].includes(s.effects) ? s.effects : 'voll';
   cfg.onTop = !!s.onTop; cfg.clickThrough = !!s.clickThrough; cfg.autostart = !!s.autostart;
   saveCfg(); applyAutostart(); buildTray(); applyLook(); applyEffects();
+  applyEffects();
   if (changedUrl || fxOld !== cfg.effects || fpsOld !== cfg.fps) loadDash();
   return { ok: true };
 });
