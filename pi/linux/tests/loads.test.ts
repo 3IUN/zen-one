@@ -4,8 +4,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoadMonitor } from "../src/loads.ts";
-import { normalizeLoads } from "../src/config.ts";
-import { parseLoad, parseEm, parseEm1 } from "../src/io/shelly_load.ts";
+import { normalizeLoads, parseChannels } from "../src/config.ts";
+import http from "node:http";
+import { parseLoad, parseEm, parseEm1, readShellyChannels, readShellyLoad } from "../src/io/shelly_load.ts";
 import { Stats } from "../src/store/stats.ts";
 import type { LoadConfig } from "../src/core/types.ts";
 
@@ -33,6 +34,53 @@ test("parseEm/parseEm1: Dreiphasen-Zaehler (3EM-63 Gen3) und Einphasen-Kanal", (
   assert.equal(parseEm({ total_act_power: 0 }).on, false);
   const e = parseEm1({ act_power: -350.2, voltage: 229.8, current: 1.6 });
   assert.equal(e.powerW, -350.2); assert.equal(e.on, false); assert.equal(e.currentA, 1.6);
+});
+
+test("parseChannels/normalizeLoads: Kanalliste, alle, Phasen", () => {
+  assert.deepEqual(parseChannels("0,1,2"), [0, 1, 2]);
+  assert.deepEqual(parseChannels("1; 3 3"), [1, 3]);
+  assert.deepEqual(parseChannels("Alle"), [-1]);
+  assert.deepEqual(parseChannels([2]), [2]);
+  assert.deepEqual(parseChannels("x", 0), [0]);
+  const r = normalizeLoads([{ label: "A", ip: "1.1.1.1", channels: [1, 3] }, { label: "B", ip: "1.1.1.1", channel: 2 }, { label: "C", ip: "1.1.1.1", channels: "alle" }]);
+  assert.deepEqual(r[0].channels, [1, 3]); assert.equal(r[0].channel, 1);
+  assert.equal(r[1].channels, undefined); assert.equal(r[1].channel, 2);
+  assert.deepEqual(r[2].channels, [-1]); assert.equal(r[2].channel, 0);
+});
+
+test("Shelly-Zaehler: Dreiphasen (EM) und Einphasen (EM1), Phasen, Summen, alle, Zaehlerstaende", async () => {
+  const mk = (mode: "tri" | "mono") => new Promise<http.Server>((res) => {
+    const s = http.createServer((q, r) => {
+      const u = q.url || ""; r.setHeader("content-type", "application/json");
+      const ok = (o: unknown) => r.end(JSON.stringify(o));
+      if (mode === "tri") {
+        if (u.startsWith("/rpc/EM.GetStatus")) return ok({ id: 0, a_voltage: 230, b_voltage: 231, c_voltage: 232, a_current: 1, b_current: 2, c_current: 3, a_act_power: 100, b_act_power: 200, c_act_power: 300, total_current: 6, total_act_power: 600 });
+        if (u.startsWith("/rpc/EMData.GetStatus")) return ok({ id: 0, a_total_act_energy: 1000, b_total_act_energy: 2000, c_total_act_energy: 3000, total_act: 6000 });
+      } else {
+        const m = u.match(/^\/rpc\/EM1\.GetStatus\?id=(\d)/);
+        if (m && Number(m[1]) <= 2) return ok({ id: Number(m[1]), voltage: 230, current: 1 + Number(m[1]), act_power: 100 * (1 + Number(m[1])) });
+        const d = u.match(/^\/rpc\/EM1Data\.GetStatus\?id=(\d)/);
+        if (d && Number(d[1]) <= 2) return ok({ id: Number(d[1]), total_act_energy: 1000 * (1 + Number(d[1])) });
+      }
+      r.statusCode = 404; r.end("{}");
+    }).listen(0, "127.0.0.1", () => res(s));
+  });
+  const tri = await mk("tri"), mono = await mk("mono");
+  const ipT = `127.0.0.1:${(tri.address() as { port: number }).port}`, ipM = `127.0.0.1:${(mono.address() as { port: number }).port}`;
+  try {
+    assert.equal((await readShellyChannels(ipT, [0], false, 1500)).powerW, 600);
+    assert.equal((await readShellyChannels(ipT, [-1], false, 1500)).powerW, 600);
+    const l1 = await readShellyLoad(ipT, 1, 1500);
+    assert.equal(l1.powerW, 100); assert.equal(l1.totalWh, 1000);
+    const l23 = await readShellyChannels(ipT, [2, 3], false, 1500);
+    assert.equal(l23.powerW, 500); assert.equal(l23.totalWh, 5000); assert.equal(l23.currentA, 5);
+    assert.equal((await readShellyChannels(ipT, [0], false, 1500)).totalWh, 6000);
+    assert.equal((await readShellyChannels(ipM, [1], false, 1500)).powerW, 200);
+    assert.equal((await readShellyChannels(ipM, [0, 2], false, 1500)).powerW, 400);
+    const all = await readShellyChannels(ipM, [-1], false, 1500);
+    assert.equal(all.powerW, 600); assert.equal(all.totalWh, 6000);
+    assert.equal((await readShellyChannels(ipM, [-1], true, 1500)).powerW, 600);
+  } finally { tri.close(); mono.close(); }
 });
 
 test("LoadMonitor: Tagesenergie aus dem Zaehler, Vorgang beginnt und endet, Haus-Ausschluss", async () => {

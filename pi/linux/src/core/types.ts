@@ -252,6 +252,8 @@ export interface LoadConfig {
   ip: string;
   /** Schalter-/Messkanal des Shelly (Standard 0) */
   channel: number;
+  /** Mehrere Kanäle/Phasen, die addiert werden (z. B. [0,1,2] oder [1,3]); [-1] = alle. Fehlt = nur `channel`. */
+  channels?: number[];
   /** Symbol in der Kachel: car | plug | heat | washer | bolt */
   icon: string;
   /** im Hausverbrauch mitgezählt (Standard: ja, der Netzzähler misst ihn ohnehin mit) */

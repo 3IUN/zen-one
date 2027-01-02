@@ -429,6 +429,22 @@ export function normalizeConfig(raw: unknown): AppConfig {
 
 const LOAD_ICONS = ["car", "bike", "washer", "dryer", "dish", "fridge", "freezer", "oven", "cooker", "boiler", "heat", "pump", "ac", "pc", "light", "plug", "bolt"];
 
+/** Kanalliste aus Zahl, Liste oder Text („0,1,2“, „alle“); [-1] = alle. */
+export function parseChannels(v: unknown, fallback = 0): number[] {
+  let items: unknown[] = [];
+  if (Array.isArray(v)) items = v;
+  else if (typeof v === "string") items = v.split(/[,;\s]+/).filter(Boolean);
+  else if (typeof v === "number") items = [v];
+  const out: number[] = [];
+  for (const x of items) {
+    if (typeof x === "string" && /^(alle|all|\*)$/i.test(x.trim())) return [-1];
+    const n = Math.round(Number(x));
+    if (n === -1) return [-1];
+    if (Number.isFinite(n) && n >= 0 && n <= 3 && !out.includes(n)) out.push(n);
+  }
+  return out.length ? out : [fallback];
+}
+
 export function normalizeLoads(raw: unknown): LoadConfig[] {
   if (!Array.isArray(raw)) return [];
   const out: LoadConfig[] = [];
@@ -440,6 +456,7 @@ export function normalizeLoads(raw: unknown): LoadConfig[] {
     let id = String(it.id ?? "").trim().replace(/[^a-zA-Z0-9_-]/g, "");
     if (!id || used.has(id)) { do { id = "l" + Math.random().toString(36).slice(2, 8); } while (used.has(id)); }
     used.add(id);
+    const chs = parseChannels(it.channels ?? it.channel, 0);
     const kind: "load" | "solar" | "battery" = it.kind === "solar" ? "solar" : it.kind === "battery" ? "battery" : "load";
     const icon = kind === "solar" ? "solar" : kind === "battery" ? "battery" : LOAD_ICONS.includes(String(it.icon)) ? String(it.icon) : "plug";
     out.push({
@@ -447,7 +464,8 @@ export function normalizeLoads(raw: unknown): LoadConfig[] {
       label: String(it.label ?? "").trim().slice(0, 40) || (kind === "solar" ? "Solar" : kind === "battery" ? "Akku" : "Verbraucher"),
       type: "shelly",
       ip,
-      channel: Math.max(0, Math.min(3, Math.round(Number(it.channel) || 0))),
+      channel: chs[0] >= 0 ? chs[0] : 0,
+      ...(chs.length > 1 || chs[0] === -1 ? { channels: chs } : {}),
       icon,
       includeInHouse: kind === "load" ? it.includeInHouse !== false : true,
       minW: Math.max(1, Math.min(2000, Math.round(Number(it.minW) || 50))),

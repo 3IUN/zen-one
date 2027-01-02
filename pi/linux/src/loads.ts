@@ -1,7 +1,7 @@
 // Verbraucher (Shelly): lokal lesen, Tagesenergie und Vorgänge (z. B. Ladevorgänge) mitführen.
 // Nur Anzeige und Statistik, es wird nie geschaltet.
 import type { LoadConfig } from "./core/types.ts";
-import { readShellyLoad, readShellySource, type LoadReading } from "./io/shelly_load.ts";
+import { readShellyLoad, readShellySource, sumReadings, type LoadReading } from "./io/shelly_load.ts";
 import type { Stats } from "./store/stats.ts";
 
 export interface LoadSession { start: number; end: number | null; kwh: number; peakW: number }
@@ -113,7 +113,9 @@ export class LoadMonitor {
       s.label = lc.label; s.icon = lc.icon; s.ip = lc.ip; s.mode = lc.mode; s.kind = lc.kind ?? "load"; s.includeInHouse = lc.includeInHouse;
       try {
         const isSrc = (lc.kind ?? "load") !== "load";
-        const r = isSrc ? await this.readSrc(lc.ip, lc.channel) : await this.read(lc.ip, lc.channel);
+        const chans = lc.channels && lc.channels.length ? lc.channels : [lc.channel];
+        const rd = (ch: number) => (isSrc ? this.readSrc(lc.ip, ch) : this.read(lc.ip, ch));
+        const r = chans.length === 1 ? await rd(chans[0]) : sumReadings(await Promise.all(chans.map(rd)));
         if (isSrc) this.applySource(it, lc, r, now); else this.apply(it, lc, r, now);
       } catch (e) {
         s.error = e instanceof Error ? e.message : String(e);

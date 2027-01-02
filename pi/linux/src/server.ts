@@ -3,7 +3,7 @@ import { gzipSync } from "node:zlib";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { WEB_EMBED } from "./web_embed.ts";
 import { extname, join, normalize, sep } from "node:path";
-import { normalizeConfig, saveConfig } from "./config.ts";
+import { normalizeConfig, parseChannels, saveConfig } from "./config.ts";
 import { prepare } from "./core/regulation.ts";
 import { sunTimes, timelineSegments } from "./core/schedule.ts";
 import type { AppConfig } from "./core/types.ts";
@@ -15,7 +15,7 @@ import { scanLanDevices } from "./io/lan_scan.ts";
 import type { Regulator } from "./regulator.ts";
 import { checkUpdate, runUpdate } from "./update.ts";
 import { readDeviceInfo } from "./io/device_rpc.ts";
-import { readShellyLoad, readShellySource, shellyName } from "./io/shelly_load.ts";
+import { readShellyChannels, shellyName } from "./io/shelly_load.ts";
 import { buildDiagnostics, buildLogOnly, collectDeviceInfo, branchWarning, buildSource, editionLabel, GITHUB_REPO } from "./diagnostics.ts";
 import { reportCsv, reportPdf } from "./report_export.ts";
 import { APP_NAME, VERSION } from "./version.ts";
@@ -330,7 +330,7 @@ export function createApp(webDir: string, regulator?: Regulator): Server {
       const ip = String(body?.ip ?? "").trim();
       if (!ip) return sendJson(res, 400, { ok: false, error: "ip fehlt" });
       try {
-        const r = body?.kind === "solar" || body?.kind === "battery" ? await readShellySource(ip, Number(body?.channel) || 0, 4000) : await readShellyLoad(ip, Number(body?.channel) || 0, 4000);
+        const r = await readShellyChannels(ip, parseChannels(body?.channels ?? body?.channel, 0), body?.kind === "solar" || body?.kind === "battery", 4000);
         let name = "";
         try { name = await shellyName(ip, 3000); } catch { /* Name ist optional */ }
         return sendJson(res, 200, { ok: true, name, reading: r });
