@@ -28,6 +28,7 @@
         </activity>
         <receiver
             android:name=".WidgetProvider"
+            android:label="ZEN ONE Widget"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
