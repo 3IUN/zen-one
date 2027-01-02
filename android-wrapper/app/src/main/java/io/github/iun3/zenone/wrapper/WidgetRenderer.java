@@ -349,6 +349,14 @@ final class WidgetRenderer {
         p.setColor(withAlpha(col, active ? 150 : 45));
         cv.drawRoundRect(new RectF(x + 0.5f, y + 0.5f, x + w - 0.5f, y + h - 0.5f), 10, 10, p);
         float pad = 7;
+        if (!small && h < 50 && !sub.isEmpty()) {
+            // flache Kachel: links Name und Zeile darunter, rechts der Wert
+            float lh2 = Math.min(9.5f * f, h * 0.24f);
+            text(cv, label, x + pad, y + 6 + lh2 * 0.85f, w - 2 * pad, lh2, C_MUT, false, Paint.Align.LEFT);
+            text(cv, sub, x + pad, y + h - 6, w * 0.5f - pad, lh2, C_MUT, false, Paint.Align.LEFT);
+            text(cv, value, x + w - pad, y + h * 0.5f + Math.min(21f * f, h * 0.46f) * 0.36f, w * 0.5f - pad, Math.min(21f * f, h * 0.46f), withAlpha(col == C_MUT ? C_TXT : col, alpha), true, Paint.Align.RIGHT);
+            return;
+        }
         boolean hasSub = !sub.isEmpty();
         float lh = 9.5f * f;
         float valSize = small ? Math.min(17f * f, h * 0.42f) : Math.min(22f * f, (h - lh - (hasSub ? 11 * f : 0) - 8) * 0.95f);
