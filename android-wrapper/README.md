@@ -11,6 +11,21 @@ Schlanke App (ca. 1 MB), die das zen-one-Dashboard deines **Pi** im Vollbild zei
 
 Für kleine Bildschirme hat das Dashboard die Ansicht **Kompakt** (Symbol neben dem Vollbild-Knopf).
 
+## Startbildschirm-Widget
+
+Die App bringt ein Widget für den Startbildschirm mit: **ZEN ONE Widget**. Es holt die Werte selbst vom Pi (erst LAN-, dann Tailscale-Adresse aus den App-Einstellungen), ca. alle 3 Minuten. Tippen öffnet die App. Der Hintergrund ist durchsichtig, nur Kacheln und Ring haben einen dunklen Grund.
+
+![Widget in großer Ansicht](docs/widget-gross.jpg)
+
+1. APK über die vorhandene App installieren, in der App einmal beide Adressen eintragen (falls noch nicht geschehen).
+2. Startbildschirm lange drücken → **Widgets** → „ZEN ONE Wrapper“ → **ZEN ONE Widget** auf den Bildschirm ziehen.
+3. Größe ziehen. Das Widget passt seinen Inhalt an:
+   - **klein (2×4):** Ring links, daneben Netz, Solar, Speicher und Akku/Status mit großen Zahlen.
+   - **groß:** wie das Dashboard: Solar und Netz links, Ring in der Mitte, je Speichergerät eine Kachel rechts, darunter die Verbraucher (auch Shelly-Quellen). Die Schrift wächst dabei kaum, es kommt mehr Inhalt dazu.
+   - **schmal und hoch:** Ring oben, darunter Solar und Netz, darunter die Speicher.
+4. **Wetter:** Sonne am Tag, Mond in der echten Phase in der Nacht, dazu Wolken, Regen, Schnee und Nebel und die Temperatur.
+5. **Keine Verbindung:** Das Widget zeigt die letzten Werte abgedunkelt mit „keine Verbindung seit hh:mm“.
+
 ## Installation und Build
 
 Die APK ist nicht im Play Store. Installation: [Haupt-README → Android](../README.md#android-zwei-apps). Build und Signierung: `.github/workflows/android-wrapper.yml` (APK `zen-one-wrapper.apk`, derselbe Schlüssel wie die andere App).

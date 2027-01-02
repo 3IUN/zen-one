@@ -26,6 +26,7 @@
 | [`esp`](esp/README.md) | **ESP32-S3** – eigenständige Firmware mit gleicher Oberfläche und fast gleichem Funktionsumfang (ohne zweites Zendure-Konto), inkl. OTA | Arduino C++, LittleFS |
 | [`android`](android/README.md) | **Android-App „ZEN ONE“** – zen-one läuft komplett im Handy | Java + nodejs-mobile, WebView |
 | [`android-wrapper`](android-wrapper/README.md) | **Android-App „ZEN ONE Wrapper“** – zeigt das Dashboard deines Pi im Vollbild, wechselt selbst zwischen Heimnetz und Tailscale | Java, WebView (ca. 1 MB) |
+| [`widget-win`](widget-win/README.md) | **Windows-Widget** – das Dashboard als rahmenloses Widget auf dem Desktop | Electron |
 
 **Hintergrund und Befehle:** Im [Wiki](https://github.com/3IUN/zen-one/wiki) stehen alle Befehle je Gerät und die Cloud-Anbindung (inkl. zweites Konto und D0-Zähler).
 
@@ -114,6 +115,11 @@ Die APKs sind mit eigenem Schlüssel signiert, aber nicht im Play Store:
 
 Das Menü beider Apps liegt hinter dem pulsierenden Punkt oben links im Dashboard. Details: [`android/README.md`](android/README.md), [`android-wrapper/README.md`](android-wrapper/README.md).
 
+### Widgets
+
+- **Windows-Desktop-Widget:** `zen-one-widget-win-x64.exe` aus dem Release starten, Adresse deines ZEN ONE eintragen. Rahmenlos, in der Größe veränderbar, der Rand läuft durchsichtig aus. Anleitung und Rechenbedarf: [`widget-win/README.md`](widget-win/README.md).
+- **Android-Startbildschirm-Widget:** steckt in der App „ZEN ONE Wrapper“. APK über die alte installieren, dann Startbildschirm lange drücken → Widgets → „ZEN ONE Widget“. Je größer du es ziehst, desto mehr zeigt es: Ring, Solar, Netz, je Speicher eine Kachel, Verbraucher, Wetter. Details: [`android-wrapper/README.md`](android-wrapper/README.md#startbildschirm-widget).
+
 ### ESP32-S3
 
 Firmware `zen_one_esp32.bin` aus dem Release, Einrichtung und Flashen: [`esp/README.md`](esp/README.md).
@@ -182,6 +188,7 @@ pi/linux/        Node-Edition (src, web, tests, tools, deploy)
 esp/             ESP32-S3-Edition (Arduino-Sketch, Partitionen)
 android/         Android-App ZEN ONE (nodejs-mobile, Vordergrunddienst, WebView)
 android-wrapper/ Android-App ZEN ONE Wrapper (Vollbild-Viewer, LAN/Tailscale)
+widget-win/      Windows-Desktop-Widget (Electron)
 ```
 
 ## Lizenz
