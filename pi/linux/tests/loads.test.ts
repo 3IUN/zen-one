@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoadMonitor } from "../src/loads.ts";
 import { normalizeLoads } from "../src/config.ts";
-import { parseLoad } from "../src/io/shelly_load.ts";
+import { parseLoad, parseEm, parseEm1 } from "../src/io/shelly_load.ts";
 import { Stats } from "../src/store/stats.ts";
 import type { LoadConfig } from "../src/core/types.ts";
 
@@ -25,6 +25,14 @@ test("parseLoad: Switch-Status des Shelly", () => {
   const r = parseLoad({ output: true, apower: 7210.4, voltage: 231.2, current: 31.2, aenergy: { total: 310339.8 }, temperature: { tC: 18 } });
   assert.equal(r.on, true); assert.equal(r.powerW, 7210.4); assert.equal(r.totalWh, 310339.8); assert.equal(r.tempC, 18);
   assert.equal(parseLoad({ apower: 0 }).on, false);
+});
+
+test("parseEm/parseEm1: Dreiphasen-Zaehler (3EM-63 Gen3) und Einphasen-Kanal", () => {
+  const r = parseEm({ a_voltage: 230, b_voltage: 232, c_voltage: 231, total_current: 31.5, total_act_power: 7210.5 });
+  assert.equal(r.powerW, 7210.5); assert.equal(r.on, true); assert.equal(Math.round(r.voltage ?? 0), 231); assert.equal(r.currentA, 31.5);
+  assert.equal(parseEm({ total_act_power: 0 }).on, false);
+  const e = parseEm1({ act_power: -350.2, voltage: 229.8, current: 1.6 });
+  assert.equal(e.powerW, -350.2); assert.equal(e.on, false); assert.equal(e.currentA, 1.6);
 });
 
 test("LoadMonitor: Tagesenergie aus dem Zaehler, Vorgang beginnt und endet, Haus-Ausschluss", async () => {
