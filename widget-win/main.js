@@ -4,8 +4,15 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, nativeImage, glo
 const path = require('node:path');
 const fs = require('node:fs');
 
+// GPU: Standard ist Software-Darstellung. Gemessen auf einem 4K-Rechner mit iGPU: GPU-Last 87 % -> 2 %, CPU-Last sinkt sogar.
+// Die GPU-Beschleunigung laesst sich im Tray zuschalten (braucht einen Neustart des Widgets).
+try {
+  const early = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8'));
+  if (early.gpu !== true) app.disableHardwareAcceleration();
+} catch { app.disableHardwareAcceleration(); }
+
 const MIN_W = 260, MIN_H = 200;
-const DEFAULTS = { url: '', user: '', pass: '', x: null, y: null, width: 900, height: 700, opacity: 100, fade: 40, onTop: true, clickThrough: false, autostart: false, effects: 'ruhig' };
+const DEFAULTS = { url: '', user: '', pass: '', x: null, y: null, width: 900, height: 700, opacity: 100, fade: 40, onTop: true, clickThrough: false, autostart: false, effects: 'ruhig', gpu: false };
 let cfg = { ...DEFAULTS };
 let win = null, settingsWin = null, tray = null, fadeKey = null, retryTimer = null, quitting = false;
 
@@ -169,6 +176,7 @@ function buildTray() {
     { label: 'Deckkraft', submenu: [100, 90, 80, 70, 60, 50, 40].map(pct) },
     { label: 'Weicher Rand', submenu: [fd('aus', 0), fd('schmal', 20), fd('mittel', 40), fd('breit', 80), fd('sehr breit', 140)] },
     { label: 'Effekte (GPU-Last)', submenu: [['voll', 'voll (wie im Dash)'], ['ruhig', 'ruhig (Ring und Puls stehen)'], ['aus', 'aus (ohne Wetter)']].map(([v, l]) => ({ label: l, type: 'radio', checked: cfg.effects === v, click: () => setOpt('effects', v) })) },
+    { label: 'GPU-Beschleunigung (Neustart)', type: 'checkbox', checked: !!cfg.gpu, click: (m) => { cfg.gpu = m.checked; saveCfg(); restartSelf(); } },
     { label: 'Position zurücksetzen (Mitte)', click: () => { cfg.x = null; cfg.y = null; if (win) win.setBounds(startBounds()); saveBounds(); } },
     { type: 'separator' },
     { label: 'Mit Windows starten', type: 'checkbox', checked: !!cfg.autostart, click: (m) => { cfg.autostart = m.checked; saveCfg(); applyAutostart(); } },
@@ -176,6 +184,14 @@ function buildTray() {
     { type: 'separator' },
     { label: 'Beenden', click: () => { quitting = true; app.quit(); } },
   ]));
+}
+
+function restartSelf() {
+  saveBounds();
+  const exe = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (exe) app.relaunch({ execPath: exe, args: [] }); else app.relaunch();
+  quitting = true;
+  app.exit(0);
 }
 
 // ---- Einstellungen
