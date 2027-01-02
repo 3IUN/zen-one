@@ -1034,6 +1034,8 @@ function renderSummary(){
 
 // ---- Verbraucher (Shelly) ----
 const LOAD_ICON_NAMES = { car: 'Auto', bike: 'E-Bike / Roller', washer: 'Waschmaschine', dryer: 'Trockner', dish: 'Geschirrspüler', fridge: 'Kühlschrank', freezer: 'Gefrierschrank / Truhe', oven: 'Backofen', cooker: 'Herd / Kochfeld', boiler: 'Warmwasser / Boiler', heat: 'Heizung / Wärmepumpe', pump: 'Pumpe', ac: 'Klimaanlage', pc: 'Computer / Büro', light: 'Beleuchtung', plug: 'Steckdose', bolt: 'Sonstiges' };
+function chText(l){ const c = Array.isArray(l.channels) && l.channels.length ? l.channels : [Number(l.channel) || 0]; return c[0] === -1 ? 'alle' : c.join(','); }
+function chParse(t){ const x = String(t || '').trim(); if (/^(alle|all|\*)$/i.test(x)) return [-1]; const a = x.split(/[,;\s]+/).filter(Boolean).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 3); return a.length ? [...new Set(a)] : [0]; }
 function srcRowHtml(l){
   const k = l.kind === 'battery' ? 'battery' : 'solar';
   return `<div class="dev loadrow srcrow" data-id="${esc(l.id || '')}" style="margin-bottom:12px">
@@ -1041,7 +1043,7 @@ function srcRowHtml(l){
       <label>Art <select data-f="kind" onchange="srcKindChanged(this)"><option value="solar" ${k === 'solar' ? 'selected' : ''}>Solarquelle (Wechselrichter)</option><option value="battery" ${k === 'battery' ? 'selected' : ''}>Externer Akku</option></select></label>
       <label>Name <input type="text" data-f="label" value="${esc(l.label || '')}" placeholder="${k === 'battery' ? 'z. B. Akku Keller' : 'z. B. Balkonkraftwerk'}"></label>
       <label>IP-Adresse des Shelly <input type="text" data-f="ip" value="${esc(l.ip || '')}" placeholder="z. B. 192.168.1.50"></label>
-      <label>Kanal <input type="number" data-f="channel" min="0" max="3" value="${Number(l.channel) || 0}"></label>
+      <label title="0 = erster Kanal. Mehrere mit Komma werden addiert (0,1,2), alle = alle Kanäle. Dreiphasen-Zähler (z. B. 3EM): 0 oder alle = Summe, 1/2/3 = Phase L1/L2/L3.">Kanal / Phase <input type="text" data-f="channel" value="${esc(chText(l))}" placeholder="0, 0,1,2 oder alle"></label>
       <label>Gilt als aktiv ab (W) <input type="number" data-f="minW" min="1" max="2000" value="${Number(l.minW) || 20}"></label>
     </div>
     <label class="chk srcinv" style="${k === 'battery' ? '' : 'display:none'}"><input type="checkbox" data-f="invert" ${l.invert ? 'checked' : ''}> Vorzeichen umkehren</label>
@@ -1075,7 +1077,7 @@ function loadRowHtml(l){
       <label>Name <input type="text" data-f="label" value="${esc(l.label || '')}" placeholder="z. B. Auto"></label>
       <label>IP-Adresse des Shelly <input type="text" data-f="ip" value="${esc(l.ip || '')}" placeholder="z. B. 192.168.1.50"></label>
       <label>Symbol <select data-f="icon">${opts}</select></label>
-      <label>Kanal <input type="number" data-f="channel" min="0" max="3" value="${Number(l.channel) || 0}"></label>
+      <label title="0 = erster Kanal. Mehrere mit Komma werden addiert (0,1,2), alle = alle Kanäle. Dreiphasen-Zähler (z. B. 3EM): 0 oder alle = Summe, 1/2/3 = Phase L1/L2/L3.">Kanal / Phase <input type="text" data-f="channel" value="${esc(chText(l))}" placeholder="0, 0,1,2 oder alle"></label>
       <label>Gilt als „läuft“ ab (W) <input type="number" data-f="minW" min="1" max="2000" value="${Number(l.minW) || 50}"></label>
       <label>Zählweise <select data-f="mode"><option value="sessions" ${l.mode === 'sessions' || (!l.mode && l.icon === 'car') ? 'selected' : ''}>je Vorgang (z. B. Auto laden)</option><option value="days" ${l.mode === 'days' || (!l.mode && l.icon !== 'car') ? 'selected' : ''}>je Tag</option></select></label>
     </div>
@@ -1109,21 +1111,21 @@ function removeLoad(btn){
 function collectLoads(keepEmpty){
   const loads = [...document.querySelectorAll('#loadList .loadrow')].map((row) => {
     const f = (n) => row.querySelector(`[data-f="${n}"]`);
-    return { id: row.dataset.id || '', kind: 'load', label: f('label').value.trim(), ip: f('ip').value.trim(), icon: f('icon').value, channel: num(f('channel').value, 0), minW: num(f('minW').value, 50), mode: f('mode').value, includeInHouse: f('includeInHouse').checked };
+    return { id: row.dataset.id || '', kind: 'load', label: f('label').value.trim(), ip: f('ip').value.trim(), icon: f('icon').value, channel: Math.max(0, chParse(f('channel').value)[0]), channels: chParse(f('channel').value), minW: num(f('minW').value, 50), mode: f('mode').value, includeInHouse: f('includeInHouse').checked };
   });
   const srcs = [...document.querySelectorAll('#srcList .srcrow')].map((row) => {
     const f = (n) => row.querySelector(`[data-f="${n}"]`);
     const kind = f('kind').value;
-    return { id: row.dataset.id || '', kind, label: f('label').value.trim(), ip: f('ip').value.trim(), channel: num(f('channel').value, 0), minW: num(f('minW').value, 20), invert: kind === 'battery' && f('invert').checked };
+    return { id: row.dataset.id || '', kind, label: f('label').value.trim(), ip: f('ip').value.trim(), channel: Math.max(0, chParse(f('channel').value)[0]), channels: chParse(f('channel').value), minW: num(f('minW').value, 20), invert: kind === 'battery' && f('invert').checked };
   });
   return [...loads, ...srcs].filter((l) => keepEmpty || l.ip);
 }
 async function testLoad(btn){
   const row = btn.closest('.loadrow'), m = row.querySelector('.loadmsg');
-  const ip = row.querySelector('[data-f="ip"]').value.trim(), ch = num(row.querySelector('[data-f="channel"]').value, 0);
+  const ip = row.querySelector('[data-f="ip"]').value.trim(), ch = chParse(row.querySelector('[data-f="channel"]').value);
   m.className = 'loadmsg msg'; m.textContent = 'teste …';
   try {
-    const r = await fetch('/api/test/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip, channel: ch, kind: (row.querySelector('[data-f="kind"]') || {}).value || 'load' }) });
+    const r = await fetch('/api/test/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip, channels: ch, kind: (row.querySelector('[data-f="kind"]') || {}).value || 'load' }) });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'keine Antwort');
     const x = j.reading || {};

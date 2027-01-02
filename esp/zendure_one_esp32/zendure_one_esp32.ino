@@ -588,6 +588,7 @@ struct LoadRt {
   String label, icon, ip, mode, kind;
   bool inHouse = true, invert = false;
   int channel = 0, minW = 50;
+  uint8_t chMask = 1;
   bool available = false;
   String error;
   bool on = false;
@@ -696,6 +697,31 @@ static String loadNewId() {
   return s;
 }
 
+// Kanalauswahl als Maske: Bit 0..3 = Kanal/Phase 0..3 (werden addiert), 0x80 = alle
+static uint8_t chMaskFrom(JsonVariantConst chs, int fallback) {
+  uint8_t m = 0;
+  if (chs.is<JsonArrayConst>()) {
+    for (JsonVariantConst v : chs.as<JsonArrayConst>()) {
+      if (v.is<const char*>()) {
+        String t = String(v.as<const char*>()); t.toLowerCase();
+        if (t == "alle" || t == "all" || t == "*") return 0x80;
+        if (t.length() == 1 && t[0] >= '0' && t[0] <= '3') m |= (uint8_t)(1 << (t[0] - '0'));
+      } else if (v.is<int>()) {
+        int n = v.as<int>();
+        if (n == -1) return 0x80;
+        if (n >= 0 && n <= 3) m |= (uint8_t)(1 << n);
+      }
+    }
+  } else if (chs.is<const char*>()) {
+    String t = String(chs.as<const char*>()); t.toLowerCase();
+    if (t.indexOf("alle") >= 0 || t.indexOf("all") >= 0 || t.indexOf('*') >= 0) return 0x80;
+    for (unsigned i = 0; i < t.length(); i++) if (t[i] >= '0' && t[i] <= '3') m |= (uint8_t)(1 << (t[i] - '0'));
+  }
+  if (!m) { if (fallback < 0) fallback = 0; if (fallback > 3) fallback = 3; m = (uint8_t)(1 << fallback); }
+  return m;
+}
+static int chMaskFirst(uint8_t m) { for (int i = 0; i < 4; i++) if (m & (1 << i)) return i; return 0; }
+
 // Config bereinigen (beim Speichern): ip Pflicht, eindeutige Kennungen, Werte begrenzen
 static void normalizeLoadsCfg(JsonObject cfgIn) {
   if (!cfgIn["loads"].is<JsonArray>()) { cfgIn.remove("loads"); return; }
@@ -726,13 +752,18 @@ static void normalizeLoadsCfg(JsonObject cfgIn) {
     label.trim();
     if (label.length() > 40) label = label.substring(0, 40);
     if (!label.length()) label = kind == "solar" ? "Solar" : kind == "battery" ? "Akku" : "Verbraucher";
-    int ch = it["channel"] | 0; if (ch < 0) ch = 0; if (ch > 3) ch = 3;
+    int ch0 = it["channel"] | 0; if (ch0 < 0) ch0 = 0; if (ch0 > 3) ch0 = 3;
+    JsonVariantConst chv = it["channels"];
+    uint8_t chm = chMaskFrom(chv, ch0);
+    int ch = chMaskFirst(chm);
     int minW = it["minW"] | (kind == "load" ? 50 : 20); if (minW < 1) minW = 1; if (minW > 2000) minW = 2000;
     String mode = String((const char*)(it["mode"] | ""));
     if (kind != "load") mode = "days";
     else if (mode != "days" && mode != "sessions") mode = (icon == "car") ? "sessions" : "days";
     JsonObject o = out.add<JsonObject>();
     o["id"] = id; o["label"] = label; o["type"] = "shelly"; o["ip"] = ip; o["channel"] = ch; o["icon"] = icon;
+    if (chm == 0x80) { JsonArray ca = o["channels"].to<JsonArray>(); ca.add(-1); }
+    else if (chm & (chm - 1)) { JsonArray ca = o["channels"].to<JsonArray>(); for (int q = 0; q < 4; q++) if (chm & (1 << q)) ca.add(q); }
     o["includeInHouse"] = kind == "load" ? (it["includeInHouse"] | true) : true;
     o["minW"] = minW; o["mode"] = mode; o["kind"] = kind; o["invert"] = (kind == "battery") && (it["invert"] | false);
   }
@@ -762,6 +793,7 @@ static void loadsSync() {
       L.mode = String((const char*)(it["mode"] | "days")); L.kind = String((const char*)(it["kind"] | "load"));
       L.inHouse = it["includeInHouse"] | true; L.invert = it["invert"] | false;
       L.channel = it["channel"] | 0; L.minW = it["minW"] | 50;
+      { JsonVariantConst chv = it["channels"]; L.chMask = chMaskFrom(chv, L.channel); }
       n++;
     }
   }
@@ -782,16 +814,50 @@ static bool shellyFetch(const String& ip, const char* method, int ch, JsonDocume
   return !deserializeJson(out, body);
 }
 struct ShReading { bool on; float p, v, a, totWh, tC; };
-static bool readShellyEsp(const String& ip, int ch, bool source, ShReading& r, String& err) {
-  const char* order[3] = { "Switch", "PM1", "EM1" };
-  if (source) { order[0] = "PM1"; order[1] = "EM1"; order[2] = "Switch"; }
+static const char SH_PH[3] = { 'a', 'b', 'c' };
+// Zaehlerstand (Wh) aus EMData (gesamt/Phase) bzw. EM1Data, NAN wenn nicht vorhanden
+static float shEnergy(const String& ip, bool em1, int ch, int phase) {
+  JsonDocument j; int code = 0;
+  if (em1) {
+    if (!shellyFetch(ip, "EM1Data.GetStatus", ch, j, code)) return NAN;
+    return j["total_act_energy"].isNull() ? NAN : (float)(j["total_act_energy"] | 0.0f);
+  }
+  if (!shellyFetch(ip, "EMData.GetStatus", 0, j, code)) return NAN;
+  if (phase >= 1 && phase <= 3) {
+    String k = String(SH_PH[phase - 1]) + "_total_act_energy";
+    return j[k.c_str()].isNull() ? NAN : (float)(j[k.c_str()] | 0.0f);
+  }
+  return j["total_act"].isNull() ? NAN : (float)(j["total_act"] | 0.0f);
+}
+static bool readShellyOne(const String& ip, int ch, bool source, ShReading& r, String& err) {
+  const char* order[4] = { "Switch", "PM1", "EM", "EM1" };
+  if (source) { order[0] = "PM1"; order[1] = "EM1"; order[2] = "EM"; order[3] = "Switch"; }
   int code = 0;
-  for (int k = 0; k < 3; k++) {
+  for (int k = 0; k < 4; k++) {
     JsonDocument j;
     String m = String(order[k]) + ".GetStatus";
-    if (!shellyFetch(ip, m.c_str(), ch, j, code)) { if (code < 0) { err = "nicht erreichbar"; return false; } continue; }
+    bool isEm = strcmp(order[k], "EM") == 0;
+    if (!shellyFetch(ip, m.c_str(), isEm ? 0 : ch, j, code)) { if (code < 0) { err = "nicht erreichbar"; return false; } continue; }
     if (strcmp(order[k], "EM1") == 0) {
-      r.p = j["act_power"] | 0.0f; r.on = r.p != 0; r.v = j["voltage"] | NAN; r.a = j["current"] | NAN; r.totWh = NAN; r.tC = NAN;
+      r.p = j["act_power"] | 0.0f; r.on = r.p != 0; r.v = j["voltage"] | NAN; r.a = j["current"] | NAN; r.tC = NAN;
+      r.totWh = shEnergy(ip, true, ch, 0);
+      return true;
+    }
+    if (isEm) {
+      int ph = (ch >= 1 && ch <= 3) ? ch : 0;
+      if (ph) {
+        String x = String(SH_PH[ph - 1]);
+        r.p = j[(x + "_act_power").c_str()] | 0.0f;
+        r.v = j[(x + "_voltage").c_str()] | NAN; r.a = j[(x + "_current").c_str()] | NAN;
+      } else {
+        r.p = j["total_act_power"] | 0.0f;
+        float vs = 0; int vn = 0;
+        for (int q = 0; q < 3; q++) { String kk = String(SH_PH[q]) + "_voltage"; if (!j[kk.c_str()].isNull()) { vs += (float)(j[kk.c_str()] | 0.0f); vn++; } }
+        r.v = vn ? vs / vn : NAN;
+        r.a = j["total_current"].isNull() ? NAN : (float)(j["total_current"] | 0.0f);
+      }
+      r.on = source ? (r.p != 0) : (r.p > 0); r.tC = NAN;
+      r.totWh = shEnergy(ip, false, 0, ph);
       return true;
     }
     r.p = j["apower"] | 0.0f;
@@ -804,6 +870,42 @@ static bool readShellyEsp(const String& ip, int ch, bool source, ShReading& r, S
   }
   err = code > 0 ? String("HTTP ") + code : String("keine Antwort");
   return false;
+}
+// Mehrere Kanaele/Phasen addieren; Maske 0x80 = alle (Dreiphasen-Zaehler: Summe, sonst Kanal 0..3 bis einer fehlt)
+static bool readShellyEsp(const String& ip, uint8_t mask, bool source, ShReading& r, String& err) {
+  if (mask == 0x80) {
+    JsonDocument j; int code = 0;
+    if (shellyFetch(ip, "EM.GetStatus", 0, j, code)) return readShellyOne(ip, 0, source, r, err);   // EM ch 0 = Summe
+    if (code < 0) { err = "nicht erreichbar"; return false; }
+    bool first = true; int n = 0; float vs = 0, as = 0, ws = 0, tmax = NAN; int vn = 0, an = 0; bool allWh = true, on = false; float ps = 0;
+    for (int ch = 0; ch <= 3; ch++) {
+      ShReading x; String e2;
+      if (!readShellyOne(ip, ch, source, x, e2)) { if (first) { err = e2; return false; } break; }
+      first = false; n++;
+      ps += x.p; on = on || x.on;
+      if (!isnan(x.v)) { vs += x.v; vn++; }
+      if (!isnan(x.a)) { as += x.a; an++; }
+      if (isnan(x.totWh)) allWh = false; else ws += x.totWh;
+      if (!isnan(x.tC)) tmax = isnan(tmax) ? x.tC : fmaxf(tmax, x.tC);
+    }
+    r.p = ps; r.on = on; r.v = vn ? vs / vn : NAN; r.a = an ? as : NAN; r.totWh = allWh ? ws : NAN; r.tC = tmax;
+    return true;
+  }
+  int cnt = 0; for (int i = 0; i < 4; i++) if (mask & (1 << i)) cnt++;
+  if (cnt <= 1) return readShellyOne(ip, chMaskFirst(mask), source, r, err);
+  float ps = 0, vs = 0, as = 0, ws = 0, tmax = NAN; int vn = 0, an = 0; bool allWh = true, on = false;
+  for (int i = 0; i < 4; i++) {
+    if (!(mask & (1 << i))) continue;
+    ShReading x;
+    if (!readShellyOne(ip, i, source, x, err)) return false;
+    ps += x.p; on = on || x.on;
+    if (!isnan(x.v)) { vs += x.v; vn++; }
+    if (!isnan(x.a)) { as += x.a; an++; }
+    if (isnan(x.totWh)) allWh = false; else ws += x.totWh;
+    if (!isnan(x.tC)) tmax = isnan(tmax) ? x.tC : fmaxf(tmax, x.tC);
+  }
+  r.p = ps; r.on = on; r.v = vn ? vs / vn : NAN; r.a = an ? as : NAN; r.totWh = allWh ? ws : NAN; r.tC = tmax;
+  return true;
 }
 
 static void loadApply(LoadRt& L, const ShReading& r, time_t nowT) {
@@ -897,7 +999,7 @@ static void loadsTick() {
     time_t nowT = time(nullptr);
     if (nowT < 1700000000) return;
     ShReading r; String err;
-    if (readShellyEsp(L.ip, L.channel, L.kind != "load", r, err)) {
+    if (readShellyEsp(L.ip, L.chMask, L.kind != "load", r, err)) {
       loadApply(L, r, nowT);
       L.nextPollMs = millis() + 4000UL;
     } else {
@@ -2031,10 +2133,12 @@ static void h_test_load() {
   ip.trim();
   if (!ip.length()) { sendJson(400, "{\"ok\":false,\"error\":\"ip fehlt\"}"); return; }
   int ch = in["channel"] | 0;
+  JsonVariantConst chv = in["channels"];
+  uint8_t chm = chMaskFrom(chv, ch);
   String kind = String((const char*)(in["kind"] | "load"));
   ShReading r; String err;
   JsonDocument d;
-  if (!readShellyEsp(ip, ch, kind == "solar" || kind == "battery", r, err)) { d["ok"] = false; d["error"] = err; String o; serializeJson(d, o); sendJson(200, o); return; }
+  if (!readShellyEsp(ip, chm, kind == "solar" || kind == "battery", r, err)) { d["ok"] = false; d["error"] = err; String o; serializeJson(d, o); sendJson(200, o); return; }
   d["ok"] = true;
   String name;
   {
