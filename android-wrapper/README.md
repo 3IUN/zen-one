@@ -24,7 +24,10 @@ Die App bringt ein Widget für den Startbildschirm mit: **ZEN ONE Widget**. Es h
    - **groß:** wie das Dashboard: Solar und Netz links, Ring in der Mitte, je Speichergerät eine Kachel rechts, darunter die Verbraucher (auch Shelly-Quellen). Die Schrift wächst dabei kaum, es kommt mehr Inhalt dazu.
    - **schmal und hoch:** Ring oben, darunter Solar und Netz, darunter die Speicher.
 4. **Wetter:** Sonne am Tag, Mond in der echten Phase in der Nacht, dazu Wolken, Regen, Schnee und Nebel und die Temperatur.
-5. **Keine Verbindung:** Das Widget zeigt die letzten Werte abgedunkelt mit „keine Verbindung seit hh:mm“.
+5. **Darstellung wie im Dashboard:** Symbole in den Kacheln, Ladebalken je Speicher, Status-Pillen (z. B. „Bezug“, „bereit“), gepunktete Energielinien zwischen Ring und Kacheln (nur bei aktivem Fluss) und die Autarkie unter dem Ring.
+6. **Keine Verbindung:** Das Widget zeigt die letzten Werte abgedunkelt mit „keine Verbindung seit hh:mm“.
+
+Schrift im Widget: **Rajdhani** (Indian Type Foundry), lizenziert unter der SIL Open Font License 1.1. Den Lizenztext enthält die App unter `app/src/main/assets/fonts/OFL.txt`.
 
 ## Installation und Build
 

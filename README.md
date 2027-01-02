@@ -177,8 +177,8 @@ Beim ersten Öffnen startet ein **Assistent** (Netzmessung → Geräte → MQTT 
 - **Zeitplan:** Fenster mit Tagen und Uhrzeiten (auch Sonnenauf-/-untergang mit Versatz), Modi zero/fixed/charge/locked, Verhalten außerhalb, Ausschluss einzelner Geräte, minSoc-Reserve je Monat.
 - **Benachrichtigungen und Watchdog:** Signal/WhatsApp (CallMeBot) oder Webhook. Hauptschalter „Watchdog aktiv“ und je Ereignis wählbar: offline, voll, Pack-Spannung, Temperatur (zu heiß/zu kalt), Heizung, Kalibrierung, Morgen-/Abendbericht.
 - **Standort** (Breite/Länge für Sonnenzeiten, Prognose, Kälte-Weckruf) und **PV-Prognose** (Forecast.Solar, Solcast oder aus; Neigung, Azimut, kWp).
-- **Erzeuger und Speicher (Shelly):** Art (Solarquelle oder externer Akku), Name, IP-Adresse, Kanal, Schwelle; beim Akku „Vorzeichen umkehren“.
-- **Verbraucher (Shelly):** Name, IP-Adresse, Symbol (17 zur Auswahl), Kanal, Schwelle für „läuft“, Zählweise (pro Ladevorgang oder pro Tag), „Im Hausverbrauch mitzählen“. „Testen“ liest den Shelly einmal. Entfernte Verbraucher verschwinden sofort, ihre Daten werden nach 30 Tagen gelöscht.
+- **Erzeuger und Speicher (Shelly):** Art (Solarquelle oder externer Akku), Name, IP-Adresse, Kanal oder Phase (auch mehrere, werden addiert), Schwelle; beim Akku „Vorzeichen umkehren“.
+- **Verbraucher (Shelly):** Name, IP-Adresse, Symbol (17 zur Auswahl), Kanal oder Phase (auch mehrere, z. B. ein 3EM-63 mit drei Phasen), Schwelle für „läuft“, Zählweise (pro Ladevorgang oder pro Tag), „Im Hausverbrauch mitzählen“. „Testen“ liest den Shelly einmal. Entfernte Verbraucher verschwinden sofort, ihre Daten werden nach 30 Tagen gelöscht.
 - **Hilfe & Bug melden:** Der Bericht enthält Version, Edition, System, Geräte, Regelparameter und einen Log-Ausschnitt. Passwörter, Tokens und Keys sind geschwärzt, Seriennummern gekürzt, Koordinaten gekürzt (`52.***14`). Er lässt sich auf GitHub melden (Formular vorausgefüllt), als .txt speichern, kopieren oder als Log herunterladen.
 
 ## Struktur

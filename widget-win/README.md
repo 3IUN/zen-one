@@ -36,6 +36,7 @@ Im Menü stellst du ein:
 - Immer im Vordergrund
 - Klicks durchlassen (`Strg+Alt+Z`): Das Widget liegt dann wie ein Bild auf dem Desktop, Klicks gehen zum Fenster darunter.
 - Deckkraft und Weicher Rand
+- Hintergrund (Schleier) anzeigen: Haken raus = nur Kacheln und Ring, ohne blauen und grauen Schleier und ohne Leuchten am Schriftzug
 - Effekte: voll, ruhig oder aus
 - Bildrate: 30, 60 oder unbegrenzt
 - GPU-Beschleunigung
